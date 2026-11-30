@@ -1,17 +1,19 @@
 /**
- * Pay page: completes a LONGYU order (a mining boost or a partner order) with the visitor's own
- * wallet on BNB Smart Chain. Opened from the app as /pay.html?order=<order id>.
+ * Pay page: completes a LONGYU partner order with the visitor's own wallet on BNB Smart Chain.
+ * Opened from the link LONGYU sends with the order: /pay.html?order=<order id>.
  * Token payments approve exactly the order amount, then call PaymentRouter.payToken; BNB payments
  * call payNative. The page then waits for the API to see the payment as final.
  */
 import { createPublicClient, createWalletClient, custom, erc20Abi, type Address, type EIP1193Provider, type Hex } from "viem";
 import { bsc } from "viem/chains";
 import { paymentRouterAbi } from "@longyu/abis";
-import { explorerTxUrl, parseOrderId, type OrderView } from "./pay-core.ts";
+import { explorerTxUrl, parseOrderId, paymentProblem, type OrderView } from "./pay-core.ts";
 import { L1_CHAIN } from "./profile.ts";
 import { closedByVisitor, walletSession } from "./wallet-modal.ts";
 
 declare const __API_URL__: string;
+/** The PaymentRouter on BNB Smart Chain, fixed at build (PAYMENT_ROUTER): the only contract this page pays. */
+declare const __PAYMENT_ROUTER__: string;
 declare global {
   interface Window {
     ethereum?: EIP1193Provider;
@@ -42,7 +44,7 @@ function render(o: OrderView): void {
   };
   $("state").textContent = labels[o.status] ?? o.status;
   show("pay", Boolean(o.pay));
-  if (!o.pay && o.status === "open") $("state").textContent = "Expired: create a new order in the app";
+  if (!o.pay && o.status === "open") $("state").textContent = "This order can no longer be paid. Ask LONGYU for a new one.";
 }
 
 /** The wallet that pays: any wallet works, since the payment is matched to the order by its reference, not by who pays. */
@@ -50,6 +52,10 @@ const session = walletSession();
 
 async function pay(o: OrderView): Promise<void> {
   const p = o.pay!;
+  // Checked before the wallet is asked for anything: the API's answer must name this page's own router.
+  const problem = paymentProblem(p, typeof __PAYMENT_ROUTER__ === "string" ? __PAYMENT_ROUTER__ : "");
+  if (problem) throw new Error(problem);
+  const router = __PAYMENT_ROUTER__ as Address;
   // BNB Smart Chain, or the build's own BNB Smart Chain (its testnet on a testnet build).
   const chain = Number(p.chainId) === bsc.id ? bsc : Number(p.chainId) === L1_CHAIN.id ? L1_CHAIN : null;
   if (!chain) throw new Error(`Unsupported payment chain ${p.chainId}.`);
@@ -78,21 +84,21 @@ async function pay(o: OrderView): Promise<void> {
     const token = p.approve.token;
     const balance = await pub.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [account] });
     if (balance < amount) throw new Error(`Not enough ${o.token}: this wallet holds less than ${o.amountDisplay}.`);
-    const allowance = await pub.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [account, p.router] });
+    const allowance = await pub.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [account, router] });
     if (allowance < amount) {
       setStatus(`Step 1 of 2: approve ${o.amountDisplay} ${o.token} in your wallet`);
-      const approval = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "approve", args: [p.router, amount] });
+      const approval = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "approve", args: [router, amount] });
       setStatus("Waiting for the approval to confirm…");
       const r = await pub.waitForTransactionReceipt({ hash: approval });
       if (r.status !== "success") throw new Error("The approval failed on chain.");
     }
     setStatus(`Step 2 of 2: confirm the payment of ${o.amountDisplay} ${o.token}`);
-    hash = await wallet.writeContract({ address: p.router, abi: paymentRouterAbi, functionName: "payToken", args: [ref, token, amount] });
+    hash = await wallet.writeContract({ address: router, abi: paymentRouterAbi, functionName: "payToken", args: [ref, token, amount] });
   } else {
     const balance = await pub.getBalance({ address: account });
     if (balance < amount) throw new Error(`Not enough BNB: this wallet holds less than ${o.amountDisplay} BNB plus gas.`);
     setStatus(`Confirm the payment of ${o.amountDisplay} BNB in your wallet`);
-    hash = await wallet.writeContract({ address: p.router, abi: paymentRouterAbi, functionName: "payNative", args: [ref], value: amount });
+    hash = await wallet.writeContract({ address: router, abi: paymentRouterAbi, functionName: "payNative", args: [ref], value: amount });
   }
   const link = $("tx") as HTMLAnchorElement;
   link.href = explorerTxUrl(chain.id, hash);
@@ -109,16 +115,16 @@ async function pay(o: OrderView): Promise<void> {
     const now = await getOrder(o.orderId).catch(() => null);
     if (now && now.status !== "open") {
       render(now);
-      setStatus(now.status === "paid" ? "Done. Your order is active; you can return to the app." : "Payment received. It needs a review by LONGYU.");
+      setStatus(now.status === "paid" ? "Done. Your order is active." : "Payment received. It needs a review by LONGYU.");
       return;
     }
   }
-  setStatus("Paid on chain. LONGYU will activate the order shortly; you can return to the app.");
+  setStatus("Paid on chain. LONGYU will activate the order shortly.");
 }
 
 async function main(): Promise<void> {
   const orderId = parseOrderId(location.search);
-  if (!orderId) throw new Error("This link has no valid order. Open it again from the LONGYU app.");
+  if (!orderId) throw new Error("This link has no valid order. Check the link LONGYU sent you.");
   let order = await getOrder(orderId);
   render(order);
   ($("pay") as HTMLButtonElement).onclick = async () => {

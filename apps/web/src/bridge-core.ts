@@ -64,6 +64,7 @@ export const l1BridgeAbi = parseAbi([
 export const l2BridgeAbi = parseAbi([
   "function otherBridge() view returns (address)",
   "function withdrawTo(address _l2Token, address _to, uint256 _amount, uint32 _minGasLimit, bytes _extraData) payable",
+  "event WithdrawalInitiated(address indexed l1Token, address indexed l2Token, address indexed from, address to, uint256 amount, bytes extraData)",
 ]);
 export const messengerAbi = parseAbi([
   "function portal() view returns (address)",
@@ -297,11 +298,69 @@ const VIEWS: Record<string, StatusView> = {
   error: { label: "Status unavailable", action: null, tone: "bad" },
 };
 
-/** Label and next action for a status. While the portal is paused, nothing can be proven or finalized. */
-export function statusView(status: string, opts: { paused?: boolean } = {}): StatusView {
+/**
+ * Label and next action for a status. While the portal is paused, nothing can be proven or finalized.
+ * A withdrawal LONGYU finishes (`byLongyu`) has no action: LONGYU sends the step it is ready for.
+ */
+export function statusView(status: string, opts: { paused?: boolean; byLongyu?: boolean } = {}): StatusView {
   const view = VIEWS[status] ?? { label: "Unknown", action: null, tone: "bad" };
   if (opts.paused && view.action) return { label: "Paused on BSC", action: null, tone: "wait" };
+  if (opts.byLongyu && view.action) return { label: view.action === "prove" ? "Proving" : "Finalizing", action: null, tone: "wait" };
   return view;
+}
+
+// ------------------------------------------------------------------ finished by LONGYU
+
+/**
+ * LONGYU proves and finalizes a BNB withdrawal on BSC for those who pay the bridge fee, as the
+ * LONGYU MINE app does: the fee goes to LONGYU's Safe on LONGYU first, then the withdrawal names the
+ * fee's transaction hash as its extraData. The API's withdrawals job finishes a withdrawal whose fee
+ * succeeded, came from the same address, went to the fee address, is at least the fee and came no
+ * later (apps/api/src/jobs/withdrawals.ts). Null on a network without it (testnet).
+ */
+export const WITHDRAW_FEE: { to: Address; wei: bigint } | null = PROFILE.withdrawFee
+  ? { to: getAddress(PROFILE.withdrawFee.to), wei: BigInt(PROFILE.withdrawFee.wei) }
+  : null;
+
+/** A paid withdrawal LONGYU has not finished after this long is offered to the visitor's wallet again. */
+export const BY_LONGYU_GRACE_SECONDS = 150 * 60;
+
+/** What withdrawTo's extraData is priced at before the fee's hash is known: 32 bytes. */
+export const FEE_SIZED: Hex = `0x${"00".repeat(32)}`;
+
+/** The fee transaction a withdrawal's extraData names, or null when it names none. */
+export function feeTag(extraData: Hex): Hex | null {
+  return /^0x[0-9a-fA-F]{64}$/.test(extraData) ? (extraData.toLowerCase() as Hex) : null;
+}
+
+/** A LONGYU transaction as the fee check reads it; null when the chain does not have it. */
+export interface FeeFacts {
+  from: string;
+  to: string | null;
+  value: bigint;
+  block: bigint;
+  ok: boolean;
+}
+
+/**
+ * Why a fee transaction does not pay for a withdrawal sent by `from` in `block`, or null when it does:
+ * the API's own check, short of its "one fee pays for one withdrawal".
+ */
+export function feeProblem(fee: FeeFacts | null, withdrawal: { from: string; block: bigint }, charge = WITHDRAW_FEE): string | null {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  if (!charge) return "no bridge fee on this network";
+  if (!fee) return "fee transaction not found";
+  if (!fee.ok) return "fee transaction failed";
+  if (!fee.to || !same(fee.to, charge.to)) return "fee paid to another address";
+  if (!same(fee.from, withdrawal.from)) return "fee paid by another address";
+  if (fee.value < charge.wei) return "fee too small";
+  if (fee.block > withdrawal.block) return "fee paid after the withdrawal";
+  return null;
+}
+
+/** True while LONGYU, not the visitor, proves and finalizes a paid withdrawal started at `startedAt` (seconds). */
+export function finishedByLongyu(paid: boolean, startedAt: number, now: number): boolean {
+  return paid && now - startedAt < BY_LONGYU_GRACE_SECONDS;
 }
 
 /** "45 min", "5 h 12 min", "6 d 23 h": rounded up, so the time shown is never short. */

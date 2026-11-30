@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" />
+    <title>Building on LONGYU · LONGYU Blog</title>
+    <meta name="description" content="How to deploy, verify and bridge on LONGYU: the network settings, Foundry, Hardhat and viem, what a transaction costs, where LONGYU differs from Ethereum, and the addresses you will use." />
+    <link rel="canonical" href="{{BLOG_URL}}/building-on-longyu" />
+    <link rel="alternate" type="application/rss+xml" title="LONGYU Blog" href="{{BLOG_URL}}/rss.xml" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="LONGYU Blog" />
+    <meta property="og:title" content="Building on LONGYU" />
+    <meta property="og:description" content="How to deploy, verify and bridge on LONGYU: the network settings, Foundry, Hardhat and viem, what a transaction costs, where LONGYU differs from Ethereum, and the addresses you will use." />
+    <meta property="og:url" content="{{BLOG_URL}}/building-on-longyu" />
+    <meta property="og:image" content="{{BLOG_URL}}/blog-cover-building-on-longyu.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@LongyuNetwork" />
+    <meta name="theme-color" content="#F4F9FE" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="./Inter-Regular.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./Sora-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./blog.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="wrap">
+        <a class="brand" href="./" aria-label="LONGYU Blog"><img src="./lockup.svg" alt="LONGYU" width="127" height="22" /><span>Blog</span></a>
+        <nav aria-label="LONGYU">
+          <a href="{{SITE_URL}}">Network</a>
+          <a href="{{EXPLORER_URL}}">Explorer</a>
+          <a href="{{SITE_URL}}/developers">Developers</a>
+          <a class="go" href="{{MINE_URL}}">Start mining</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="head">
+        <div class="wrap">
+          <div>
+            <p class="meta"><time datetime="2026-11-27">27 November 2026</time><span class="dot" aria-hidden="true"></span><span>9 min read</span></p>
+            <h1>Building on LONGYU</h1>
+            <p class="dek">LONGYU is a Layer 2 on BNB Smart Chain that runs the Cancun EVM, makes a block every 250 ms and takes BNB for gas. If you have shipped a contract on any EVM chain, you already know most of this. Here is the rest: the settings, the commands, the costs and the few places where LONGYU behaves differently.</p>
+            <div class="byline"><img src="./mark.svg" alt="" width="36" height="36" /><div><b>The LONGYU team</b>Engineering</div></div>
+          </div>
+          <div class="term" aria-label="Three commands against LONGYU and what they print">
+            <div class="p">cast chain-id --rpc-url longyu</div>
+            <div>668800</div>
+            <div class="gap"></div>
+            <div class="p">cast base-fee --rpc-url longyu</div>
+            <div>0</div>
+            <div class="gap"></div>
+            <div class="p">cast gas-price --rpc-url longyu</div>
+            <div>1000000</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="strip" aria-label="In numbers">
+        <div class="wrap">
+          <div><b>668800</b><span>the chain ID</span></div>
+          <div><b>250 ms</b><span>between blocks, four a second</span></div>
+          <div><b>0</b><span>base fee on LONGYU</span></div>
+          <div><b>100M</b><span>gas in every block</span></div>
+          <div><b>75 min</b><span>at most for a withdrawal to BSC</span></div>
+        </div>
+      </section>
+
+      <div class="body">
+        <div class="wrap">
+          <nav class="toc" aria-label="In this post">
+            <p>In this post</p>
+            <ol>
+              <li><a href="#connect">Connect</a></li>
+              <li><a href="#deploy">Deploy and verify</a></li>
+              <li><a href="#fees">What a transaction costs</a></li>
+              <li><a href="#differences">Where LONGYU differs</a></li>
+              <li><a href="#rpc">The public RPC</a></li>
+              <li><a href="#bridge">Moving BNB and tokens</a></li>
+              <li><a href="#contracts">Contracts you will use</a></li>
+              <li><a href="#testnet">Test first</a></li>
+              <li><a href="#security">What protects your users</a></li>
+            </ol>
+          </nav>
+          <article>
+            <h2 id="connect">Connect</h2>
+            <p class="lede">LONGYU is chain 668800. Its transactions are posted to BNB Smart Chain, and BNB is the only thing you need to pay for them.</p>
+            <figure>
+              <div class="panel scroll">
+                <table>
+                  <tbody>
+<tr><td>Network</td><td class="mono">LONGYU</td></tr>
+<tr><td>RPC URL</td><td class="mono">https://rpc.longyu.network</td></tr>
+<tr><td>Chain ID</td><td class="mono">668800</td></tr>
+<tr><td>Currency</td><td class="mono">BNB</td></tr>
+<tr><td>Explorer</td><td class="mono">https://explorer.longyu.network</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <figcaption><b>Table 1.</b> The settings any wallet or library asks for. The <a href="{{SITE_URL}}/developers">developer page</a> adds the network to a browser wallet in one click.</figcaption>
+            </figure>
+            <p>The EVM is Cancun, with the P-256 signature check from RIP-7212 on top. Foundry, Hardhat, viem and ethers work without plugins or forks. Contracts compiled for Cancun deploy unchanged.</p>
+
+            <h2 id="deploy">Deploy and verify</h2>
+            <p>With Foundry, add LONGYU as an RPC endpoint and keep the EVM version at Cancun:</p>
+<pre><span class="c"># foundry.toml</span>
+[profile.default]
+evm_version = "cancun"
+
+[rpc_endpoints]
+longyu = "https://rpc.longyu.network"</pre>
+            <p>Deploy from a keystore account, then publish the source to LONGYU Scan. The explorer speaks the Blockscout API, so Foundry's Blockscout verifier works as it is:</p>
+<pre>cast wallet import deployer --interactive
+
+forge create src/Token.sol:Token \
+  --rpc-url longyu --account deployer --broadcast
+
+forge verify-contract <span class="k">&lt;address&gt;</span> src/Token.sol:Token \
+  --chain-id 668800 \
+  --verifier blockscout \
+  --verifier-url https://explorer.longyu.network/api \
+  --watch</pre>
+            <p>Hardhat 3 needs the network and a chain descriptor that points its verifier at the explorer. The API key can be any value:</p>
+<pre><span class="c">// hardhat.config.ts, inside defineConfig({ ... })</span>
+solidity: { version: "0.8.28", settings: { evmVersion: "cancun" } },
+networks: {
+  longyu: {
+    type: "http",
+    url: "https://rpc.longyu.network",
+    chainId: 668800,
+  },
+},
+chainDescriptors: {
+  668800: {
+    name: "LONGYU",
+    blockExplorers: {
+      etherscan: {
+        name: "LONGYU Scan",
+        url: "https://explorer.longyu.network",
+        apiUrl: "https://explorer.longyu.network/api",
+      },
+    },
+  },
+},
+verify: {
+  etherscan: { apiKey: "none" },
+  blockscout: { enabled: false },
+  sourcify: { enabled: false },
+},
+
+<span class="c">// then</span>
+npx hardhat verify --network longyu <span class="k">&lt;address&gt;</span></pre>
+            <p>For a frontend, viem needs one chain definition. Multicall3 sits at its usual address, so batched reads work from the first block:</p>
+<pre>import { defineChain } from "viem";
+
+export const longyu = defineChain({
+  id: 668800,
+  name: "LONGYU",
+  nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 },
+  rpcUrls: { default: { http: ["https://rpc.longyu.network"] } },
+  blockExplorers: {
+    default: { name: "LONGYU Scan", url: "https://explorer.longyu.network" },
+  },
+  contracts: {
+    multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" },
+  },
+});</pre>
+            <p>If you would rather not use a terminal, the developer page has a form that verifies a contract from the browser, and the explorer's API returns any verified ABI with <span class="mono">module=contract&amp;action=getabi</span>.</p>
+
+            <h2 id="fees">What a transaction costs</h2>
+            <p>Every transaction pays two parts, both in BNB. The first is execution on LONGYU. The base fee is 0, so you pay only the priority fee you set, at least 1 wei per gas. <span class="mono">eth_gasPrice</span> answers with a price that is accepted at once, which was 0.001 gwei when we wrote this.</p>
+            <p>The second part is the transaction's share of posting data to BSC. It depends on the size of the signed transaction and on BSC's fees at the time. The GasPriceOracle at <span class="mono">0x4200…000F</span> computes it, and every receipt carries it as <span class="mono">l1Fee</span>.</p>
+            <figure>
+              <div class="panel scroll">
+                <table>
+                  <thead><tr><th>A BNB transfer on 27 November 2026</th><th class="r">Amount</th></tr></thead>
+                  <tbody>
+<tr><td>Gas used</td><td class="r">21,000</td></tr>
+<tr><td>Price per gas</td><td class="r">0.001 gwei</td></tr>
+<tr><td>Execution on LONGYU</td><td class="r">0.000000021 BNB</td></tr>
+<tr><td>Share of the BSC data fee</td><td class="r">0.00000000011 BNB</td></tr>
+<tr><td><b>Total</b></td><td class="r"><b>0.0000000211 BNB</b></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <figcaption><b>Table 2.</b> Read from the receipt of <a href="{{EXPLORER_URL}}/tx/0x0d8b529e769f8178e795d4642617d6be5706d8049c57868fda004debbef0009a">0x0d8b…009a</a>. A token transfer uses more gas and stays in the same range.</figcaption>
+            </figure>
+            <p>viem's OP Stack actions add both parts up before you send:</p>
+<pre>import { createPublicClient, http, parseEther } from "viem";
+import { publicActionsL2 } from "viem/op-stack";
+import { longyu } from "./chain";
+
+const client = createPublicClient({ chain: longyu, transport: http() })
+  .extend(publicActionsL2());
+
+<span class="c">// Execution plus the BSC data fee, in wei.</span>
+const fee = await client.estimateTotalFee({
+  account: "0x…",
+  to: "0x…",
+  value: parseEther("0.01"),
+});</pre>
+            <p>Fees collect in the vaults at <span class="mono">0x4200…0011</span>, <span class="mono">0x4200…0019</span> and <span class="mono">0x4200…001A</span>, which pay out to the founders' Safe on BSC.</p>
+
+            <h2 id="differences">Where LONGYU differs from Ethereum</h2>
+            <p>Contracts run unchanged. What changes is anything that reads the clock or the block:</p>
+            <ul>
+              <li><strong>Four blocks a second.</strong> <span class="mono">block.number</span> grows by 345,600 a day. Write durations in seconds, not in blocks.</li>
+              <li><strong>Timestamps are whole seconds.</strong> Four blocks in a row share one <span class="mono">block.timestamp</span>, so never assume it grows from one block to the next.</li>
+              <li><strong>blockhash looks back 256 blocks</strong>, which on LONGYU is 64 seconds.</li>
+              <li><strong>block.prevrandao is not a random number.</strong> It carries a value from BSC that can be known in advance. Use an oracle or commit and reveal for anything that needs chance.</li>
+              <li><strong>block.coinbase</strong> is the fee vault <span class="mono">0x4200…0011</span>, and the base fee is 0.</li>
+              <li><strong>Available:</strong> PUSH0, transient storage, MCOPY, the KZG point evaluation precompile and P256VERIFY at <span class="mono">0x…0100</span>.</li>
+              <li><strong>Not yet available:</strong> the Prague additions, so no EIP-7702 delegation, BLS12-381 precompiles or EIP-2935 history contract. Compile for Cancun.</li>
+              <li><strong>Limits as on Ethereum:</strong> 24 KB of contract code and 48 KB of init code. Blocks carry 100 million gas each.</li>
+            </ul>
+
+            <h2 id="rpc">The public RPC</h2>
+            <p><span class="mono">https://rpc.longyu.network</span> is open to wallets, apps and scripts with no key. It meters each address so that one busy script cannot slow everyone else down:</p>
+            <figure>
+              <div class="panel scroll">
+                <table>
+                  <tbody>
+<tr><td>Rate</td><td>50 units a second per address, with up to 300 saved. A simple read costs 1 unit, <span class="mono">eth_sendRawTransaction</span> 2, and <span class="mono">eth_call</span>, <span class="mono">eth_estimateGas</span>, <span class="mono">eth_getLogs</span>, <span class="mono">eth_getProof</span> and <span class="mono">eth_getBlockReceipts</span> 4.</td></tr>
+<tr><td>Batches</td><td>Up to 25 calls per request and 8 requests in flight per address.</td></tr>
+<tr><td>Logs</td><td>Up to 50,000 blocks per <span class="mono">eth_getLogs</span> query, about 3.5 hours. <span class="mono">fromBlock</span> must be a number.</td></tr>
+<tr><td>State</td><td>Calls and balances for the latest 128 blocks, about 32 seconds.</td></tr>
+<tr><td>Over the limit</td><td>HTTP 429 with error code <span class="mono">-32005</span> and a <span class="mono">retry-after</span> header.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <figcaption><b>Table 3.</b> The public endpoint's limits. WebSocket, filters, <span class="mono">debug_*</span> and <span class="mono">trace_*</span> are not served there; libraries poll over HTTP instead.</figcaption>
+            </figure>
+            <p>With ethers v6, turn polling on and fix the network so it does not ask for it on every call:</p>
+<pre>import { JsonRpcProvider } from "ethers";
+
+const provider = new JsonRpcProvider("https://rpc.longyu.network", 668800, {
+  staticNetwork: true,
+  polling: true,
+});</pre>
+            <p>For indexing, archive reads or forks that need older state, run your own node. Everything needed to start one is in the <a href="https://github.com/Longyu-L2/LongyuL2">LONGYU repository</a>, and a new node rebuilds the chain from the data posted to BSC.</p>
+
+            <h2 id="bridge">Moving BNB and tokens</h2>
+            <p>BNB and BEP-20 tokens cross between BSC and LONGYU through the standard bridge contracts. Deposits arrive on LONGYU after 15 BSC confirmations, usually within a minute. Withdrawals take three transactions and up to 75 minutes:</p>
+            <figure class="wide">
+              <div class="panel">
+                <ol class="steps">
+                  <li><b>Start on LONGYU</b><span>Call <span class="mono">withdrawTo</span> on the L2 Standard Bridge.</span></li>
+                  <li><b>A state root covers it</b><span>LONGYU posts one to BSC every 15 minutes.</span></li>
+                  <li><b>Prove on BSC</b><span>Show the Portal that the withdrawal is in that root.</span></li>
+                  <li><b>Wait one hour</b><span>A watchtower checks every root in that time.</span></li>
+                  <li><b>Finalize on BSC</b><span>The Portal releases the funds.</span></li>
+                </ol>
+              </div>
+              <figcaption><b>Figure 1.</b> A withdrawal from LONGYU to BSC. Any withdrawal, BNB or token, can be proven and finalized by pasting its LONGYU transaction hash on the <a href="{{BRIDGE_HREF}}">bridge page</a>.</figcaption>
+            </figure>
+            <p>From a contract or a Safe, deposit with <span class="mono">depositETHTo</span> or <span class="mono">depositERC20To</span> and name the recipient on LONGYU. The plain deposit functions accept ordinary accounts only, and a direct <span class="mono">depositTransaction</span> from a contract is credited to its aliased address, the sender plus <span class="mono">0x1111000000000000000000000000000000001111</span>.</p>
+            <p>To bridge a BEP-20 token, create its LONGYU copy once through the token factory, then deposit on BSC and withdraw on LONGYU. Use the token's own decimals. Tokens that take a fee on transfer or rebase cannot be bridged this way.</p>
+<pre><span class="c"># 1. Create the LONGYU copy. Its address is in the</span>
+<span class="c">#    OptimismMintableERC20Created event.</span>
+cast send 0x4200000000000000000000000000000000000012 \
+  "createOptimismMintableERC20WithDecimals(address,string,string,uint8)" \
+  <span class="k">&lt;BSC token&gt;</span> "Token name" "SYMBOL" 18 \
+  --rpc-url longyu --account deployer
+
+<span class="c"># 2. On BSC: approve the L1 Standard Bridge, then deposit.</span>
+cast send <span class="k">&lt;BSC token&gt;</span> "approve(address,uint256)" \
+  0xA44A484bfDBfB97951A172fC798389Dd37599a5a <span class="k">&lt;amount&gt;</span> \
+  --rpc-url bsc --account me
+cast send 0xA44A484bfDBfB97951A172fC798389Dd37599a5a \
+  "depositERC20To(address,address,address,uint256,uint32,bytes)" \
+  <span class="k">&lt;BSC token&gt;</span> <span class="k">&lt;LONGYU token&gt;</span> <span class="k">&lt;recipient&gt;</span> <span class="k">&lt;amount&gt;</span> 200000 0x \
+  --rpc-url bsc --account me
+
+<span class="c"># 3. Back to BSC: start on LONGYU, then prove and finalize</span>
+<span class="c">#    on the bridge page.</span>
+cast send 0x4200000000000000000000000000000000000010 \
+  "withdrawTo(address,address,uint256,uint32,bytes)" \
+  <span class="k">&lt;LONGYU token&gt;</span> <span class="k">&lt;recipient on BSC&gt;</span> <span class="k">&lt;amount&gt;</span> 200000 0x \
+  --rpc-url longyu --account me</pre>
+
+            <h2 id="contracts">Contracts you will use</h2>
+            <p>The standard contracts are at the addresses your tools already expect. Each one below links to its explorer.</p>
+            <figure class="wide">
+              <div class="panel scroll">
+                <table class="addr">
+                  <tbody>
+<tr><td><b>Wrapped BNB</b> <span class="note">LONGYU · WBNB</span></td><td><a href="{{EXPLORER_URL}}/address/0x4200000000000000000000000000000000000006">0x4200000000000000000000000000000000000006</a></td></tr>
+<tr><td><b>Multicall3</b> <span class="note">LONGYU</span></td><td><a href="{{EXPLORER_URL}}/address/0xcA11bde05977b3631167028862bE2a173976CA11">0xcA11bde05977b3631167028862bE2a173976CA11</a></td></tr>
+<tr><td><b>Permit2</b> <span class="note">LONGYU</span></td><td><a href="{{EXPLORER_URL}}/address/0x000000000022D473030F116dDEE9F6B43aC78BA3">0x000000000022D473030F116dDEE9F6B43aC78BA3</a></td></tr>
+<tr><td><b>CREATE2 deployer</b> <span class="note">LONGYU · Same address on every chain</span></td><td><a href="{{EXPLORER_URL}}/address/0x4e59b44847b379578588920cA78FbF26c0B4956C">0x4e59b44847b379578588920cA78FbF26c0B4956C</a></td></tr>
+<tr><td><b>EntryPoint v0.7</b> <span class="note">LONGYU · ERC-4337</span></td><td><a href="{{EXPLORER_URL}}/address/0x0000000071727De22E5E9d8BAf0edAc6f37da032">0x0000000071727De22E5E9d8BAf0edAc6f37da032</a></td></tr>
+<tr><td><b>EntryPoint v0.8</b> <span class="note">LONGYU · ERC-4337</span></td><td><a href="{{EXPLORER_URL}}/address/0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108">0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108</a></td></tr>
+<tr><td><b>Safe proxy factory</b> <span class="note">LONGYU · v1.4.1</span></td><td><a href="{{EXPLORER_URL}}/address/0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67">0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67</a></td></tr>
+<tr><td><b>Safe singleton, L2</b> <span class="note">LONGYU · v1.4.1</span></td><td><a href="{{EXPLORER_URL}}/address/0x29fcB43b46531BcA003ddC8FCB67FFE91900C762">0x29fcB43b46531BcA003ddC8FCB67FFE91900C762</a></td></tr>
+<tr><td><b>LONGYU Swap router</b> <span class="note">LONGYU · Uniswap V2 router, BNB through WBNB</span></td><td><a href="{{EXPLORER_URL}}/address/0x39232e1F40a70e1B9d6c78945a5Bc0aE769646B5">0x39232e1F40a70e1B9d6c78945a5Bc0aE769646B5</a></td></tr>
+<tr><td><b>LONGYU Swap factory</b> <span class="note">LONGYU · Uniswap V2 factory</span></td><td><a href="{{EXPLORER_URL}}/address/0xbCb5dFD7F8FBcB63eF4438E62F3b8456F08Ee693">0xbCb5dFD7F8FBcB63eF4438E62F3b8456F08Ee693</a></td></tr>
+<tr><td><b>L2 Standard Bridge</b> <span class="note">LONGYU · Withdrawals start here</span></td><td><a href="{{EXPLORER_URL}}/address/0x4200000000000000000000000000000000000010">0x4200000000000000000000000000000000000010</a></td></tr>
+<tr><td><b>Token factory</b> <span class="note">LONGYU · LONGYU copies of BEP-20 tokens</span></td><td><a href="{{EXPLORER_URL}}/address/0x4200000000000000000000000000000000000012">0x4200000000000000000000000000000000000012</a></td></tr>
+<tr><td><b>Gas price oracle</b> <span class="note">LONGYU · The BSC data fee</span></td><td><a href="{{EXPLORER_URL}}/address/0x420000000000000000000000000000000000000F">0x420000000000000000000000000000000000000F</a></td></tr>
+<tr><td><b>L1 Standard Bridge</b> <span class="note">BSC · Deposits start here</span></td><td><a href="https://bscscan.com/address/0xA44A484bfDBfB97951A172fC798389Dd37599a5a">0xA44A484bfDBfB97951A172fC798389Dd37599a5a</a></td></tr>
+<tr><td><b>Portal</b> <span class="note">BSC · Proves and finalizes withdrawals</span></td><td><a href="https://bscscan.com/address/0x09BD641f8A55cDC49851f828cb392134c9aE35eb">0x09BD641f8A55cDC49851f828cb392134c9aE35eb</a></td></tr>
+<tr><td><b>Output oracle</b> <span class="note">BSC · LONGYU's state roots</span></td><td><a href="https://bscscan.com/address/0x77fF9CDD8B92869D428956695dE0e2d94a75aDC8">0x77fF9CDD8B92869D428956695dE0e2d94a75aDC8</a></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <figcaption><b>Table 4.</b> The full list, with the Safe 1.3.0 contracts, EntryPoint v0.6 and the NFT bridge, is on the <a href="{{SITE_URL}}/developers">developer page</a>.</figcaption>
+            </figure>
+
+            <h2 id="testnet">Test first</h2>
+            <p>LONGYU Testnet settles on BSC testnet and behaves like mainnet: the same RPC limits, the same bridge contracts and timings, and a 10-minute wait for withdrawals instead of an hour.</p>
+            <figure>
+              <div class="panel scroll">
+                <table>
+                  <tbody>
+<tr><td>Network</td><td class="mono">LONGYU Testnet</td></tr>
+<tr><td>RPC URL</td><td class="mono">https://rpc-testnet.longyu.network</td></tr>
+<tr><td>Chain ID</td><td class="mono">668801</td></tr>
+<tr><td>Currency</td><td class="mono">tBNB</td></tr>
+<tr><td>Explorer</td><td class="mono">https://scan-testnet.longyu.network</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <figcaption><b>Table 5.</b> The testnet faucet sends 0.0002 tBNB once a day per address, enough for hundreds of deployments. For more, take tBNB from BNB Chain's faucet and move it over with the testnet bridge.</figcaption>
+            </figure>
+
+            <h2 id="security">What protects your users</h2>
+            <ul>
+              <li><strong>The sequencer cannot take funds.</strong> It orders transactions and builds blocks, and every block is posted to BSC, where anyone can rebuild the chain from that data.</li>
+              <li><strong>State roots are checked before they pay.</strong> A root goes to BSC every 15 minutes, and a withdrawal waits one hour after it. In that hour an independent watchtower compares the root with its own copy of the chain and deletes a wrong one.</li>
+              <li><strong>No one can upgrade alone.</strong> Upgrades to the bridge on BSC and to LONGYU's system contracts pass through a 2-day timelock that only the founders' 2 of 3 Safe can use.</li>
+              <li><strong>Found a problem?</strong> Report it privately through <a href="https://github.com/Longyu-L2/LongyuL2/security">GitHub</a>, and never test against other people's funds.</li>
+            </ul>
+            <p>If you deploy something on LONGYU, tell us on X.</p>
+
+            <div class="end">
+              <a href="{{SITE_URL}}/developers"><span>Reference</span><b>Developer page</b></a>
+              <a href="{{EXPLORER_URL}}"><span>Look up</span><b>LONGYU Scan</b></a>
+              <a href="https://github.com/Longyu-L2/LongyuL2"><span>Source</span><b>GitHub</b></a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap">
+        <img src="./lockup.svg" alt="LONGYU" width="104" height="18" />
+        <span>A Layer 2 on BNB Smart Chain.</span>
+        <nav aria-label="More">
+          <a href="./">Blog</a>
+          <a href="{{BLOG_URL}}/rss.xml">RSS</a>
+          <a href="{{MINE_URL}}">LONGYU MINE</a>
+          <a href="{{EXPLORER_URL}}">Explorer</a>
+          <a href="{{BRIDGE_HREF}}">Bridge</a>
+          <a href="{{SITE_URL}}/developers">Developers</a>
+          <a href="{{X_URL}}" data-optional="X_URL">X</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

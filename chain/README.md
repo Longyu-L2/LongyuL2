@@ -4,12 +4,12 @@ LONGYU is its own Layer 2 network that settles on BNB Smart Chain (BSC).
 
 It runs the rollup software BNB Chain publishes for building L2s on BSC: the BSC edition of the OP Stack, in [bnb-chain/opbnb](https://github.com/bnb-chain/opbnb) (op-node, op-batcher, op-proposer) and [bnb-chain/op-geth](https://github.com/bnb-chain/op-geth). opBNB, BNB Chain's own L2, runs the same software. LONGYU is a separate chain with its own chain ID, sequencer, bridge contracts on BSC, RPC and explorer, in the way Base and Optimism are separate chains on one stack.
 
-| | Testnet | Mainnet (not launched) |
+| | Testnet | Mainnet |
 |---|---|---|
 | Chain ID | 668801 | 668800 |
 | Settles on | BSC testnet (chain 97) | BSC (chain 56) |
 | Gas token | BNB bridged from BSC testnet, shown as tBNB | BNB bridged from BSC |
-| Mining reward token | tLONG (bridged BEP-20) | LONG (bridged BEP-20) |
+| Mining reward token | tLONG (bridged BEP-20) | LONG, created on LONGYU by mining |
 | Block time | 250 ms | 250 ms |
 | State root posted to BSC | Every 3,600 L2 blocks (15 minutes) | The same |
 | Withdrawal wait on BSC, after the state root is posted | 10 minutes | 1 hour |
@@ -80,4 +80,6 @@ A genesis is a chain: `genesis.json` and `rollup.json` never change after launch
 
 BNB is LONGYU's gas token, as on BSC. Wallets, bridges and exchanges already understand it, and nobody needs LONG to pay a fee. BNB arrives on LONGYU through the bridge.
 
-$LONG is a BEP-20 on BSC (tLONG on BSC testnet): 18 decimals, fixed supply, no transfer fees. Its copy on LONGYU is a standard bridged token created by the factory built into the chain. The bridge mints it on LONGYU only against tokens locked on BSC and burns it on the way back, so the two supplies always match. Mining pays this token.
+On mainnet, LONG is created on LONGYU itself (18 decimals, no transfer fees). Its supply started at zero and grows only as mining rewards are released, up to 3 billion from mining. The rest of the 10 billion cap can be minted only after the token generation event (TGE), through a 2-day timelock. LONG cannot be transferred before the TGE. The contracts and their addresses are in [mainnet/README.md](mainnet/README.md).
+
+On the testnet, tLONG is a BEP-20 on BSC testnet with a fixed supply. Its copy on LONGYU is a standard bridged token created by the factory built into the chain: the bridge mints it only against tokens locked on BSC testnet and burns it on the way back, so the two supplies always match.

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LONGYU Testnet Faucet</title>
+    <meta name="description" content="Free test BNB (tBNB) on LONGYU Testnet, chain 668801, for deploying and testing contracts." />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src https: http://localhost:*; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; object-src 'none'; form-action 'none'" />
+    <link rel="stylesheet" href="./app.css" />
+    <style>
+      :root { --bg: #F4F9FE; --card: #FFFFFF; --card-high: #EAF2FC; --text: #0A1F3D; --muted: #4B5F7D; --faint: #5F718A; --accent: #0B6FDB; --accent-deep: #0857AD; --on-accent: #FFFFFF; --positive: #0B8058; --danger: #D92D20; --border: rgba(10, 31, 61, 0.12); color-scheme: light; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; }
+      main { max-width: 560px; margin: 0 auto; padding: 32px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+      .card { min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; display: grid; gap: 14px; }
+      .card p { margin: 0; }
+      .muted { color: var(--muted); font-size: 14px; }
+      .faint { color: var(--faint); font-size: 13px; text-align: center; }
+      h1 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+      .seal { height: 28px; width: auto; flex: none; }
+      label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+      input { box-sizing: border-box; width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text); font: 500 15px/1 ui-monospace, Consolas, monospace; }
+      input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+      button { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 12px; padding: 14px; font-size: 16px; font-weight: 600; cursor: pointer; }
+      button:where(:hover:not(:disabled)) { background: var(--accent-deep); }
+      button:disabled { opacity: 0.5; cursor: default; }
+      a { color: var(--accent); }
+      dl { margin: 0; display: grid; gap: 8px; }
+      dl div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+      dl div > * { min-width: 0; }
+      dt { flex: none; }
+      dt { color: var(--muted); }
+      dd { margin: 0; font-family: ui-monospace, Consolas, monospace; text-align: right; overflow-wrap: anywhere; }
+      #captcha { min-height: 65px; }
+      #status.done { color: var(--positive); }
+      #status.error { color: var(--danger); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1><img class="seal" src="./mark.svg" alt="" width="23" height="28" />Testnet faucet</h1>
+      <section class="card">
+        <p class="muted">Test BNB for LONGYU Testnet, to deploy and try contracts. It has no value.</p>
+        <label>Your address on LONGYU Testnet
+          <input id="address" type="text" autocomplete="off" spellcheck="false" placeholder="0x…" maxlength="42" />
+        </label>
+        <div id="captcha"></div>
+        <button id="send" type="button" disabled>Send 0.0002 tBNB</button>
+        <div class="muted" id="status" role="status"></div>
+      </section>
+      <section class="card">
+        <dl>
+          <div><dt>Network</dt><dd>LONGYU Testnet</dd></div>
+          <div><dt>Chain ID</dt><dd>668801</dd></div>
+          <div><dt>RPC</dt><dd>https://rpc-testnet.longyu.network</dd></div>
+          <div><dt>Explorer</dt><dd><a href="https://scan-testnet.longyu.network">scan-testnet.longyu.network</a></dd></div>
+        </dl>
+        <p class="muted">Once a day per address. Need more? Get tBNB on BSC testnet from <a href="https://www.bnbchain.org/en/testnet-faucet" rel="noopener">BNB Chain's faucet</a> and move it with the <a href="./bridge.html">bridge</a>. Guides: <a href="https://longyu.network/developers">longyu.network/developers</a>.</p>
+      </section>
+      <p class="faint">LONGYU Testnet · tBNB has no monetary value</p>
+    </main>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+    <script type="module" src="./faucet.js"></script>
+  </body>
+</html>

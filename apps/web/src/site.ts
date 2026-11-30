@@ -50,9 +50,9 @@ interface Wallet {
   request(call: { method: string; params?: unknown[] }): Promise<unknown>;
 }
 
-export function walletButton(config: LandingConfig | null): void {
-  $("add-network").addEventListener("click", async () => {
-    const note = $("add-note");
+export function walletButton(config: LandingConfig | null, button = "add-network", noteId = "add-note"): void {
+  $(button).addEventListener("click", async () => {
+    const note = $(noteId);
     const wallet = (window as { ethereum?: Wallet }).ethereum;
     if (!config) return void (note.textContent = "The network details are not available.");
     if (!wallet) return void (note.textContent = "No wallet found in this browser.");

@@ -191,10 +191,16 @@ export async function checkMining(d: MiningDeps): Promise<Check> {
   const [active, pending, paused] = await Promise.all([dist.active(), dist.pending(), dist.paused()]);
 
   // The active root: one this service accepted, or one it checks now against the newest it holds.
+  // A root counts as accepted only for the day it was accepted for: an old root posted again for a
+  // later day is checked again.
+  const accepted = (r: RootData): Verified | null => {
+    const v = d.store.get(r.root);
+    return v && v.day === String(r.day) ? v : null;
+  };
   let base: Verified | null = null;
   let activeNote = "";
   if (active) {
-    base = d.store.get(active.root);
+    base = accepted(active);
     if (!base) {
       const got = await load(d, active);
       if (got.kind === "wrong") return stop(d, `The active root for day ${active.day} is wrong: ${got.problem}.`, pending, paused);
@@ -216,7 +222,7 @@ export async function checkMining(d: MiningDeps): Promise<Check> {
     if (activeNote) return { name, status: "warning", detail: activeNote.trim() };
     return { name, status: "ok", detail: active ? `Day ${active.day} is active and checked; no root waiting.` : "No root posted yet." };
   }
-  if (d.store.get(pending.root)) {
+  if (accepted(pending)) {
     if (paused) return { name, status: "critical", detail: `Day ${pending.day} is waiting and checked, and claims are paused.` };
     return { name, status: activeNote ? "warning" : "ok", detail: `Day ${pending.day} is waiting and checked.${activeNote}` };
   }

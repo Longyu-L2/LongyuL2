@@ -45,7 +45,10 @@ async function preflight(): Promise<Check[]> {
 }
 
 const failures = new Map<string, number>();
-/** A check that throws is a warning at first and critical after five minutes of failing. */
+/**
+ * A check that throws is a warning at first and critical after five minutes of failing. The reason
+ * goes to the logs only: error texts can carry endpoint addresses, and /health is public.
+ */
 async function guarded(name: string, run: () => Promise<Check>): Promise<Check> {
   try {
     const c = await run();
@@ -54,10 +57,75 @@ async function guarded(name: string, run: () => Promise<Check>): Promise<Check> 
   } catch (e) {
     const n = (failures.get(name) ?? 0) + 1;
     failures.set(name, n);
-    const detail = `Could not check: ${e instanceof Error ? e.message : String(e)}`;
-    log("check_failed", { name, n, detail });
-    return { name, status: n * config.POLL_SECONDS >= 300 ? "critical" : "warning", detail };
+    log("check_failed", { name, n, error: e instanceof Error ? e.message : String(e) });
+    return { name, status: n * config.POLL_SECONDS >= 300 ? "critical" : "warning", detail: "Could not check; the reason is in the logs." };
   }
+}
+
+/** Its own node: one stuck behind BSC sees nothing new, and every check above it would be blind. */
+async function nodeFresh(): Promise<Check> {
+  const age = now() - (await verifier.safeHeadTime());
+  const stale = config.NODE_STALE_SECONDS;
+  const status = age >= 2n * stale ? "critical" : age >= stale ? "warning" : "ok";
+  return { name: "own node", status, detail: status === "ok" ? "Up to date with BSC." : `Its newest block from BSC is ${age / 60n} minutes old.` };
+}
+
+const bnb = (wei: bigint) => (Number(wei / 10n ** 12n) / 1e6).toFixed(4);
+const challengerAddress = addressOf(config.CHALLENGER_KEY);
+const guardianAddress = addressOf(config.GUARDIAN_KEY);
+/** The two keys' gas: below the minimum is a warning, below a fifth of it critical (not one action left). */
+async function keysGas(): Promise<Check> {
+  const notes: { status: "warning" | "critical"; text: string }[] = [];
+  const judge = (balance: bigint, min: bigint, text: string) => {
+    if (balance < min / 5n) notes.push({ status: "critical", text });
+    else if (balance < min) notes.push({ status: "warning", text });
+  };
+  if (challengerAddress) {
+    const b = await oracle.balance(challengerAddress);
+    judge(b, config.CHALLENGER_MIN_BALANCE_WEI, `the challenger key has ${bnb(b)} BNB on BSC`);
+  }
+  if (distributor && guardianAddress) {
+    const b = await distributor.balance(guardianAddress);
+    judge(b, config.GUARDIAN_MIN_BALANCE_WEI, `the guardian key has ${bnb(b)} BNB on LONGYU`);
+  }
+  if (notes.length === 0) return { name: "keys' gas", status: "ok", detail: "The keys can pay for their actions." };
+  return { name: "keys' gas", status: notes.some((n) => n.status === "critical") ? "critical" : "warning", detail: `Low: ${notes.map((n) => n.text).join("; ")}. Send BNB.` };
+}
+
+/** Telegram, when set: never logs the request's address, which holds the bot token. */
+async function alert(text: string): Promise<void> {
+  if (!config.ALERT_TELEGRAM_BOT_TOKEN) return;
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${config.ALERT_TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: config.ALERT_TELEGRAM_CHAT_ID, text, disable_web_page_preview: true }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) log("alert_failed", { status: res.status });
+  } catch (e) {
+    log("alert_failed", { error: e instanceof Error ? e.name : "error" });
+  }
+}
+
+const network = config.L1_CHAIN_ID === 56 ? "mainnet" : "testnet";
+/** Warnings worth a person's attention as well as every critical. */
+const LOUD_WARNINGS = new Set(["own node", "keys' gas"]);
+let loudBefore = "";
+let alertedAt = 0;
+/** Tells a person when trouble starts or changes, again while it lasts, and when it is over. */
+async function raise(checks: readonly Check[]): Promise<void> {
+  const loud = checks.filter((c) => c.status === "critical" || (c.status === "warning" && LOUD_WARNINGS.has(c.name)));
+  const key = loud.map((c) => `${c.name}:${c.status}`).join("|");
+  if (loud.length === 0) {
+    if (loudBefore) await alert(`LONGYU ${network} watchtower: all clear.`);
+    loudBefore = "";
+    return;
+  }
+  if (key === loudBefore && Date.now() - alertedAt < config.ALERT_REPEAT_SECONDS * 1000) return;
+  loudBefore = key;
+  alertedAt = Date.now();
+  await alert([`LONGYU ${network} watchtower: ${worst(loud).toUpperCase()}`, ...loud.map((c) => `- ${c.name}: ${c.detail}`)].join("\n"));
 }
 
 let notes: Check[] = [];
@@ -65,9 +133,18 @@ let report: { status: string; checkedAt: string | null; checks: Check[] } = { st
 
 async function tick(): Promise<void> {
   const checks = [
-    await guarded("state roots on BSC", () => checkOutputs({ oracle, verifier, fallback, now, checked: checked.set, lateSeconds: config.OUTPUT_LATE_SECONDS, log })),
+    await guarded("own node", nodeFresh),
+    await guarded("state roots on BSC", () => checkOutputs({
+      oracle, verifier, fallback, now, checked: checked.set, lateSeconds: config.OUTPUT_LATE_SECONDS, warnAfterSeconds: config.OUTPUT_WARN_SECONDS, fallbackConfirms: config.FALLBACK_CONFIRMS, log,
+    })),
+    await guarded("keys' gas", keysGas),
   ];
-  checked.save();
+  try {
+    checked.save();
+  } catch (e) {
+    // Losing the record only means checking those roots again.
+    log("save_failed", { error: e instanceof Error ? e.message : String(e) });
+  }
   if (distributor) {
     checks.push(await guarded("mining roots", () => checkMining({
       distributor, store, fetchText, now, marginSeconds: config.VETO_MARGIN_SECONDS,
@@ -81,6 +158,7 @@ async function tick(): Promise<void> {
   const status = worst(all);
   if (status !== report.status) log("status", { status, checks: all.filter((c) => c.status !== "ok") });
   report = { status, checkedAt: new Date().toISOString(), checks: all };
+  await raise(all);
 }
 
 const server = createServer((req, res) => {
@@ -106,9 +184,10 @@ async function main(): Promise<void> {
       break;
     } catch (e) {
       if (isMistake(e)) throw e;
-      const detail = `Waiting for its node or BSC: ${e instanceof Error ? e.message : String(e)}`;
+      const detail = "Waiting for its node or BSC; the reason is in the logs.";
       report = { status: "critical", checkedAt: new Date().toISOString(), checks: [{ name: "watchtower", status: "critical", detail }] };
-      log("preflight_waiting", { detail });
+      log("preflight_waiting", { error: e instanceof Error ? e.message : String(e) });
+      await raise(report.checks);
       await new Promise((r) => setTimeout(r, config.POLL_SECONDS * 1000));
     }
   }

@@ -7,17 +7,23 @@ import { useApp, useSymbol } from "@/lib/app-state";
 import { errorKeyOf } from "@/lib/errors";
 import { refresh, useClockOffset, useResource } from "@/lib/resources";
 import { nextCheck } from "@/lib/server-clock";
-import { boostPercent, capacityClass, fill, formatDuration, formatToken, formatTokenFixed, multiplier, sessionProgress } from "@/lib/format";
+import { boostPercent, fill, formatDuration, formatToken, formatTokenFixed, multiplier, sessionProgress } from "@/lib/format";
 import { inviteLinkFor } from "@/lib/invite-link";
+import { remindAt } from "@/lib/reminders";
+import { reminderText } from "@/lib/session-reminder";
 import { colors, space, tabular } from "@/design/tokens";
 import { useRoomy, useWide } from "@/design/layout";
 import { failure, success } from "@/design/haptics";
 import { Brand, Button, Callout, Card, Col, Columns, ErrorText, Figure, Header, List, Metrics, Panel, Pill, Progress, Row, Screen, Section, Skeleton, T } from "@/components/ui";
 import { Pearl, type PearlState } from "@/components/Pearl";
 import { PulseCheck } from "@/components/PulseCheck";
+import { UpdateNotice } from "@/components/UpdateNotice";
+import { TASKS_PATH, Tasks } from "@/components/Tasks";
 import { LiveAmount, LiveFigure, RewardBar, RewardLine } from "@/components/Rewards";
+import { FreeBoost, bonusesOffered, type Bonuses } from "@/components/FreeBoost";
 import { checkChain, solvePuzzle, type RootParts } from "@/lib/chain-work";
 import { MAINNET } from "@/lib/variant";
+import { NODE_DAILY_REWARD, NODES_PATH, nodeSummary, type NodesAccount } from "@/lib/node-core";
 
 interface Status {
   day: string;
@@ -28,15 +34,14 @@ interface Status {
   nextAllowedAt: string | null;
   estimatedPerHour: string;
   boostBps: number;
+  /** What today's finished tasks add, in bps. */
+  taskBps?: number;
+  /** The free bonuses: today's and those on offer. Absent from an API without them. */
+  bonuses?: Bonuses;
   /** What today's counted invites add, in bps. Absent from an API without the invite bonus. */
   invites?: { active: number; bps: number; bpsEach: number; capBps: number };
   /** Null until the account has a wallet. */
   balances?: object | null;
-}
-interface Capacity {
-  today: string;
-  plans: { id: string; boostBps: number }[];
-  current: { boost_bps: number; start_day: string; end_day: string } | null;
 }
 
 /** The work the API asks for at the start of a session. */
@@ -59,7 +64,8 @@ export default function MineScreen() {
   const { width } = useWindowDimensions();
   const loaded = useResource<Status>("/v1/mining/status");
   const status = loaded.data ?? null;
-  const capacity = useResource<Capacity>("/v1/boosts").data ?? null;
+  // The account's LONGYU Node, shown as one line while Nodes are open.
+  const nodes = useResource<NodesAccount>(NODES_PATH).data;
   const [clock, setClock] = useState(Date.now() / 1000);
   // A session's times are the server's, so they are compared with the server's clock, not the device's.
   const offset = useClockOffset();
@@ -75,7 +81,7 @@ export default function MineScreen() {
   const checkedAt = useRef(0);
   const [copied, setCopied] = useState(false);
 
-  const load = useCallback(() => Promise.all([refresh("/v1/mining/status"), refresh("/v1/boosts")]), []);
+  const load = useCallback(() => Promise.all([refresh("/v1/mining/status"), refresh(TASKS_PATH), refresh(NODES_PATH)]), []);
 
   // The end of the session and the opening of the next are when the state changes: ask the server once at each.
   // An answer that came before the next session opened is asked for again a little later, a few times at most.
@@ -155,8 +161,18 @@ export default function MineScreen() {
     }
   };
 
+  const tap = (): Promise<void> => begin();
+
   const session = status?.session;
   const mining = Boolean(session && now < Number(session.endsAt));
+  // A phone with reminders on sets one for the end of the running session, wherever it was started;
+  // a browser is reminded by the API.
+  const offsetNow = useRef(offset);
+  offsetNow.current = offset;
+  const endsAt = mining ? session?.endsAt : undefined;
+  useEffect(() => {
+    if (endsAt) void remindAt(reminderText(t), endsAt, offsetNow.current).catch(() => undefined);
+  }, [endsAt, t]);
   // While a session runs and the screen is open, the newest state root on BSC is rebuilt and reported.
   useEffect(() => {
     if (!mining) return;
@@ -180,10 +196,6 @@ export default function MineScreen() {
   const state: PearlState = status?.canStart ? "ready" : mining ? "mining" : "resting";
   const progress = session && mining ? sessionProgress(Number(session.startedAt), now) : 0;
   const canTap = Boolean(status?.canStart) && !busy;
-  const current = capacity?.current;
-  const match = current ? capacity?.plans.find((p) => p.boostBps === current.boost_bps) : undefined;
-  const plan = current ? (match ? capacityClass(match.id) : multiplier(current.boost_bps)) : undefined;
-  const daysLeft = current ? Number(current.end_day) - Number(capacity!.today) : 0;
   // An answer that never came is said once; what is on the screen stays when a later one fails.
   const shown = error || (!status && loaded.error ? t(errorKeyOf(loaded.error)) : "");
   // The dial fills a phone's width, and grows with the window beside the rail.
@@ -214,26 +226,35 @@ export default function MineScreen() {
 
   const hero = (
     <View style={{ alignItems: "center", gap: space.xl }}>
-      <Pearl state={state} progress={progress} size={dial} onPress={canTap ? () => void begin() : undefined} label={t(state === "ready" ? "startMining" : state)} />
+      <Pearl state={state} progress={progress} size={dial} onPress={canTap ? () => void tap() : undefined} label={t(state === "ready" ? "startMining" : state)} />
       <View style={{ alignItems: "center", gap: 4, minHeight: 68, justifyContent: "center" }}>{readout}</View>
       {chainLine}
       {state === "ready" ? (
         <View style={{ alignSelf: "stretch" }}>
-          <Button title={working ? t("checkingChain") : t("startMining")} onPress={() => void begin()} busy={busy} disabled={!canTap} />
+          <Button title={working ? t("checkingChain") : t("startMining")} onPress={() => void tap()} busy={busy} disabled={!canTap} />
         </View>
       ) : null}
       {shown ? <View style={{ alignSelf: "stretch" }}><ErrorText>{shown}</ErrorText></View> : null}
     </View>
   );
 
+  // Everything that raises today's session, as settlement counts it: a bought boost still running, tasks and the free bonuses, within the cap.
+  const bonuses = bonusesOffered(status?.bonuses) ? status!.bonuses! : null;
+  const powerBps = Math.min(status?.bonuses?.capBps ?? 12_400, (status?.boostBps ?? 0) + (status?.taskBps ?? 0) + (status?.bonuses?.checkBps ?? 0) + (status?.bonuses?.androidBps ?? 0));
   const metrics = [
     { label: t("rate"), hint: `${symbol}/h`, value: status ? formatToken(status.estimatedPerHour, 3) : "–" },
-    { label: t("power"), value: multiplier(status?.boostBps ?? 0), color: status?.boostBps ? colors.primary : colors.text },
+    ...(bonuses || powerBps ? [{ label: t("power"), value: multiplier(powerBps), color: powerBps ? colors.primary : colors.text }] : []),
     { label: t("streak"), value: status ? String(status.streakDays) : "–", unit: t("daysShort") },
     { label: t("miningDay"), value: status?.day ?? "–" },
   ];
   // Mining needs no identity check. It is asked for before mainnet conversion, once checks are open.
   const verify = network?.verificationOpen && me && me.tier < 2 ? <Callout icon="shield" title={t("verifyIdentity")} body={t("verifyBody")} onPress={() => router.push("/profile")} /> : null;
+  const nodeSaid = nodes?.enabled ? nodeSummary(nodes, Math.floor(now)) : null;
+  const nodeRow = nodeSaid ? (
+    <List>
+      <Row icon="server" title={t("nodeTitle")} subtitle={fill(t(nodeSaid.key), { amount: String(NODE_DAILY_REWARD), symbol, ...nodeSaid.vars })} onPress={() => router.push("/node")} chevron />
+    </List>
+  ) : null;
   const pulseCheck = (
     <PulseCheck
       visible={pulse}
@@ -272,24 +293,13 @@ export default function MineScreen() {
       </Panel>
     ) : null;
 
-    const plans = (
-      <Panel title={t("capacityTitle")} action={<Button size="sm" kind="ghost" title={t("manage")} onPress={() => router.push("/boost")} />} style={grow}>
+    const free = bonuses ? (
+      <Panel title={t("freeBoost")} style={grow}>
         <View style={panelBody}>
-          <View style={{ gap: 2 }}>
-            <T variant="label" color={colors.textSoft}>{plan ?? t("capacityStandard")}</T>
-            <T variant="display" color={current ? colors.primary : colors.text} style={tabular}>{multiplier(current?.boost_bps ?? 0)}</T>
-          </View>
-          {current ? (
-            <View style={{ gap: space.sm }}>
-              <Progress value={(Number(capacity!.today) - Number(current.start_day)) / Math.max(1, Number(current.end_day) - Number(current.start_day))} />
-              <T variant="label" color={colors.textSoft}>{fill(t("epochEndsIn"), { n: daysLeft })}</T>
-            </View>
-          ) : (
-            <T variant="label" color={colors.textSoft}>{t("noActivePlan")}</T>
-          )}
+          <FreeBoost bare bonuses={bonuses} />
         </View>
       </Panel>
-    );
+    ) : null;
 
     const invite = me ? (
       <Panel
@@ -318,38 +328,43 @@ export default function MineScreen() {
 
         <Card padding={0} style={{ gap: 0 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: roomy ? 56 : 36, paddingHorizontal: roomy ? 48 : space.xxxl, paddingVertical: space.xxxl }}>
-            <Pearl state={state} progress={progress} size={dial} onPress={canTap ? () => void begin() : undefined} label={t(state === "ready" ? "startMining" : state)} />
+            <Pearl state={state} progress={progress} size={dial} onPress={canTap ? () => void tap() : undefined} label={t(state === "ready" ? "startMining" : state)} />
             <View style={{ flex: 1, minWidth: 0, gap: space.xl }}>
               <View style={{ gap: 4 }}>{readout}</View>
               {chainLine}
               {state === "ready" ? (
                 <View style={{ alignSelf: "flex-start", minWidth: 220 }}>
-                  <Button title={working ? t("checkingChain") : t("startMining")} onPress={() => void begin()} busy={busy} disabled={!canTap} />
+                  <Button title={working ? t("checkingChain") : t("startMining")} onPress={() => void tap()} busy={busy} disabled={!canTap} />
                 </View>
               ) : null}
               {shown ? <ErrorText>{shown}</ErrorText> : null}
             </View>
           </View>
-          <Metrics bare columns={4} items={metrics} />
+          <Metrics bare columns={metrics.length === 3 ? 3 : 4} items={metrics} />
         </Card>
 
+        <UpdateNotice />
         {verify}
 
         {roomy ? (
           <Columns stretch>
             <Col>{rewards}</Col>
-            <Col>{plans}</Col>
+            {free ? <Col>{free}</Col> : null}
             <Col>{invite}</Col>
           </Columns>
         ) : (
           <Columns stretch>
             <Col flex={1.15}>{rewards}</Col>
             <Col>
-              {plans}
+              {free}
               {invite}
             </Col>
           </Columns>
         )}
+
+        {nodeRow}
+
+        <Tasks panel />
 
         {pulseCheck}
       </Screen>
@@ -367,7 +382,11 @@ export default function MineScreen() {
         <Col>{hero}</Col>
 
         <Col>
-          <Metrics items={metrics} />
+          <Metrics columns={metrics.length === 3 ? 3 : 2} items={metrics} />
+
+          {bonuses ? <FreeBoost bonuses={bonuses} /> : null}
+
+          {nodeRow}
 
           {status?.balances ? (
             <Section title={t("rewards")}>
@@ -379,17 +398,10 @@ export default function MineScreen() {
             </Section>
           ) : null}
 
+          <UpdateNotice />
           {verify}
 
-          <List>
-            <Row
-              title={t("capacityTitle")}
-              value={plan ? `${plan} · ${daysLeft}${t("daysShort")}` : t("capacityStandard")}
-              valueColor={plan ? colors.primary : colors.textSoft}
-              onPress={() => router.push("/boost")}
-              chevron
-            />
-          </List>
+          <Tasks />
         </Col>
       </Columns>
 

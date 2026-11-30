@@ -1,24 +1,21 @@
-import { useState } from "react";
-import { Platform, Share, StyleSheet, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Platform, Share, StyleSheet, Switch, View } from "react-native";
 import Constants from "expo-constants";
 import * as Clipboard from "expo-clipboard";
-import * as Device from "expo-device";
-import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
-import { api, ApiError, signOut } from "@/lib/core";
+import { api, ApiError, linkXAccount, signOut } from "@/lib/core";
 import { useApp } from "@/lib/app-state";
 import { errorKeyOf } from "@/lib/errors";
-import { useResource } from "@/lib/resources";
+import { useClockOffset, useResource } from "@/lib/resources";
 import { boostPercent, fill, shortAddress, tierKey } from "@/lib/format";
 import { inviteLinkFor } from "@/lib/invite-link";
+import { disableReminders, enableReminders, remindersAvailable, remindersEnabled } from "@/lib/reminders";
+import { reminderText } from "@/lib/session-reminder";
+import { NODES_PATH, type NodesAccount } from "@/lib/node-core";
 import { colors, space, tabular } from "@/design/tokens";
 import { useRoomy, useWide } from "@/design/layout";
 import { Avatar, Button, Callout, Card, Col, Columns, Divider, ErrorText, Header, Input, List, Metrics, Notice, Panel, Pill, Row, Screen, Section, T } from "@/components/ui";
 import { Sheet } from "@/components/Sheet";
-
-// Reminders are delivered through Expo's push service, which needs the project ID that `eas init`
-// writes into app.json. A build without one cannot register a phone, so it shows no reminders row.
-const pushProjectId = (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId;
 
 // A browser shares through its own share sheet, where it has one (phones, Safari); the code can always be copied.
 const shares = Platform.OS !== "web" || (typeof navigator !== "undefined" && typeof navigator.share === "function");
@@ -37,7 +34,12 @@ export default function ProfileScreen() {
   const roomy = useRoomy();
   // A wide window copies the link; the share sheet is a phone's way.
   const canShare = shares && !wide;
-  const status = useResource<{ streakDays: number; invites?: InviteBonus }>("/v1/mining/status").data;
+  const status = useResource<{ streakDays: number; invites?: InviteBonus; session?: { endsAt: string } | null }>("/v1/mining/status").data;
+  const offset = useClockOffset();
+  // The account's LONGYU Node: a row while Nodes are open.
+  const nodes = useResource<NodesAccount>(NODES_PATH).data;
+  // Session reminders: null until this device has said whether it can show them.
+  const [reminders, setReminders] = useState<{ on: boolean } | null>(null);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [appeal, setAppeal] = useState("");
@@ -45,6 +47,18 @@ export default function ProfileScreen() {
   const [appealError, setAppealError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<"" | "code" | "link">("");
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const available = await remindersAvailable().catch(() => false);
+      const on = available && (await remindersEnabled().catch(() => false));
+      if (live && available) setReminders({ on });
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
 
   /** Runs one action. Its error shows on the page, or through `show` where the action sits in a sheet. */
   const run = (fn: () => Promise<void>, show: (text: string) => void = setError) => async () => {
@@ -69,16 +83,25 @@ export default function ProfileScreen() {
     await refreshMe();
   });
 
-  const enableReminders = run(async () => {
-    if (!Device.isDevice) throw new ApiError(400, "device_required");
-    if (Platform.OS === "android") {
-      await Notifications.setNotificationChannelAsync("default", { name: t("notifications"), importance: Notifications.AndroidImportance.DEFAULT });
+  const toggleReminders = run(async () => {
+    if (reminders?.on) {
+      await disableReminders();
+      setReminders({ on: false });
+      setMsg(t("remindersOff"));
+      return;
     }
-    const perm = await Notifications.requestPermissionsAsync();
-    if (!perm.granted) return;
-    const { data } = await Notifications.getExpoPushTokenAsync({ projectId: pushProjectId });
-    await api("POST", "/v1/push/register", { token: data });
+    // A running session gets its reminder at once.
+    if ((await enableReminders(reminderText(t), status?.session?.endsAt ?? null, offset)) === "denied") throw new ApiError(0, "notifications_blocked");
+    setReminders({ on: true });
     setMsg(t("remindersOn"));
+  });
+
+  const linkX = run(async () => {
+    if (!me) return;
+    const result = await linkXAccount({ id: me.id, wallet: me.wallet ?? null });
+    if (!result) return; // Person closed the X page.
+    await refreshMe();
+    setMsg(result.changed ? `X: @${result.xUsername}` : "");
   });
 
   const sendAppeal = run(async () => {
@@ -117,7 +140,50 @@ export default function ProfileScreen() {
   const walletRow = me?.wallet ? (
     <Row key="wallet" icon={wide ? "wallet" : undefined} title={t("tabWallet")} right={<T variant="mono" color={colors.textSoft}>{shortAddress(me.wallet)}</T>} onPress={() => router.push("/wallet")} chevron />
   ) : null;
-  const reminders = pushProjectId ? <Row key="reminders" icon="bell" title={t("notifications")} onPress={() => void enableReminders()} chevron /> : null;
+  const remindersRow = reminders ? (
+    <Row
+      key="reminders"
+      icon="bell"
+      title={t("notifications")}
+      subtitle={t("remindersHint")}
+      right={
+        <Switch
+          value={reminders.on}
+          onValueChange={() => void toggleReminders()}
+          disabled={busy}
+          accessibilityLabel={t("notifications")}
+          trackColor={{ false: colors.lineStrong, true: colors.primary }}
+          thumbColor={colors.surface}
+          ios_backgroundColor={colors.lineStrong}
+        />
+      }
+    />
+  ) : null;
+  const nodeRow = nodes?.enabled ? (
+    <Row
+      key="node"
+      icon="server"
+      title={t("nodeTitle")}
+      value={nodes.licences?.length === 1 ? fill(t("nodeNumber"), { n: String(nodes.licences[0]!.tokenId) }) : nodes.licences?.length ? fill(t("nodeCount"), { n: String(nodes.licences.length) }) : undefined}
+      valueColor={colors.textSoft}
+      onPress={() => router.push({ pathname: "/node", params: { from: "profile" } })}
+      chevron
+    />
+  ) : null;
+  const linkXRow = me?.wallet ? (
+    <Row
+      key="linkX"
+      icon="link"
+      title={me.xUsername ? t("changeXAccount") : t("linkXAccount")}
+      onPress={() => void linkX()}
+      chevron
+    />
+  ) : null;
+  const activityRow = <Row key="activity" icon="activity" title={t("activity")} onPress={() => router.push({ pathname: "/activity", params: { from: "profile" } })} chevron />;
+  // The accounts that joined with the code, one by one.
+  const invitesRow = (
+    <Row icon="users" title={t("viewInvites")} value={count(me?.invites)} valueColor={colors.textSoft} onPress={() => router.push("/invites")} chevron />
+  );
   const appealRow = <Row key="appeal" icon="message" title={t("appeal")} onPress={() => { setAppealError(""); setAppealOpen(true); }} chevron />;
   const leave = (
     <Row
@@ -126,6 +192,8 @@ export default function ProfileScreen() {
       danger
       title={t("signOut")}
       onPress={async () => {
+        // This device stops reminding of an account that is no longer signed in on it.
+        await disableReminders().catch(() => undefined);
         await signOut();
         setSignedIn(false);
         router.replace("/sign-in");
@@ -211,6 +279,7 @@ export default function ProfileScreen() {
           <Col flex={1.75}>
             <Panel title={t("inviteCode")}>
               {invite}
+              <List bare>{invitesRow}</List>
               {rule ? (
                 <View style={[styles.rule, { paddingHorizontal: space.xl, paddingVertical: space.md }]}>
                   <T variant="small" color={colors.textFaint}>{rule}</T>
@@ -223,7 +292,10 @@ export default function ProfileScreen() {
             <Panel title={t("account")}>
               <List flush>
                 {walletRow}
-                {reminders}
+                {linkXRow}
+                {nodeRow}
+                {activityRow}
+                {remindersRow}
                 {appealRow}
                 {leave}
               </List>
@@ -265,12 +337,18 @@ export default function ProfileScreen() {
 
         <Col>
           <Section title={t("inviteCode")}>
-            <Card padding={0} style={{ gap: 0 }}>{invite}</Card>
+            <Card padding={0} style={{ gap: 0 }}>
+              {invite}
+              <List bare>{invitesRow}</List>
+            </Card>
             {rule ? <T variant="small" color={colors.textFaint}>{rule}</T> : null}
           </Section>
 
           <List>
-            {reminders}
+            {linkXRow}
+            {nodeRow}
+            {activityRow}
+            {remindersRow}
             {appealRow}
           </List>
 

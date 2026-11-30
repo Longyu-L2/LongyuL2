@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { encodeFunctionResult, parseAbi, type Hex } from "viem";
-import { chainCheck, checkChain, outputRootOf, solvePuzzle, zeroBits, type RootParts } from "./chain-work.ts";
+import { chainCheck } from "./chains.ts";
+import { checkChain, outputRootOf, solvePuzzle, zeroBits, type RootParts } from "./chain-work.ts";
 
 const word = (): Hex => `0x${randomBytes(32).toString("hex")}`;
 const oracleAbi = parseAbi([
@@ -51,7 +52,7 @@ function chains(parts: RootParts, posted: Hex, seen: { url: string; method: stri
 test("the chain check reads the root on BSC itself and rebuilds it from LONGYU", async () => {
   const parts = { stateRoot: word(), messagePasserRoot: word(), blockHash: word() };
   const seen: { url: string; method: string }[] = [];
-  const ok = await checkChain(undefined, chains(parts, outputRootOf(parts), seen));
+  const ok = await checkChain(undefined, chains(parts, await outputRootOf(parts), seen));
   assert.deepEqual([ok.index, ok.l2Block, ok.match], [278n, 1_004_400n, true]);
   assert.deepEqual(ok.parts, parts);
   // BSC is asked directly for the posted root; LONGYU only for the block's own data.
@@ -62,11 +63,11 @@ test("the chain check reads the root on BSC itself and rebuilds it from LONGYU",
   assert.deepEqual([bad.index, bad.match], [277n, false]);
 });
 
-test("the state root of LONGYU block 1,000,800 is the one posted on BSC testnet at index 277", () => {
+test("the state root of LONGYU block 1,000,800 is the one posted on BSC testnet at index 277", async () => {
   const parts = {
     stateRoot: "0xd7eb11c67dcd2dac63b7029c068b234cb9722add627ce68877de3e11bcb10ee8",
     messagePasserRoot: "0x9b844c762b4f6a8110f4a1d1ac4fef54cd22ba406a0ec5bdc7574a6dfb98c037",
     blockHash: "0x3c1d38fa6129d18ca077caf7d130b27a889a1f4a11c150a62decd4c9362a3ba9",
   } as const;
-  assert.equal(outputRootOf(parts), "0xa1b959dc22e0d03288db4a620b83e8a4217732dd42648aa0c2bea405d549cc95");
+  assert.equal(await outputRootOf(parts), "0xa1b959dc22e0d03288db4a620b83e8a4217732dd42648aa0c2bea405d549cc95");
 });

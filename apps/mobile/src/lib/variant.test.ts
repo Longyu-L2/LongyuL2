@@ -20,7 +20,7 @@ function loadAs<T>(file: string, variant: string | undefined): T {
 }
 
 type Strings = typeof import("./i18n.ts");
-type ChainWork = typeof import("./chain-work.ts");
+type Chains = typeof import("./chains.ts");
 const NOT_TESTNET = [undefined, "development", "testnet"];
 const TESTNET_TEXT = /testnet|tlong|tbnb|monetary|测试网|測試網|货币价值|貨幣價值|faucet|668801/i;
 const app = path.join(__dirname, "..");
@@ -35,7 +35,6 @@ test("the testnet app keeps its label, its notice and its texts", () => {
     const { LANGUAGES, en, zhHans, zhHant } = loadAs<Strings>("./i18n.ts", v);
     assert.equal(en.networkTag, "Testnet");
     assert.equal(en.rewardValueNotice, "Testnet rewards have no monetary value.");
-    assert.equal(en.capacityDisclosure, "Paid in BNB on BNB Smart Chain from your own wallet. Testnet tLONG has no monetary value.");
     assert.equal(en.verifyBody, "Required before mainnet conversion");
     assert.equal(zhHans.networkTag, "测试网");
     assert.equal(zhHant.networkTag, "測試網");
@@ -53,24 +52,47 @@ test("the mainnet app has no testnet text in any language, and says mined LONG i
     assert.equal(table.networkTag, "", lang);
     assert.equal(table.rewardValueNotice, "", lang);
     assert.ok(table.lockedUntilTge.includes("TGE"), lang);
-    assert.ok(table.capacityDisclosure.includes("BNB") && table.capacityDisclosure.includes("TGE"), lang);
     for (const [k, value] of Object.entries(table)) assert.doesNotMatch(value, TESTNET_TEXT, `${lang}.${k}`);
   }
 });
 
 test("the chain check reads the variant's network", () => {
   for (const v of NOT_TESTNET) {
-    assert.deepEqual(loadAs<ChainWork>("./chain-work.ts", v).chainCheck, {
+    assert.deepEqual(loadAs<Chains>("./chains.ts", v).chainCheck, {
       l2RpcUrl: "https://rpc-testnet.longyu.network",
       l1RpcUrl: "https://bsc-testnet-rpc.publicnode.com",
       outputOracle: "0x2dC53f20F511Bf079167Ef013d6107787E620fE3",
     });
   }
-  assert.deepEqual(loadAs<ChainWork>("./chain-work.ts", "production").chainCheck, {
+  assert.deepEqual(loadAs<Chains>("./chains.ts", "production").chainCheck, {
     l2RpcUrl: "https://rpc.longyu.network",
     l1RpcUrl: "https://bsc-rpc.publicnode.com",
     outputOracle: "0x77fF9CDD8B92869D428956695dE0e2d94a75aDC8",
   });
+});
+
+test("the wallet's chains are the variant's, and only the mainnet app has the bridge built in", () => {
+  for (const v of NOT_TESTNET) {
+    const { walletChains } = loadAs<Chains>("./chains.ts", v);
+    assert.deepEqual([walletChains.bsc.chainId, walletChains.bsc.explorer], [97, "https://testnet.bscscan.com"]);
+    assert.deepEqual([walletChains.longyu.chainId, walletChains.bridge], [668801, null]);
+    assert.equal(walletChains.bridgePage, "https://testnet.longyu.network/bridge.html");
+    assert.equal(walletChains.withdrawFee, null);
+  }
+  const { walletChains } = loadAs<Chains>("./chains.ts", "production");
+  assert.deepEqual(walletChains, {
+    bsc: { key: "bsc", chainId: 56, rpcUrl: "https://bsc-rpc.publicnode.com", explorer: "https://bscscan.com", l1Fee: false },
+    longyu: { key: "longyu", chainId: 668800, rpcUrl: "https://rpc.longyu.network", explorer: "https://explorer.longyu.network", l1Fee: true },
+    bridge: "0xA44A484bfDBfB97951A172fC798389Dd37599a5a",
+    bridgePage: "https://bridge.longyu.network",
+    // The bridge fee goes to the founders' Safe on LONGYU.
+    withdrawFee: { to: "0x8C0a6E6827BA2bd65D35366ee734cD69f02bF463", amount: 10n ** 14n },
+  });
+  // The bridge the mainnet record lists.
+  const record = readFileSync(path.join(app, "..", "..", "..", "chain", "mainnet", "README.md"), "utf8");
+  const listed = (name: string, chain: string, address: string) =>
+    record.split("\n").some((line) => line.startsWith(`| ${name}`) && line.includes(`| ${chain} | \`${address}\` |`));
+  assert.ok(listed("L1StandardBridge", "BSC", walletChains.bridge!));
 });
 
 test("the testnet label and notice are drawn only when the build is not the mainnet app", () => {

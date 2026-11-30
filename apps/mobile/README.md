@@ -10,7 +10,7 @@ The mining app: one codebase for Android and for browsers (Expo SDK 58, React Na
 - Signs in with X (OAuth 2.0 with PKCE; the API holds the client secret, the app never sees it).
 - Creates the user's wallet on the device and keeps the key there: in the Android Keystore on a phone, and in the browser's storage on the web. The key is never sent to the backend. Linking the wallet is a signed SIWE message.
 - Starts a 24-hour mining session. A phone proves itself with hardware key attestation; a browser answers a human check instead.
-- Shows rewards, capacity plans and the network's statistics, and queues gasless claims.
+- Shows rewards, the free bonuses and the network's statistics, and queues gasless claims.
 
 ## Layout
 

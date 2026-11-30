@@ -30,7 +30,7 @@ const counted = (one: boolean): string => `
   JOIN devices d ON d.id = m.device_id
   LEFT JOIN mining_sessions im ON im.user_id = v.referred_by AND im.credited_day = $1
   WHERE ${one ? "v.referred_by = $3" : "v.referred_by IS NOT NULL"}
-    AND NOT v.banned AND v.tier >= $2
+    AND NOT v.banned AND v.restricted_at IS NULL AND v.tier >= $2
     AND m.ip IS NOT NULL AND m.ip IS DISTINCT FROM im.ip
     AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = v.id AND f.status = 'open' AND f.severity = 'hold')
     AND NOT EXISTS (SELECT 1 FROM devices x WHERE x.user_id = v.referred_by AND x.install_id = d.install_id)

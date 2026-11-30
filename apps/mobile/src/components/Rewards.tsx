@@ -14,14 +14,31 @@ import { Figure, Skeleton, T } from "./ui";
 
 export type RewardPart = "earned" | "claimable" | "pending" | "claimed";
 
+/** About how wide a number is at bodyStrong: Inter's tabular digits, and narrow separators. */
+const wide = (s: string) => s.replace(/[^0-9]/g, "").length * 9.6 + s.replace(/[0-9]/g, "").length * 5;
+
 /** The colour of each part, in the bar and beside its name. */
 export const partColor = { claimable: colors.primary, pending: colors.azure, claimed: "#C3D3E8" } as const;
 
-export function LiveAmount({ part, unit, color = colors.text, variant = "bodyStrong" }: { part: RewardPart; unit?: string; color?: string; variant?: "bodyStrong" | "number" }) {
+export function LiveAmount({ part, unit, color = colors.text, variant = "bodyStrong", room }: {
+  part: RewardPart;
+  unit?: string;
+  color?: string;
+  variant?: "bodyStrong" | "number";
+  /** The width there is for it (points, at bodyStrong): past it, fewer decimals rather than a cut-off number. */
+  room?: number;
+}) {
   const live = useLiveBalances();
+  let text = "–";
+  if (live) {
+    for (const places of [4, 2, 0]) {
+      text = formatTokenFixed(live[part], places);
+      if (!room || wide(text) <= room) break;
+    }
+  }
   return (
     <T variant={variant} color={color} style={tabular} numberOfLines={1}>
-      {live ? `${formatTokenFixed(live[part], 4)}${unit ? ` ${unit}` : ""}` : "–"}
+      {live ? `${text}${unit ? ` ${unit}` : ""}` : text}
     </T>
   );
 }

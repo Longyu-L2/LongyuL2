@@ -128,6 +128,7 @@ const shapes = {
     </>
   ),
   message: <Path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" />,
+  reply: <><Path d="M9 14 4 9l5-5" /><Path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20" /></>,
   award: (
     <>
       <Circle cx="12" cy="8" r="6" />
@@ -187,10 +188,54 @@ const shapes = {
       <Path d="M12 15V3" />
     </>
   ),
+  send: (
+    <>
+      <Path d="M7 17 17 7" />
+      <Path d="M7 7h10v10" />
+    </>
+  ),
+  receive: (
+    <>
+      <Path d="M17 7 7 17" />
+      <Path d="M17 17H7V7" />
+    </>
+  ),
+  move: (
+    <>
+      <Path d="m16 3 4 4-4 4" />
+      <Path d="M20 7H4" />
+      <Path d="m8 21-4-4 4-4" />
+      <Path d="M4 17h16" />
+    </>
+  ),
+  arrowDown: (
+    <>
+      <Path d="M12 5v14" />
+      <Path d="m19 12-7 7-7-7" />
+    </>
+  ),
+  swap: (
+    <>
+      <Path d="m3 16 4 4 4-4" />
+      <Path d="M7 20V4" />
+      <Path d="m21 8-4-4-4 4" />
+      <Path d="M17 4v16" />
+    </>
+  ),
   link: (
     <>
       <Path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
       <Path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+    </>
+  ),
+  minus: <Path d="M5 12h14" />,
+  // A LONGYU Node: the server that keeps its copy of the chain.
+  server: (
+    <>
+      <Rect x="2" y="2" width="20" height="8" rx="2" />
+      <Rect x="2" y="14" width="20" height="8" rx="2" />
+      <Path d="M6 6h.01" />
+      <Path d="M6 18h.01" />
     </>
   ),
 } as const;

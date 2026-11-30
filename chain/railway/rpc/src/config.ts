@@ -4,6 +4,11 @@ export type Config = {
   host: string;
   /** The LONGYU node's JSON-RPC over the private network (op-geth, port 8545). */
   upstreamUrl: string;
+  /**
+   * An archive node's JSON-RPC (ARCHIVE_UPSTREAM_URL), served at /archive: every past state, as far
+   * as the chain is confirmed on BSC. Unset: there is no /archive.
+   */
+  archiveUrl: string | null;
   chainId: bigint;
   /**
    * Shared secret that Cloudflare adds to every request (the x-longyu-origin header). With it set,
@@ -45,6 +50,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error("UPSTREAM_URL must be the node's JSON-RPC URL");
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("UPSTREAM_URL must be an http(s) URL");
+  const archive = env.ARCHIVE_UPSTREAM_URL?.trim() || null;
+  if (archive !== null && !/^https?:\/\/\S+$/.test(archive)) throw new Error("ARCHIVE_UPSTREAM_URL must be the archive node's JSON-RPC URL");
   const chain = env.CHAIN_ID?.trim() ?? "";
   if (!/^[1-9]\d{0,17}$/.test(chain)) throw new Error("CHAIN_ID must be the chain's number");
   const secret = env.ORIGIN_SECRET?.trim() || null;
@@ -54,6 +61,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: int(env, "PORT", 8080, 1, 65_535),
     host: env.HOST?.trim() || "0.0.0.0",
     upstreamUrl: url.toString(),
+    archiveUrl: archive,
     chainId: BigInt(chain),
     originSecret: secret,
     ratePerSecond: int(env, "RATE_PER_SECOND", 50, 1, 100_000),

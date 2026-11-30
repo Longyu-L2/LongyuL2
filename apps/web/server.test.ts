@@ -4,8 +4,10 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 // @ts-expect-error a plain JavaScript module without type declarations
-import { createHandler, loadFiles, loadLanding, parseHostPages, parseLandingHosts, parsePages, parseRedirect } from "./server.mjs";
+import { createHandler, loadBlog, loadFiles, loadLanding, parseBlogHosts, parseHostPages, parseLandingHosts, parseMineUrl, parsePages, parseRedirect } from "./server.mjs";
 import { request } from "node:http";
+import { connect } from "node:net";
+import { readFileSync } from "node:fs";
 
 const built: Record<string, string> = {
   "index.html": "<!doctype html><title>claim</title>", "main.js": "console.log('claim');".repeat(200),
@@ -14,6 +16,8 @@ const built: Record<string, string> = {
   "swap.html": "<!doctype html><title>swap</title>", "swap.js": "console.log('swap');",
   "launch.html": "<!doctype html><title>launch</title>", "launch.js": "console.log('launch');",
   "safe.html": "<!doctype html><title>safe</title>", "safe.js": "console.log('safe');",
+  "genesis.html": '<!doctype html><title>genesis</title><img src="./genesis.svg" /><script type="module" src="./genesis.js"></script>', "genesis.js": "console.log('genesis');".repeat(200),
+  "genesis.svg": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><circle cx="500" cy="420" r="150"/></svg>',
   "favicon.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>', "mark.svg": '<svg xmlns="http://www.w3.org/2000/svg"><title>LONGYU</title></svg>',
   "app.css": '@font-face { font-family: Inter; src: url("./Inter-Regular.woff2") format("woff2"); } body { font-family: Inter; }'.repeat(20),
   "lockup.svg": '<svg xmlns="http://www.w3.org/2000/svg"><title>lockup</title></svg>',
@@ -40,7 +44,10 @@ test("pages: the list is checked", () => {
   assert.deepEqual(parsePages(undefined), ["claim", "pay", "bridge", "swap", "launch", "safe"]);
   assert.deepEqual(parsePages("bridge,swap"), ["bridge", "swap"]);
   assert.deepEqual(parsePages(" bridge , pay,bridge "), ["bridge", "pay"]);
-  assert.throws(() => parsePages("bridge,admin"), /unknown page "admin"/);
+  assert.throws(() => parsePages("bridge,admin"), /unknown page "admin" \(claim, pay, bridge, swap, launch, safe, faucet, genesis\)/);
+  // The faucet and the Genesis page are public only where they are named.
+  assert.deepEqual(parsePages("claim,genesis"), ["claim", "genesis"]);
+  assert.throws(() => parsePages("claim,node"), /unknown page "node"/);
   assert.throws(() => parsePages("constructor"), /unknown page/);
 });
 
@@ -216,7 +223,7 @@ test("the landing page has names of its own, which serve it and nothing of the p
     "landing.html": '<!doctype html><title>landing</title><link rel="preload" href="./Inter-SemiBold.woff2" as="font" /><style>@font-face { src: url("./Inter-SemiBold.woff2") format("woff2"); } .x { background: url("./other.png"); }</style><img src="./lockup.svg" /><a href="./">home</a><script type="module" src="./landing.js"></script>',
     "developers.html": '<!doctype html><title>developers</title><img src="./lockup.svg" /><a href="./">home</a><a href="./developers">here</a><script type="module" src="./developers.js"></script>',
     "developers.js": "console.log('developers');".repeat(200),
-    "landing.js": "console.log('landing');".repeat(200), "lockup.svg": '<svg xmlns="http://www.w3.org/2000/svg"><title>lockup</title></svg>', "share.png": "png bytes ".repeat(100),
+    "landing.js": "console.log('landing');".repeat(200), "lockup.svg": '<svg xmlns="http://www.w3.org/2000/svg"><title>lockup</title></svg>', "share.png": "png bytes ".repeat(100), "card-claim.png": "png", "card-bridge.png": "png", "card-swap.png": "png", "card-scan.png": "png", "card-explorer.png": "png", "card-genesis.png": "png",
     "Inter-Regular.woff2": "regular ".repeat(100), "Inter-SemiBold.woff2": "semibold ".repeat(100), "Sora-SemiBold.woff2": "sora ".repeat(100), "JetBrainsMono-Medium.woff2": "mono ".repeat(100),
     "OFL.txt": "SIL OPEN FONT LICENSE Version 1.1",
   };
@@ -273,7 +280,8 @@ test("the landing page has names of its own, which serve it and nothing of the p
   assert.equal((await ask("longyu.network", "/OFL.txt")).type, "text/plain; charset=utf-8");
   for (const own of ["/landing.html", "/landing.js", "/lockup.svg", "/Inter-Regular.woff2", "/Sora-SemiBold.woff2", "/JetBrainsMono-Medium.woff2", "/favicon.svg", "/mark.svg", "/health"]) assert.equal((await ask("LONGYU.network:443", own)).status, 200, own);
   assert.equal((await ask("longyu.network", "/favicon.ico")).location, "/favicon.svg");
-  for (const other of ["/index.html", "/main.js", "/bridge.html", "/bridge.js", "/swap.html", "/server.mjs", "/fonts/Inter-Regular.woff2"]) assert.equal((await ask("longyu.network", other)).status, 404, other);
+  for (const other of ["/index.html", "/main.js", "/bridge.html", "/bridge.js", "/swap.html", "/server.mjs", "/fonts/Inter-Regular.woff2", "/genesis"]) assert.equal((await ask("longyu.network", other)).status, 404, other);
+  assert.equal((await ask("longyu.network", "/card-genesis.png")).type, "image/png");
 
   // The pages' name is as it was, and has none of the landing page.
   const claim = await ask("testnet.longyu.network", "/");
@@ -285,6 +293,17 @@ test("the landing page has names of its own, which serve it and nothing of the p
   // And www goes to the landing page's name.
   const www = await ask("www.longyu.network", "/?ref=x");
   assert.deepEqual([www.status, www.location], [302, "https://longyu.network/?ref=x"]);
+  // A control character in the address is not copied into the redirect (it would crash the server).
+  const raw = await new Promise<string>((resolve, reject) => {
+    const socket = connect(port, "127.0.0.1", () => socket.end("GET /a\x0cb?c\x0c HTTP/1.1\r\nHost: www.longyu.network\r\nConnection: close\r\n\r\n"));
+    let got = "";
+    socket.on("data", (c: Buffer) => (got += c.toString("latin1")));
+    socket.on("end", () => resolve(got));
+    socket.on("error", reject);
+  });
+  assert.ok(raw.startsWith("HTTP/1.1 302") || raw.startsWith("HTTP/1.1 400"), raw.slice(0, 80));
+  if (raw.startsWith("HTTP/1.1 302")) assert.match(raw, /\r\nlocation: https:\/\/longyu\.network\/\r\n/i);
+  assert.equal((await ask("longyu.network", "/")).status, 200, "and the server is still up");
 
   // Without the setting, the landing page is on no name.
   const plain = createServer(createHandler(loadFiles(parsePages("claim"), read)));
@@ -387,7 +406,165 @@ test("a name of its own serves its pages from the top, and nothing of the other 
   for (const path of ["/swap", "/launch", "/bridge"]) assert.equal((await ask("app.longyu.network", path)).status, 404, path);
 });
 
+test("the Genesis page: its script and artwork named by their content, at /genesis too, and only where PAGES names it", async () => {
+  const loaded = loadFiles(parsePages("claim,bridge,genesis"), (name: string) => Buffer.from(built[name]!));
+  const html: string = loaded.files.get("/genesis.html").raw.toString();
+  assert.match(html, /<img src="\.\/genesis\.svg\?v=[0-9a-f]{12}" \/>/);
+  assert.match(html, /<script type="module" src="\.\/genesis\.js\?v=[0-9a-f]{12}"><\/script>/);
+  const server = createServer(createHandler(loaded, null, null, parseHostPages("mint.longyu.network=genesis", parsePages("claim,bridge,genesis"))));
+  servers.push(server);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as AddressInfo).port;
+  const ask = (host: string, path: string) => new Promise<{ status: number; type: string | undefined; cache: string | undefined; body: string }>((resolve, reject) => {
+    request({ host: "127.0.0.1", port, path, headers: { host, "accept-encoding": "identity" } }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => resolve({ status: res.statusCode!, type: res.headers["content-type"], cache: res.headers["cache-control"], body: Buffer.concat(chunks).toString() }));
+    }).on("error", reject).end();
+  });
+
+  // On the pages' own name: /genesis and its file are the same page.
+  for (const path of ["/genesis", "/genesis.html", "/genesis?ref=x"]) {
+    const page = await ask("app.longyu.network", path);
+    assert.deepEqual([page.status, page.type, page.cache], [200, "text/html; charset=utf-8", "no-cache"], path);
+    assert.equal(page.body, html, path);
+  }
+  const art = await ask("app.longyu.network", /src="\.(\/genesis\.svg\?v=[0-9a-f]{12})"/.exec(html)![1]!);
+  assert.deepEqual([art.status, art.type, art.cache], [200, "image/svg+xml", "public, max-age=31536000, immutable"]);
+  assert.equal(art.body, built["genesis.svg"]);
+  assert.equal((await ask("app.longyu.network", "/genesis.js")).type, "text/javascript; charset=utf-8");
+  for (const near of ["/genesis/", "/Genesis", "/genesis.htm", "/genesis.html/", "//genesis"]) assert.equal((await ask("app.longyu.network", near)).status, 404, near);
+  // A name of its own for it serves it at the top and at /genesis, with its artwork, and nothing else.
+  for (const path of ["/", "/genesis", "/genesis.html"]) assert.equal((await ask("mint.longyu.network", path)).body, html, path);
+  assert.equal((await ask("mint.longyu.network", "/genesis.svg")).status, 200);
+  for (const other of ["/index.html", "/bridge.html", "/bridge", "/faucet"]) assert.equal((await ask("mint.longyu.network", other)).status, 404, other);
+
+  // Without it in PAGES, none of its addresses answer.
+  const plain = await site("claim,bridge");
+  for (const path of ["/genesis", "/genesis.html", "/genesis.js", "/genesis.svg"]) assert.equal((await fetch(plain + path)).status, 404, path);
+});
+
+test("/node goes to LONGYU MINE's Node page, on the pages' names and the landing page's, when MINE_URL is set", async () => {
+  assert.equal(parseMineUrl(undefined), null);
+  assert.equal(parseMineUrl(" "), null);
+  assert.equal(parseMineUrl("https://mine.longyu.network"), "https://mine.longyu.network");
+  assert.equal(parseMineUrl("https://mine.longyu.network/"), "https://mine.longyu.network");
+  for (const bad of ["http://mine.longyu.network", "https://mine.longyu.network/app", "mine.longyu.network", "https://u:p@mine.longyu.network", "javascript:alert(1)"]) {
+    assert.throws(() => parseMineUrl(bad), /MINE_URL must be an https address/, bad);
+  }
+  const read = (name: string) => Buffer.from(built[name] ?? "");
+  const landing = { hosts: parseLandingHosts("longyu.network"), files: loadLanding(read) };
+  const server = createServer(createHandler(loadFiles(parsePages("claim,bridge"), read), null, landing, null, null, parseMineUrl("https://mine.longyu.network")));
+  servers.push(server);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as AddressInfo).port;
+  const ask = (host: string, path: string) => new Promise<{ status: number; location: string | undefined; cache: string | undefined }>((resolve, reject) => {
+    request({ host: "127.0.0.1", port, path, headers: { host } }, (res) => {
+      res.resume();
+      res.on("end", () => resolve({ status: res.statusCode!, location: res.headers.location, cache: res.headers["cache-control"] }));
+    }).on("error", reject).end();
+  });
+  for (const host of ["app.longyu.network", "longyu.network"]) {
+    for (const path of ["/node", "/node?ref=x"]) assert.deepEqual(await ask(host, path), { status: 302, location: "https://mine.longyu.network/node", cache: "no-store" }, `${host}${path}`);
+    for (const near of ["/node/", "/Node", "/node.html", "/nodes"]) assert.equal((await ask(host, near)).status, 404, `${host}${near}`);
+  }
+  // Without MINE_URL there is no Node page here at all.
+  const plain = await site("claim,bridge");
+  assert.equal((await fetch(plain + "/node", { redirect: "manual" })).status, 404);
+});
+
 test("a name of its own may only name pages that are served", () => {
   const loaded = loadFiles(["swap"], (name: string) => Buffer.from(built[name]!));
   assert.throws(() => createHandler(loaded, null, null, new Map([["dex.longyu.network", ["launch"]]])), /HOST_PAGES: "dex.longyu.network" names a page that is not served/);
+});
+
+test("every name serves the security contact (RFC 9116), with an expiry in the future", async () => {
+  const { SECURITY_TXT } = await import("./server.mjs");
+  const url = await site();
+  const res = await fetch(`${url}/.well-known/security.txt`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
+  const body = await res.text();
+  assert.equal(body, SECURITY_TXT);
+  assert.match(body, /^Contact: https:\/\//m);
+  const expires = /^Expires: (.+)$/m.exec(body)![1]!;
+  assert.ok(Date.parse(expires) > Date.now(), "renew Expires");
+});
+
+test("share cards: the claim, bridge, swap, launch and Genesis pages carry theirs with SHARE_BASE_URL; the cards are served on the landing page's name", async () => {
+  const { withShareCard, SHARE_CARDS, CARD_FILES } = await import("./server.mjs");
+  const page = Buffer.from("<!doctype html><html><head><title>x</title></head></html>");
+  assert.equal(withShareCard("index.html", page, null), page, "without the setting nothing changes");
+  assert.equal(withShareCard("pay.html", page, "https://longyu.network"), page, "pages without a card stay as they are");
+  const genesis = withShareCard("genesis.html", page, "https://longyu.network").toString();
+  assert.ok(genesis.includes('<meta property="og:title" content="LONGYU Genesis · Free mint" />'));
+  assert.ok(genesis.includes('<meta name="twitter:image" content="https://longyu.network/card-genesis.png" />'));
+  assert.ok(CARD_FILES.includes("card-genesis.png"));
+  for (const [name, [image]] of Object.entries(SHARE_CARDS) as [string, string[]][]) {
+    const out = withShareCard(name, page, "https://longyu.network").toString();
+    assert.ok(out.includes(`<meta property="og:image" content="https://longyu.network/${image}" />`), name);
+    assert.ok(out.includes('<meta name="twitter:card" content="summary_large_image" />'), name);
+    assert.equal(withShareCard(name, Buffer.from(out), "https://longyu.network").toString(), out, "once");
+  }
+  for (const card of CARD_FILES) {
+    const png = readFileSync(new URL(`./src/${card}`, import.meta.url));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630], card);
+  }
+});
+
+test("the blog has names of its own: its index, its posts by name, its feed and their files, nothing else", async () => {
+  const blogBuilt: Record<string, string> = {
+    ...built,
+    "blog.html": '<!doctype html><title>blog</title><link rel="stylesheet" href="./blog.css" /><a href="./mainnet-is-live">post</a>',
+    "blog-mainnet-is-live.html": '<!doctype html><title>post</title><link rel="stylesheet" href="./blog.css" /><img src="./lockup.svg" />',
+    "blog-rss.xml": '<?xml version="1.0"?><rss version="2.0"><channel><title>LONGYU Blog</title></channel></rss>',
+    "blog.css": '@font-face { src: url("./Sora-SemiBold.woff2") format("woff2"); } body { color: #0A1F3D; }'.repeat(10),
+    "blog-cover-mainnet-is-live.png": "png ".repeat(100),
+    "blog-building-on-longyu.html": '<!doctype html><title>second</title><link rel="stylesheet" href="./blog.css" />',
+    "blog-cover-building-on-longyu.png": "png ".repeat(100),
+  };
+  const read = (name: string) => Buffer.from(blogBuilt[name]!);
+
+  assert.equal(parseBlogHosts(undefined), null);
+  assert.deepEqual([...parseBlogHosts(" Blog.Longyu.Network ")!], ["blog.longyu.network"]);
+  assert.throws(() => parseBlogHosts("blog.longyu.network/x"), /BLOG_HOSTS: "blog.longyu.network\/x" is not a host name/);
+  assert.throws(() => parseBlogHosts("longyu.network", { landing: parseLandingHosts("longyu.network") }), /also one of LANDING_HOSTS/);
+  assert.throws(() => parseBlogHosts("www.longyu.network", { redirect: parseRedirect("www.longyu.network", "https://longyu.network") }), /also one of REDIRECT_HOSTS/);
+  assert.throws(() => parseBlogHosts("bridge.longyu.network", { hostPages: parseHostPages("bridge.longyu.network=bridge", parsePages(undefined)) }), /also in HOST_PAGES/);
+  // A build without the blog cannot serve it.
+  assert.throws(() => loadBlog((name: string) => Buffer.from(built[name]!)));
+
+  const blog = { hosts: parseBlogHosts("blog.longyu.network")!, files: loadBlog(read) };
+  const server = createServer(createHandler(loadFiles(parsePages("claim"), read), null, null, null, blog));
+  servers.push(server);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as AddressInfo).port;
+  const ask = (host: string, path: string) => new Promise<{ status: number; type: string | undefined; body: string }>((resolve, reject) => {
+    request({ host: "127.0.0.1", port, path, headers: { host } }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => resolve({ status: res.statusCode!, type: res.headers["content-type"], body: Buffer.concat(chunks).toString() }));
+    }).on("error", reject).end();
+  });
+
+  const index = await ask("blog.longyu.network", "/");
+  assert.deepEqual([index.status, index.type], [200, "text/html; charset=utf-8"]);
+  assert.match(index.body, /<title>blog<\/title>/);
+  assert.match(index.body, /href="\.\/blog\.css\?v=[0-9a-f]{12}"/);
+  const post = await ask("blog.longyu.network", "/mainnet-is-live");
+  assert.deepEqual([post.status, post.type], [200, "text/html; charset=utf-8"]);
+  assert.match(post.body, /<title>post<\/title>/);
+  assert.match((await ask("blog.longyu.network", "/building-on-longyu")).body, /<title>second<\/title>/);
+  const feed = await ask("blog.longyu.network", "/rss.xml");
+  assert.deepEqual([feed.status, feed.type], [200, "application/rss+xml; charset=utf-8"]);
+  for (const path of ["/blog.css", "/blog-cover-mainnet-is-live.png", "/Sora-SemiBold.woff2", "/lockup.svg", "/favicon.svg"]) {
+    assert.equal((await ask("blog.longyu.network", path)).status, 200, path);
+  }
+  // Pages by their file names, the claim page and the landing page's addresses are not the blog's.
+  for (const path of ["/blog.html", "/blog-mainnet-is-live.html", "/blog-rss.xml", "/index.html", "/main.js", "/developers", "/nope"]) {
+    assert.equal((await ask("blog.longyu.network", path)).status, 404, path);
+  }
+  // And the blog is not served on the pages' names.
+  assert.equal((await ask("app.longyu.network", "/mainnet-is-live")).status, 404);
+  assert.equal((await ask("app.longyu.network", "/blog.html")).status, 404);
 });

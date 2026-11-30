@@ -162,10 +162,12 @@ test("developers: the page is built with the landing page's addresses and links 
   assert.ok(["--chain-id 668801", "--verifier blockscout", "--verifier-url https://scan-testnet.longyu.network/api", "--watch</pre>"].every((line) => built.includes(`\n  ${line}`)));
   assert.ok(built.includes('longyu = "https://rpc-testnet.longyu.network"</pre>') && built.includes("  id: 668801,\n"));
   assert.ok(built.includes(`      url: "https://rpc-testnet.longyu.network",\n      chainId: 668801,`) && built.includes(`apiUrl: "https://scan-testnet.longyu.network/api",`) && built.includes("\n    668801: {\n"));
-  // Every link goes to one of the build's addresses, stays on the site, or shows a BSC testnet contract on its explorer.
+  // Every link goes to one of the build's addresses, stays on the site, shows a BSC testnet contract on its
+  // explorer, or is one of the few named outside pages: BNB Chain's faucet and where to report a vulnerability.
   const sites = [live.APP_URL, live.MINE_URL, live.EXPLORER_URL];
+  const outside = ["https://www.bnbchain.org/en/testnet-faucet", "https://github.com/Longyu-L2/LongyuL2/security/advisories/new", "https://testnet.longyu.network/faucet", "https://testnet.longyu.network/bridge.html"];
   for (const [, href] of built.matchAll(/<a [^>]*href="([^"]+)"/g)) {
-    assert.ok(["./", "./developers"].includes(href!) || sites.some((s) => href!.startsWith(`${s}/`)) || /^https:\/\/testnet\.bscscan\.com\/address\/0x[0-9a-fA-F]{40}$/.test(href!), href);
+    assert.ok(["./", "./developers"].includes(href!) || href!.startsWith("#") || outside.includes(href!) || sites.some((s) => href!.startsWith(`${s}/`)) || /^https:\/\/testnet\.bscscan\.com\/address\/0x[0-9a-fA-F]{40}$/.test(href!), href);
   }
   assert.deepEqual([...built.matchAll(/<script[^>]*>/g)].map((m) => m[0]), ['<script type="module" src="./developers.js">']);
   assert.ok(!/ on[a-z]+="/.test(built));

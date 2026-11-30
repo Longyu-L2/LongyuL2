@@ -94,6 +94,8 @@
       .code { min-width: 0; border-radius: 20px; background: var(--ink); color: #FFFFFF; overflow: hidden; }
       .code .name { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 0 10px 0 24px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.64); font-size: 14px; }
       .code pre { margin: 0; padding: 20px 24px 22px; overflow-x: auto; font: 500 14px/1.7 var(--mono); tab-size: 2; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.28) transparent; }
+      /* The install command wraps, so all of it shows on a phone. */
+      #code-node { white-space: pre-wrap; overflow-wrap: anywhere; }
 
       .contracts { padding: 104px 0; background: var(--card); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
       .rows { margin: 0; padding: 4px 24px; border-radius: 20px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--line); }
@@ -113,6 +115,24 @@
       .card h3 svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--blue); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.15s; }
       .card:hover h3 svg { transform: translate(2px, -2px); }
       .card p { margin-top: auto; padding-top: 20px; color: var(--soft); font-size: 16px; }
+
+      .guide { padding: 104px 0; }
+      .guide.alt { background: var(--card); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+      .guide .columns { margin-top: 32px; }
+      .intro { margin-top: 16px; max-width: 46em; color: var(--soft); }
+      .stack .intro { margin-top: 0; font-size: 15px; }
+      .points { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+      .points li { position: relative; padding-left: 22px; }
+      .points li::before { content: ""; position: absolute; left: 3px; top: 0.7em; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+      .steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+      .steps > li { position: relative; padding-left: 42px; counter-increment: step; }
+      .steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--sky); color: var(--blue-deep); font: 600 14px/28px var(--sans); text-align: center; }
+      .guide code, .rows dd code { padding: 1px 5px; border-radius: 6px; background: var(--card-high); font: 500 0.86em/1.5 var(--mono); overflow-wrap: anywhere; }
+      .rows dd:not(:has(a)) { color: var(--ink); font-size: 15px; }
+      a.inline { color: var(--blue-deep); text-decoration: underline; text-underline-offset: 3px; }
+      .onpage { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 24px; font-size: 15px; }
+      .onpage a { color: var(--blue-deep); font-weight: 600; }
+      .onpage a:hover { text-decoration: underline; text-underline-offset: 4px; }
 
       footer { padding: 0 0 48px; }
       footer .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 40px 96px; }
@@ -150,7 +170,7 @@
         .band .wrap > div { padding: 28px 0 28px 24px; }
         .band .wrap > div:nth-child(odd) { padding-left: 0; border-left: 0; }
         .band .wrap > div:nth-child(n + 3) { border-top: 1px solid rgba(255, 255, 255, 0.14); }
-        .tools, .contracts, .more { padding: 72px 0; }
+        .tools, .contracts, .more, .guide { padding: 72px 0; }
         footer .wrap { grid-template-columns: minmax(0, 1fr); }
       }
       @media (max-width: 560px) {
@@ -216,12 +236,23 @@
         <div class="wrap">
           <div>
             <h1>Build on LONGYU</h1>
-            <p class="lead">EVM equivalent. Foundry, Hardhat and viem work unchanged.</p>
+            <p class="lead">The Cancun EVM with the P-256 precompile. Foundry, Hardhat, viem and ethers work as on any EVM chain.</p>
             <div class="actions">
               <button class="button" id="add-network" type="button">Add to wallet</button>
               <a class="button plain" href="{{GITHUB_URL}}" rel="noopener" data-optional="GITHUB_URL">GitHub</a>
             </div>
             <div class="note" id="add-note" role="status"></div>
+            <nav class="onpage" aria-label="On this page">
+              <a href="#deploy">Deploy</a>
+              <a href="#rpc">RPC limits</a>
+              <a href="#fees">Fees</a>
+              <a href="#bridge">Bridge</a>
+              <a href="#differences">Differences</a>
+              <a href="#contracts">Contracts</a>
+              <a href="#testnet">Testnet</a>
+              <a href="#security">Security</a>
+              <a href="#node">Run a Node</a>
+            </nav>
           </div>
           <dl class="net">
             <div><dt>Network</dt><dd><span>{{CHAIN_NAME}}</span><button type="button" data-copy="{{CHAIN_NAME}}" aria-label="Copy the network name">Copy</button></dd></div>
@@ -238,7 +269,7 @@
           <div><b>250<small>ms</small></b><span>Block time</span></div>
           <div><b>Cancun</b><span>EVM version</span></div>
           <div><b>BNB</b><span>Gas token</span></div>
-          <div><b>30<small>min</small></b><span>Withdrawals to BSC, at most</span></div>
+          <div><b>75<small>min</small></b><span>Withdrawals to BSC, at most</span></div>
         </div>
       </section>
 
@@ -361,6 +392,154 @@ export default defineConfig({
         </div>
       </section>
 
+      <section class="guide alt" id="rpc">
+        <div class="wrap">
+          <h2>RPC limits</h2>
+          <p class="intro">The public endpoint serves wallets, dapps and scripts. For heavy indexing, run your own node from the chain files in the repository.</p>
+          <div class="columns">
+            <div class="stack">
+              <h3>Limits</h3>
+              <dl class="rows facts">
+                <div><dt>Rate</dt><dd>50 units a second per address, up to 300 saved. A simple read costs 1; <code>eth_sendRawTransaction</code> 2; <code>eth_call</code>, <code>eth_estimateGas</code>, <code>eth_getLogs</code>, <code>eth_getProof</code> and <code>eth_getBlockReceipts</code> 4.</dd></div>
+                <div><dt>Batches</dt><dd>Up to 25 calls per request, 8 requests in flight per address.</dd></div>
+                <div><dt>Sizes</dt><dd>Requests up to 512 KB, answers up to 8 MB, 15 seconds per request.</dd></div>
+                <div><dt>eth_getLogs</dt><dd>Up to 50,000 blocks (about 3.5 hours) per query. <code>fromBlock</code> must be a number, not <code>safe</code> or <code>finalized</code>.</dd></div>
+                <div><dt>State</dt><dd>Calls and balance reads work on the latest 128 blocks, about 32 seconds. Older state answers <code>missing trie node</code>.</dd></div>
+                <div><dt>Over the limit</dt><dd>HTTP 429 with error code -32005 and a <code>retry-after</code> header.</dd></div>
+              </dl>
+            </div>
+            <div class="stack">
+              <h3>Methods</h3>
+              <dl class="rows facts">
+                <div><dt>Served</dt><dd><code>eth_*</code> reads, calls with state overrides, <code>eth_getProof</code>, <code>eth_getBlockReceipts</code>, <code>eth_feeHistory</code>, <code>eth_sendRawTransaction</code>, <code>net_version</code>, <code>web3_clientVersion</code>.</dd></div>
+                <div><dt>Not served</dt><dd>WebSocket and <code>eth_subscribe</code>, filters (<code>eth_newFilter</code> and the rest), <code>debug_*</code>, <code>trace_*</code>, <code>txpool_*</code>, and signing methods. Libraries poll instead: ethers v6 with <code>polling: true</code>, viem with its default HTTP transport.</dd></div>
+                <div><dt>Forks</dt><dd>Foundry and Anvil forks need state older than 32 seconds. Fork at the current block and finish within that window, or run a node that keeps history.</dd></div>
+              </dl>
+              <div class="code">
+                <div class="name"><span>ethers v6</span><button type="button" data-copy-from="code-ethers" aria-label="Copy the ethers provider">Copy</button></div>
+                <pre id="code-ethers" tabindex="0">import { JsonRpcProvider } from "ethers";
+
+const provider = new JsonRpcProvider(
+  "{{L2_RPC_URL}}",
+  {{CHAIN_ID}},
+  { staticNetwork: true, polling: true },
+);</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="guide" id="fees">
+        <div class="wrap">
+          <h2>Fees</h2>
+          <p class="intro">A transaction pays two parts, both in BNB: execution on LONGYU, and its share of posting the transaction data to BSC.</p>
+          <div class="columns">
+            <div class="stack">
+              <ul class="points">
+                <li><b>Execution.</b> The base fee is 0. You pay the priority fee you set, at least 1 wei per gas; <code>eth_gasPrice</code> suggests a price that is accepted at once. A token transfer costs a small fraction of a cent.</li>
+                <li><b>Data fee.</b> Charged on top of the gas, from the size of the signed transaction and BSC's current fees. The GasPriceOracle predeploy at <code>0x420000000000000000000000000000000000000F</code> computes it, and every receipt carries it as <code>l1Fee</code>.</li>
+                <li><b>Where fees go.</b> To the fee vaults at <code>0x4200…0011</code>, <code>0x4200…0019</code> and <code>0x4200…001A</code>, which pay the founders' Safe on BSC.</li>
+                <li><b>Blocks.</b> 100 million gas each, four blocks a second.</li>
+              </ul>
+            </div>
+            <div class="stack">
+              <div class="code">
+                <div class="name"><span>Total fee with viem</span><button type="button" data-copy-from="code-fee" aria-label="Copy the fee estimate">Copy</button></div>
+                <pre id="code-fee" tabindex="0">import { createPublicClient, http, parseEther } from "viem";
+import { publicActionsL2 } from "viem/op-stack";
+import { longyu } from "./chain";
+
+const client = createPublicClient({
+  chain: longyu,
+  transport: http(),
+}).extend(publicActionsL2());
+
+// Execution plus the BSC data fee, in wei.
+const fee = await client.estimateTotalFee({
+  account: "0x…",
+  to: "0x…",
+  value: parseEther("0.01"),
+});</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="guide alt" id="bridge">
+        <div class="wrap">
+          <h2>Bridge</h2>
+          <p class="intro">BNB and BEP-20 tokens move between {{L1_SHORT}} and LONGYU through the standard bridge contracts. The bridge page moves BNB; tokens go through the contracts directly.</p>
+          <div class="columns">
+            <div class="stack">
+              <h3>Timings</h3>
+              <ul class="points">
+                <li><b>Deposits</b> arrive on LONGYU after 15 BSC confirmations, usually within a minute.</li>
+                <li data-network="mainnet"><b>Withdrawals</b> take three steps: start on LONGYU, prove on BSC once a state root covers the withdrawal (state roots are posted every 15 minutes), then finalize on BSC after a one-hour wait. About 75 minutes in all.</li>
+                <li data-network="testnet"><b>Withdrawals</b> take three steps: start on LONGYU, prove on BSC testnet once a state root covers the withdrawal (state roots are posted every 15 minutes), then finalize after a 10-minute wait.</li>
+                <li><b>Prove and finalize</b> any withdrawal, BNB or token, by pasting its LONGYU transaction hash under Track on the <a class="inline" href="{{BRIDGE_HREF}}">bridge page</a>.</li>
+                <li><b>From contracts and Safes,</b> use <code>depositETHTo</code> or <code>depositERC20To</code> with the LONGYU recipient: the plain deposit functions accept ordinary accounts only. A direct <code>depositTransaction</code> from a contract is credited to its aliased address (the sender plus <code>0x1111000000000000000000000000000000001111</code>).</li>
+              </ul>
+              <h3>Bridge a BEP-20 token</h3>
+              <ol class="steps">
+                <li>Create its LONGYU copy once, through the token factory at <code>0x4200000000000000000000000000000000000012</code>. The new address is in the <code>OptimismMintableERC20Created</code> event. Use the token's own decimals.</li>
+                <li>On BSC, approve the L1 Standard Bridge for the amount, then call <code>depositERC20To</code>. The bridge locks the tokens on BSC and mints them on LONGYU.</li>
+                <li>To go back, call <code>withdrawTo</code> on the L2 Standard Bridge at <code>0x4200000000000000000000000000000000000010</code>, then prove and finalize on BSC.</li>
+              </ol>
+              <p class="intro">Tokens that charge a fee on transfer or change balances by themselves (rebasing) cannot be bridged this way.</p>
+            </div>
+            <div class="stack">
+              <div class="code">
+                <div class="name"><span>1. Create the LONGYU token</span><button type="button" data-copy-from="code-bridge-create" aria-label="Copy the create command">Copy</button></div>
+                <pre id="code-bridge-create" tabindex="0">cast send 0x4200000000000000000000000000000000000012 \
+  "createOptimismMintableERC20WithDecimals(address,string,string,uint8)" \
+  &lt;BSC token&gt; "Token name" "SYMBOL" 18 \
+  --rpc-url longyu --account deployer</pre>
+              </div>
+              <div class="code">
+                <div class="name"><span>2. Deposit on BSC</span><button type="button" data-copy-from="code-bridge-deposit" aria-label="Copy the deposit commands">Copy</button></div>
+                <pre id="code-bridge-deposit" tabindex="0">cast send &lt;BSC token&gt; "approve(address,uint256)" \
+  &lt;L1 Standard Bridge&gt; &lt;amount&gt; --rpc-url bsc --account me
+
+cast send &lt;L1 Standard Bridge&gt; \
+  "depositERC20To(address,address,address,uint256,uint32,bytes)" \
+  &lt;BSC token&gt; &lt;LONGYU token&gt; &lt;recipient&gt; &lt;amount&gt; 200000 0x \
+  --rpc-url bsc --account me</pre>
+              </div>
+              <div class="code">
+                <div class="name"><span>3. Withdraw on LONGYU</span><button type="button" data-copy-from="code-bridge-withdraw" aria-label="Copy the withdraw command">Copy</button></div>
+                <pre id="code-bridge-withdraw" tabindex="0">cast send 0x4200000000000000000000000000000000000010 \
+  "withdrawTo(address,address,uint256,uint32,bytes)" \
+  &lt;LONGYU token&gt; &lt;recipient on BSC&gt; &lt;amount&gt; 200000 0x \
+  --rpc-url longyu --account me</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="guide" id="differences">
+        <div class="wrap">
+          <h2>Differences from Ethereum</h2>
+          <p class="intro">LONGYU runs the Cancun EVM with the P-256 precompile. Contracts deploy unchanged; these points matter for code that reads the clock or the block.</p>
+          <div class="columns">
+            <ul class="points">
+              <li><b>Four blocks a second.</b> <code>block.number</code> grows 345,600 a day. Express durations in time, not in blocks.</li>
+              <li><b>Timestamps in whole seconds.</b> Four blocks in a row share one <code>block.timestamp</code>.</li>
+              <li><b><code>block.prevrandao</code> is not random.</b> It carries a BSC block value and can be predicted. Use an oracle or commit-reveal for randomness.</li>
+              <li><b><code>blockhash</code> reaches back 256 blocks,</b> which is 64 seconds here.</li>
+            </ul>
+            <ul class="points">
+              <li><b>Base fee 0,</b> and <code>block.coinbase</code> is the fee vault <code>0x4200…0011</code>.</li>
+              <li><b>Available:</b> PUSH0, transient storage, MCOPY, the KZG point evaluation precompile, and P256VERIFY at <code>0x0000000000000000000000000000000000000100</code> (RIP-7212).</li>
+              <li><b>Not available yet:</b> Prague: EIP-7702 delegation, the BLS12-381 precompiles and the history contract of EIP-2935. Compile for <code>cancun</code>.</li>
+              <li><b>Gas limit</b> 100 million per block; contract code up to 24 KB and init code up to 48 KB, as on Ethereum.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
       <section class="contracts" id="contracts">
         <div class="wrap">
           <h2>Contracts</h2>
@@ -373,26 +552,135 @@ export default defineConfig({
                 <div data-optional="SWAP_ROUTER"><dt>LONGYU Swap router</dt><dd><a href="{{EXPLORER_URL}}/address/{{SWAP_ROUTER}}">{{SWAP_ROUTER}}</a><button type="button" data-copy="{{SWAP_ROUTER}}" aria-label="Copy the swap router address">Copy</button></dd></div>
                 <div data-optional="SWAP_FACTORY"><dt>LONGYU Swap factory</dt><dd><a href="{{EXPLORER_URL}}/address/{{SWAP_FACTORY}}">{{SWAP_FACTORY}}</a><button type="button" data-copy="{{SWAP_FACTORY}}" aria-label="Copy the swap factory address">Copy</button></dd></div>
                 <div data-optional="TOKEN_LAUNCHER"><dt>LONGYU Launch</dt><dd><a href="{{EXPLORER_URL}}/address/{{TOKEN_LAUNCHER}}">{{TOKEN_LAUNCHER}}</a><button type="button" data-copy="{{TOKEN_LAUNCHER}}" aria-label="Copy the LONGYU Launch address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Mining distributor (claims)</dt><dd><a href="{{EXPLORER_URL}}/address/0x39F71d572a8aeE7D2DDF6F94c01f47908304f8d2">0x39F71d572a8aeE7D2DDF6F94c01f47908304f8d2</a><button type="button" data-copy="0x39F71d572a8aeE7D2DDF6F94c01f47908304f8d2" aria-label="Copy the distributor address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Minting vault</dt><dd><a href="{{EXPLORER_URL}}/address/0x185eEc50d8D22090575D48bcF416237339c9eD06">0x185eEc50d8D22090575D48bcF416237339c9eD06</a><button type="button" data-copy="0x185eEc50d8D22090575D48bcF416237339c9eD06" aria-label="Copy the minting vault address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Emission schedule</dt><dd><a href="{{EXPLORER_URL}}/address/0xbe5322A2149770611B59C037A80cEFE9ea1017Fb">0xbe5322A2149770611B59C037A80cEFE9ea1017Fb</a><button type="button" data-copy="0xbe5322A2149770611B59C037A80cEFE9ea1017Fb" aria-label="Copy the emission schedule address">Copy</button></dd></div>
               </dl>
-              <h3>Bridge</h3>
+              <h3>Bridge on {{L1_SHORT}}</h3>
               <dl class="rows">
-                <div><dt>L2 Standard Bridge</dt><dd><a href="{{EXPLORER_URL}}/address/0x4200000000000000000000000000000000000010">0x4200000000000000000000000000000000000010</a><button type="button" data-copy="0x4200000000000000000000000000000000000010" aria-label="Copy the L2 bridge address">Copy</button></dd></div>
-                <div data-optional="L1_STANDARD_BRIDGE"><dt>L1 Standard Bridge, on {{L1_SHORT}}</dt><dd><a href="{{L1_EXPLORER}}/address/{{L1_STANDARD_BRIDGE}}" rel="noopener noreferrer">{{L1_STANDARD_BRIDGE}}</a><button type="button" data-copy="{{L1_STANDARD_BRIDGE}}" aria-label="Copy the L1 bridge address">Copy</button></dd></div>
-                <div data-optional="L1_PORTAL"><dt>Optimism Portal, on {{L1_SHORT}}</dt><dd><a href="{{L1_EXPLORER}}/address/{{L1_PORTAL}}" rel="noopener noreferrer">{{L1_PORTAL}}</a><button type="button" data-copy="{{L1_PORTAL}}" aria-label="Copy the portal address">Copy</button></dd></div>
+                <div data-optional="L1_STANDARD_BRIDGE"><dt>L1 Standard Bridge</dt><dd><a href="{{L1_EXPLORER}}/address/{{L1_STANDARD_BRIDGE}}" rel="noopener noreferrer">{{L1_STANDARD_BRIDGE}}</a><button type="button" data-copy="{{L1_STANDARD_BRIDGE}}" aria-label="Copy the L1 bridge address">Copy</button></dd></div>
+                <div data-optional="L1_PORTAL"><dt>Deposit portal</dt><dd><a href="{{L1_EXPLORER}}/address/{{L1_PORTAL}}" rel="noopener noreferrer">{{L1_PORTAL}}</a><button type="button" data-copy="{{L1_PORTAL}}" aria-label="Copy the portal address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Cross-domain messenger</dt><dd><a href="{{L1_EXPLORER}}/address/0x37A83041A3E88eFb8F8E13FBb7Bad2C864889158" rel="noopener noreferrer">0x37A83041A3E88eFb8F8E13FBb7Bad2C864889158</a><button type="button" data-copy="0x37A83041A3E88eFb8F8E13FBb7Bad2C864889158" aria-label="Copy the L1 messenger address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>State roots (output oracle)</dt><dd><a href="{{L1_EXPLORER}}/address/0x77fF9CDD8B92869D428956695dE0e2d94a75aDC8" rel="noopener noreferrer">0x77fF9CDD8B92869D428956695dE0e2d94a75aDC8</a><button type="button" data-copy="0x77fF9CDD8B92869D428956695dE0e2d94a75aDC8" aria-label="Copy the output oracle address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>System config</dt><dd><a href="{{L1_EXPLORER}}/address/0xf10c227C8782a6533372865b9a483aBF3ed28758" rel="noopener noreferrer">0xf10c227C8782a6533372865b9a483aBF3ed28758</a><button type="button" data-copy="0xf10c227C8782a6533372865b9a483aBF3ed28758" aria-label="Copy the system config address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>NFT bridge (ERC-721)</dt><dd><a href="{{L1_EXPLORER}}/address/0x1DeFB23c785724Add34433FA808dBDD84340025f" rel="noopener noreferrer">0x1DeFB23c785724Add34433FA808dBDD84340025f</a><button type="button" data-copy="0x1DeFB23c785724Add34433FA808dBDD84340025f" aria-label="Copy the L1 NFT bridge address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Token factory, for LONGYU tokens on BSC</dt><dd><a href="{{L1_EXPLORER}}/address/0x7875d4cCdEF8858689b86f3d3FDA8B5e05F1c880" rel="noopener noreferrer">0x7875d4cCdEF8858689b86f3d3FDA8B5e05F1c880</a><button type="button" data-copy="0x7875d4cCdEF8858689b86f3d3FDA8B5e05F1c880" aria-label="Copy the BSC token factory address">Copy</button></dd></div>
                 <div data-optional="L1_TOKEN"><dt>{{TOKEN}}, on {{L1_SHORT}}</dt><dd><a href="{{L1_EXPLORER}}/address/{{L1_TOKEN}}" rel="noopener noreferrer">{{L1_TOKEN}}</a><button type="button" data-copy="{{L1_TOKEN}}" aria-label="Copy the {{L1_SHORT}} {{TOKEN}} address">Copy</button></dd></div>
+              </dl>
+              <h3>Governance</h3>
+              <dl class="rows">
+                <div data-network="mainnet"><dt>Founders' Safe on BSC (2 of 3)</dt><dd><a href="{{L1_EXPLORER}}/address/0x426Ff9521BfA16A413162eeE550CB6560Ba41074" rel="noopener noreferrer">0x426Ff9521BfA16A413162eeE550CB6560Ba41074</a><button type="button" data-copy="0x426Ff9521BfA16A413162eeE550CB6560Ba41074" aria-label="Copy the BSC Safe address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Timelock on BSC (2 days)</dt><dd><a href="{{L1_EXPLORER}}/address/0x590415ECB7cd1784E56E2c3af9e3D9e0dEB3E722" rel="noopener noreferrer">0x590415ECB7cd1784E56E2c3af9e3D9e0dEB3E722</a><button type="button" data-copy="0x590415ECB7cd1784E56E2c3af9e3D9e0dEB3E722" aria-label="Copy the BSC timelock address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Founders' Safe on LONGYU (2 of 3)</dt><dd><a href="{{EXPLORER_URL}}/address/0x8C0a6E6827BA2bd65D35366ee734cD69f02bF463">0x8C0a6E6827BA2bd65D35366ee734cD69f02bF463</a><button type="button" data-copy="0x8C0a6E6827BA2bd65D35366ee734cD69f02bF463" aria-label="Copy the LONGYU Safe address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Timelock on LONGYU (2 days)</dt><dd><a href="{{EXPLORER_URL}}/address/0x5767D430cbBc422c2B9E6a81390cF56C737B87Ab">0x5767D430cbBc422c2B9E6a81390cF56C737B87Ab</a><button type="button" data-copy="0x5767D430cbBc422c2B9E6a81390cF56C737B87Ab" aria-label="Copy the LONGYU timelock address">Copy</button></dd></div>
               </dl>
             </div>
             <div class="stack">
-              <h3>Built into the chain</h3>
+              <h3>Built in, and standard contracts</h3>
               <dl class="rows">
+                <div><dt>L2 Standard Bridge</dt><dd><a href="{{EXPLORER_URL}}/address/0x4200000000000000000000000000000000000010">0x4200000000000000000000000000000000000010</a><button type="button" data-copy="0x4200000000000000000000000000000000000010" aria-label="Copy the L2 bridge address">Copy</button></dd></div>
+                <div><dt>L2 cross-domain messenger</dt><dd><a href="{{EXPLORER_URL}}/address/0x4200000000000000000000000000000000000007">0x4200000000000000000000000000000000000007</a><button type="button" data-copy="0x4200000000000000000000000000000000000007" aria-label="Copy the L2 messenger address">Copy</button></dd></div>
+                <div><dt>Token factory, for bridged BEP-20s</dt><dd><a href="{{EXPLORER_URL}}/address/0x4200000000000000000000000000000000000012">0x4200000000000000000000000000000000000012</a><button type="button" data-copy="0x4200000000000000000000000000000000000012" aria-label="Copy the token factory address">Copy</button></dd></div>
+                <div><dt>NFT bridge (ERC-721)</dt><dd><a href="{{EXPLORER_URL}}/address/0x4200000000000000000000000000000000000014">0x4200000000000000000000000000000000000014</a><button type="button" data-copy="0x4200000000000000000000000000000000000014" aria-label="Copy the L2 NFT bridge address">Copy</button></dd></div>
+                <div><dt>Withdrawals (message passer)</dt><dd><a href="{{EXPLORER_URL}}/address/0x4200000000000000000000000000000000000016">0x4200000000000000000000000000000000000016</a><button type="button" data-copy="0x4200000000000000000000000000000000000016" aria-label="Copy the message passer address">Copy</button></dd></div>
+                <div><dt>Gas price oracle</dt><dd><a href="{{EXPLORER_URL}}/address/0x420000000000000000000000000000000000000F">0x420000000000000000000000000000000000000F</a><button type="button" data-copy="0x420000000000000000000000000000000000000F" aria-label="Copy the gas price oracle address">Copy</button></dd></div>
+                <div><dt>{{L1_SHORT}} block values</dt><dd><a href="{{EXPLORER_URL}}/address/0x4200000000000000000000000000000000000015">0x4200000000000000000000000000000000000015</a><button type="button" data-copy="0x4200000000000000000000000000000000000015" aria-label="Copy the L1 block address">Copy</button></dd></div>
                 <div><dt>Multicall3</dt><dd><a href="{{EXPLORER_URL}}/address/0xcA11bde05977b3631167028862bE2a173976CA11">0xcA11bde05977b3631167028862bE2a173976CA11</a><button type="button" data-copy="0xcA11bde05977b3631167028862bE2a173976CA11" aria-label="Copy the Multicall3 address">Copy</button></dd></div>
                 <div><dt>Permit2</dt><dd><a href="{{EXPLORER_URL}}/address/0x000000000022D473030F116dDEE9F6B43aC78BA3">0x000000000022D473030F116dDEE9F6B43aC78BA3</a><button type="button" data-copy="0x000000000022D473030F116dDEE9F6B43aC78BA3" aria-label="Copy the Permit2 address">Copy</button></dd></div>
                 <div><dt>CREATE2 deployer</dt><dd><a href="{{EXPLORER_URL}}/address/0x4e59b44847b379578588920cA78FbF26c0B4956C">0x4e59b44847b379578588920cA78FbF26c0B4956C</a><button type="button" data-copy="0x4e59b44847b379578588920cA78FbF26c0B4956C" aria-label="Copy the CREATE2 deployer address">Copy</button></dd></div>
-                <div><dt>ERC-4337 EntryPoint v0.6</dt><dd><a href="{{EXPLORER_URL}}/address/0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789">0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789</a><button type="button" data-copy="0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789" aria-label="Copy the EntryPoint address">Copy</button></dd></div>
+                <div><dt>ERC-4337 EntryPoint v0.6</dt><dd><a href="{{EXPLORER_URL}}/address/0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789">0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789</a><button type="button" data-copy="0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789" aria-label="Copy the EntryPoint v0.6 address">Copy</button></dd></div>
                 <div><dt>Safe singleton factory</dt><dd><a href="{{EXPLORER_URL}}/address/0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7">0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7</a><button type="button" data-copy="0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7" aria-label="Copy the Safe singleton factory address">Copy</button></dd></div>
                 <div><dt>Safe proxy factory (v1.3.0)</dt><dd><a href="{{EXPLORER_URL}}/address/0xC22834581EbC8527d974F8a1c97E1bEA4EF910BC">0xC22834581EbC8527d974F8a1c97E1bEA4EF910BC</a><button type="button" data-copy="0xC22834581EbC8527d974F8a1c97E1bEA4EF910BC" aria-label="Copy the Safe proxy factory address">Copy</button></dd></div>
                 <div><dt>Safe singleton, L2 (v1.3.0)</dt><dd><a href="{{EXPLORER_URL}}/address/0xfb1bffC9d739B8D520DaF37dF666da4C687191EA">0xfb1bffC9d739B8D520DaF37dF666da4C687191EA</a><button type="button" data-copy="0xfb1bffC9d739B8D520DaF37dF666da4C687191EA" aria-label="Copy the Safe singleton address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>ERC-4337 EntryPoint v0.7</dt><dd><a href="{{EXPLORER_URL}}/address/0x0000000071727De22E5E9d8BAf0edAc6f37da032">0x0000000071727De22E5E9d8BAf0edAc6f37da032</a><button type="button" data-copy="0x0000000071727De22E5E9d8BAf0edAc6f37da032" aria-label="Copy the EntryPoint v0.7 address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>ERC-4337 EntryPoint v0.8</dt><dd><a href="{{EXPLORER_URL}}/address/0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108">0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108</a><button type="button" data-copy="0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" aria-label="Copy the EntryPoint v0.8 address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Safe singleton, L2 (v1.4.1)</dt><dd><a href="{{EXPLORER_URL}}/address/0x29fcB43b46531BcA003ddC8FCB67FFE91900C762">0x29fcB43b46531BcA003ddC8FCB67FFE91900C762</a><button type="button" data-copy="0x29fcB43b46531BcA003ddC8FCB67FFE91900C762" aria-label="Copy the Safe v1.4.1 singleton address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Safe proxy factory (v1.4.1)</dt><dd><a href="{{EXPLORER_URL}}/address/0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67">0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67</a><button type="button" data-copy="0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67" aria-label="Copy the Safe v1.4.1 proxy factory address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Safe fallback handler (v1.4.1)</dt><dd><a href="{{EXPLORER_URL}}/address/0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99">0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99</a><button type="button" data-copy="0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99" aria-label="Copy the Safe v1.4.1 fallback handler address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Safe MultiSendCallOnly (v1.4.1)</dt><dd><a href="{{EXPLORER_URL}}/address/0x9641d764fc13c8B624c04430C7356C1C7C8102e2">0x9641d764fc13c8B624c04430C7356C1C7C8102e2</a><button type="button" data-copy="0x9641d764fc13c8B624c04430C7356C1C7C8102e2" aria-label="Copy the MultiSendCallOnly address">Copy</button></dd></div>
+                <div data-network="mainnet"><dt>Safe 4337 module (v0.3.0)</dt><dd><a href="{{EXPLORER_URL}}/address/0x75cf11467937ce3F2f357CE24ffc3DBF8fD5c226">0x75cf11467937ce3F2f357CE24ffc3DBF8fD5c226</a><button type="button" data-copy="0x75cf11467937ce3F2f357CE24ffc3DBF8fD5c226" aria-label="Copy the Safe 4337 module address">Copy</button></dd></div>
               </dl>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="guide" id="testnet">
+        <div class="wrap">
+          <h2>Testnet</h2>
+          <p class="intro">Build and test on LONGYU Testnet first. It settles on BSC testnet, and test BNB (tBNB) is free from the faucet.</p>
+          <div class="columns">
+            <dl class="net">
+              <div><dt>Network</dt><dd><span>LONGYU Testnet</span><button type="button" data-copy="LONGYU Testnet" aria-label="Copy the testnet name">Copy</button></dd></div>
+              <div><dt>RPC URL</dt><dd><span>https://rpc-testnet.longyu.network</span><button type="button" data-copy="https://rpc-testnet.longyu.network" aria-label="Copy the testnet RPC URL">Copy</button></dd></div>
+              <div><dt>Chain ID</dt><dd><span>668801</span><button type="button" data-copy="668801" aria-label="Copy the testnet chain ID">Copy</button></dd></div>
+              <div><dt>Currency</dt><dd><span>tBNB</span><button type="button" data-copy="tBNB" aria-label="Copy the testnet currency symbol">Copy</button></dd></div>
+              <div><dt>Explorer</dt><dd><span>https://scan-testnet.longyu.network</span><button type="button" data-copy="https://scan-testnet.longyu.network" aria-label="Copy the testnet explorer address">Copy</button></dd></div>
+            </dl>
+            <div class="stack">
+              <ul class="points">
+                <li><b>Test BNB.</b> The faucet sends 0.0002 tBNB, once a day per address, enough for hundreds of deployments.</li>
+                <li><b>More tBNB.</b> Get tBNB on BSC testnet from <a class="inline" href="https://www.bnbchain.org/en/testnet-faucet" rel="noopener">BNB Chain's faucet</a>, then move it with the <a class="inline" href="https://testnet.longyu.network/bridge.html">testnet bridge</a>.</li>
+                <li><b>Same RPC limits</b> as mainnet, and the same bridge contracts and timings, with a 10-minute withdrawal wait.</li>
+              </ul>
+              <div class="actions">
+                <a class="button" href="https://testnet.longyu.network/faucet">Get test BNB</a>
+                <button class="button plain" id="add-second" type="button" data-chain-id="668801" data-chain-name="LONGYU Testnet" data-symbol="tBNB" data-rpc-url="https://rpc-testnet.longyu.network" data-explorer-url="https://scan-testnet.longyu.network">Add testnet to wallet</button>
+              </div>
+              <div class="note" id="add-second-note" role="status"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="guide alt" id="security">
+        <div class="wrap">
+          <h2>Security model</h2>
+          <div class="columns">
+            <ul class="points">
+              <li><b>Sequencer.</b> LONGYU orders transactions and builds blocks. It cannot take funds: every block is posted to BSC, and anyone can rebuild the chain from that data.</li>
+              <li><b>State roots</b> go to BSC every 15 minutes. A withdrawal waits one hour after its state root, while an independent watchtower checks every root against its own copy of the chain and deletes a wrong one.</li>
+            </ul>
+            <ul class="points">
+              <li><b>Upgrades</b> of the bridge on BSC and of the chain's system contracts go through a 2-day timelock that only the founders' 2-of-3 Safe can use.</li>
+              <li><b>Report a vulnerability</b> privately through <a class="inline" href="https://github.com/Longyu-L2/LongyuL2/security/advisories/new" rel="noopener">GitHub</a>. Never test against other people's funds.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="guide" id="node">
+        <div class="wrap">
+          <h2>Run a LONGYU Node</h2>
+          <p class="intro">A Node runs on a server you keep. The node software rebuilds every LONGYU block from the data posted to {{L1_SHORT}}, trusting nothing the sequencer says, and proves every five minutes that it holds the chain's state.</p>
+          <div class="columns">
+            <div class="stack">
+              <h3>Requirements</h3>
+              <dl class="rows facts">
+                <div><dt>Processor</dt><dd>4 CPUs</dd></div>
+                <div><dt>Memory</dt><dd>8 GB</dd></div>
+                <div><dt>Disk</dt><dd>250 GB SSD to start. The chain grows about 1.7 GB a day.</dd></div>
+                <div><dt>Software</dt><dd>Docker with Docker Compose. The installer starts three containers: the execution client and the rollup client, both as verifiers, and the agent that sends the proofs.</dd></div>
+                <div><dt>{{L1_SHORT}} RPC</dt><dd>A public endpoint by default. Your own is faster and steadier.</dd></div>
+              </dl>
+            </div>
+            <div class="stack">
+              <h3>Install</h3>
+              <div class="code">
+                <div class="name"><span>One command</span><button type="button" data-copy-from="code-node" aria-label="Copy the install command">Copy</button></div>
+                <pre id="code-node" tabindex="0">git clone https://github.com/Longyu-L2/LongyuL2.git &amp;&amp; cd LongyuL2 &amp;&amp; sh chain/node/install.sh</pre>
+              </div>
+              <ul class="points">
+                <li><b>Your wallet.</b> The installer asks for the LONGYU wallet that holds your Nodes. Only its address goes on the server, never its key.</li>
+                <li><b>Approve your server.</b> Within the hour it shows in LONGYU MINE as waiting for approval. Approve it there, choose which of your Nodes it runs, and it runs them from the next five-minute check.</li>
+                <li><b>Rewards.</b> Each Node earns up to 500 {{TOKEN}} a day while its server stays online, and your mining counts double: in full at 90% uptime or more, less below that, and not at all under half the day.</li>
+                <li><b>No server?</b> A community operator's server can run your Nodes. The operator keeps 10% of their Node rewards; double mining stays yours.</li>
+                <li><b>Status.</b> The agent logs every proof in plain words, and shows the same on a local page at port 9090.</li>
+              </ul>
+              <div class="actions">
+                <a class="button" href="{{MINE_URL}}/node">Get a Node</a>
+                <a class="button plain" href="{{GITHUB_URL}}/blob/main/chain/node/README.md" rel="noopener" data-optional="GITHUB_URL">Operator guide</a>
+              </div>
             </div>
           </div>
         </div>

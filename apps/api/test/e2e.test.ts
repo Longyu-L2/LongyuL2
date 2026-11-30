@@ -218,7 +218,6 @@ test("payments: real PaymentRouter, a BEP-20 and native BNB, activated once afte
       TREASURY_ADDRESS: acct.treasury.address,
       PAYMENT_CHAIN_ID: "31337",
       PAYMENT_TOKENS: `TUSD:${usd}:18,BNB:native:18`,
-      BOOST_PLANS: "pro:5000:30:TUSD:9",
       PAYMENT_FINALITY: "finalized",
       PAYMENT_RPC_URL: RPC,
     },
@@ -262,26 +261,20 @@ test("payments: real PaymentRouter, a BEP-20 and native BNB, activated once afte
       ["activated", acct.payer.address, acct.treasury.address],
     ]);
 
-    // A miner buys a mining boost through the API and pays it on the real router: the boost starts.
-    const booster = await readyUser(env, "booster");
-    const order = await call<{ orderId: Hex; amount: string; pay: { router: Address; args: [Hex] } }>(env, "POST", "/v1/boosts/orders", { plan: "pro" }, auth(booster));
-    assert.equal(order.status, 200, JSON.stringify(order.json));
-    assert.equal(order.json.pay.router.toLowerCase(), router.toLowerCase());
-    const price = BigInt(order.json.amount);
-    assert.equal(price, 9n * E18);
-    // Dust paid under the order's reference lands on another ID and does not use the order up.
-    await send(await payer.writeContract({ address: router, abi: paymentRouterAbi, functionName: "payNative", args: [order.json.pay.args[0]], value: 1n }));
-    assert.equal(await pub.readContract({ address: router, abi: paymentRouterAbi, functionName: "paid", args: [order.json.orderId] }), false);
+    // Dust paid under an order's reference lands on another ID and does not use the order up.
+    const order = await create("TUSD", "9");
+    const price = BigInt(order.amount);
+    await send(await payer.writeContract({ address: router, abi: paymentRouterAbi, functionName: "payNative", args: [order.pay.args[0]], value: 1n }));
+    assert.equal(await pub.readContract({ address: router, abi: paymentRouterAbi, functionName: "paid", args: [order.orderId] }), false);
     await send(await payer.writeContract({ address: usd, abi: longTokenAbi, functionName: "approve", args: [router, price] }));
-    await send(await payer.writeContract({ address: router, abi: paymentRouterAbi, functionName: "payToken", args: [order.json.pay.args[0], usd, price] }));
-    assert.equal(await pub.readContract({ address: router, abi: paymentRouterAbi, functionName: "orderIdOf", args: [order.json.pay.args[0], usd, price] }), order.json.orderId);
+    await send(await payer.writeContract({ address: router, abi: paymentRouterAbi, functionName: "payToken", args: [order.pay.args[0], usd, price] }));
+    assert.equal(await pub.readContract({ address: router, abi: paymentRouterAbi, functionName: "orderIdOf", args: [order.pay.args[0], usd, price] }), order.orderId);
     assert.equal(await watchPayments(env.deps), 0, "not final yet");
     await testClient.mine({ blocks: 70 });
     assert.equal(await watchPayments(env.deps), 2);
     const outcomes = (await env.deps.db.query<{ outcome: string }>("SELECT outcome FROM payments ORDER BY block_number DESC, log_index DESC LIMIT 2")).rows.map((r) => r.outcome);
     assert.deepEqual(outcomes, ["activated", "unknown_order"]);
-    const boosts = (await env.deps.db.query<{ boost_bps: number; days: bigint }>("SELECT boost_bps, end_day - start_day AS days FROM mining_boosts")).rows;
-    assert.deepEqual(boosts.map((b) => [b.boost_bps, b.days]), [[5000, 30n]]);
+    assert.equal(await status(order), "paid");
   } finally {
     await env.close();
   }

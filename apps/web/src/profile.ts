@@ -35,6 +35,16 @@ export interface Profile {
   tradeToken: boolean;
   /** The swap page is built. */
   swap: boolean;
+  /** The faucet page is built (testnet), with Cloudflare Turnstile's public site key for its human check. */
+  faucet?: { siteKey: string };
+  /** Cloudflare Turnstile's public site key for the human check before a LONGYU Genesis mint pass. */
+  genesis?: { siteKey: string };
+  /**
+   * The bridge fee for which LONGYU proves and finalizes a BNB withdrawal on BSC itself: `wei` (a
+   * decimal string) paid to `to` on LONGYU, as the API's WITHDRAW_FEE_TO and WITHDRAW_FEE_WEI check it.
+   * Without it, every withdrawal is finished from the visitor's own wallet.
+   */
+  withdrawFee?: { to: string; wei: string };
 }
 
 declare const __NETWORK__: Profile["network"];

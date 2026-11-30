@@ -37,15 +37,23 @@ export const ConfigSchema = z.object({
   GITHUB_URL: z.string().url().startsWith("https://").optional(),
   /** The project's official X account. */
   X_URL: z.string().url().startsWith("https://").optional(),
+  /** The explorer's address, and old names that are sent there (308, same path): such as scan.longyu.network. */
+  CANONICAL_URL: z.string().url().startsWith("https://").optional(),
+  REDIRECT_HOSTS: z.string().max(500).regex(/^([a-z0-9.-]+)?(,[a-z0-9.-]+)*$/, "host names, comma-separated").default(""),
+  /** The image shown when a link to the explorer is shared (1200 by 630). Unset: no card. */
+  SHARE_IMAGE_URL: z.string().url().startsWith("https://").optional(),
   /** Names for LONGYU's own contracts, as address:Label pairs, comma-separated. */
   KNOWN_ADDRESSES: z.string().default(""),
   /** LONGYU Launch (TokenLauncher): tokens it made are marked as plain fixed-supply tokens with no owner. */
   TOKEN_LAUNCHER: z.string().regex(/^0x[0-9a-fA-F]{40}$/, "an address").optional(),
+  /** LONGYU Swap's factory: the pool tokens it made carry the verified tick (checked on-chain, never by name). */
+  SWAP_FACTORY: z.string().regex(/^0x[0-9a-fA-F]{40}$/, "an address").optional(),
   /**
-   * LONGYU's own tokens (LONG), comma-separated addresses. They are marked official, and any other
-   * token whose name or symbol passes for LONG or LONGYU carries a warning that names them.
+   * LONGYU's own tokens, comma-separated addresses, LONG first (then e.g. the LONGYU Genesis collection).
+   * They are marked official, and any other token whose name or symbol passes for LONG or LONGYU carries
+   * a warning that names LONG.
    */
-  /** A line shown on the official token's page and in every imitation warning ("... not tradable yet"). */
+  /** A line about LONG, shown on LONG's pages and in every imitation warning ("... not tradable yet"). */
   OFFICIAL_NOTE: z.string().max(200).default(""),
   OFFICIAL_TOKENS: z
     .string()

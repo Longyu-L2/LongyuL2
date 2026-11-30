@@ -1,0 +1,4 @@
+# Settings and keys of this server: never committed.
+.env
+.env.new
+node-key*

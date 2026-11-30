@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadConfig } from "../src/config.ts";
 import { Limiter, clientKey } from "../src/limiter.ts";
-import { MAX_DEPTH, METHODS, classify, idOf, logName, logRange, rangeLength } from "../src/policy.ts";
+import { MAX_DEPTH, MESSAGE_PASSER, METHODS, classify, idOf, logName, logRange, proofAllowed, rangeLength } from "../src/policy.ts";
 
 const env = { UPSTREAM_URL: "http://op-geth.railway.internal:8545", CHAIN_ID: "668801" };
 
@@ -128,6 +128,47 @@ test("policy: eth_getLogs ranges", () => {
   assert.equal(rangeLength({ from: null, to: null }, 99n), 1n);
   assert.equal(rangeLength({ from: 10n, to: 5n }, 99n), 0n);
   assert.equal(rangeLength({ from: 5n, to: 5n }, 0n), 1n);
+});
+
+test("policy: eth_getProof only for the message passer, in any case the node reads as that address", () => {
+  const opts = { chainId: 668801n };
+  const slot = `0x${"00".repeat(31)}01`;
+  const ask = (params: unknown) => classify({ jsonrpc: "2.0", id: 1, method: "eth_getProof", params }, opts);
+  // What the bridge sends to prove a withdrawal, with the address in every case the node accepts.
+  for (const address of [MESSAGE_PASSER, MESSAGE_PASSER.toUpperCase().replace("0X", "0x"), `0X${MESSAGE_PASSER.slice(2)}`]) {
+    assert.ok(proofAllowed([address, [slot], "latest"]), address);
+    assert.deepEqual(ask([address, [slot], "0x10"]), { kind: "forward", id: 1, idSafe: true, method: "eth_getProof", params: [address, [slot], "0x10"], cost: 4 });
+  }
+  assert.ok(proofAllowed([MESSAGE_PASSER, [], { blockHash: `0x${"ab".repeat(32)}` }]));
+  // Any other account: a LONGYU Node's challenge is answered with such a proof, from its own node only.
+  for (const params of [
+    ["0x4200000000000000000000000000000000000006", [], "latest"],
+    ["0x4200000000000000000000000000000000000015", [slot], "latest"],
+    ["0x0000000000000000000000000000000000000000", [], "latest"],
+    ["0xc6D2B2483EC93C15109FCe43d21Ac05919031655", [], "0x1"],
+    // Not an address the node would read as the message passer, or not an address at all.
+    [`${MESSAGE_PASSER}00`, [], "latest"],
+    [MESSAGE_PASSER.slice(0, -1), [], "latest"],
+    [MESSAGE_PASSER.slice(2), [], "latest"],
+    [` ${MESSAGE_PASSER}`, [], "latest"],
+    [`${MESSAGE_PASSER}\n`, [], "latest"],
+    [[MESSAGE_PASSER], [], "latest"],
+    [{ address: MESSAGE_PASSER }, [], "latest"],
+    [0x4200000000000000000000000000000000000016, [], "latest"],
+    [null, [], "latest"],
+    [],
+    undefined,
+  ]) {
+    assert.equal(proofAllowed(params), false, JSON.stringify(params));
+    const v = ask(params);
+    assert.deepEqual(v.kind === "reject" && [v.id, v.code, v.method], [1, -32602, "eth_getProof"], JSON.stringify(params));
+    assert.match(v.kind === "reject" ? v.message : "", /only for the message passer 0x4200000000000000000000000000000000000016/);
+  }
+  // An escape in the JSON text is read before the check, and the node is sent the checked value.
+  const escaped = classify(JSON.parse(`{"jsonrpc":"2.0","id":1,"method":"eth_getProof","params":["\\u0030x4200000000000000000000000000000000000006",[],"latest"]}`), opts);
+  assert.equal(escaped.kind, "reject");
+  const passer = classify(JSON.parse(`{"jsonrpc":"2.0","id":1,"method":"eth_getProof","params":["\\u0030x4200000000000000000000000000000000000016",[],"latest"]}`), opts);
+  assert.deepEqual(passer.kind === "forward" && passer.params, [MESSAGE_PASSER, [], "latest"]);
 });
 
 test("limiter: one key per IPv4 address and per IPv6 /64", () => {

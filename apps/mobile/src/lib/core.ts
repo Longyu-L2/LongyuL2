@@ -9,6 +9,9 @@ import * as WebBrowser from "expo-web-browser";
 import * as AppIntegrity from "@expo/app-integrity";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { createSiweMessage } from "viem/siwe";
+import { walletChains, walletTransfers } from "./wallet-tx";
+import { nodeSale } from "./chains";
+import { nodeTransfers } from "./node-tx";
 import { request } from "./request";
 import { checkKey, exportableKey, storedKey, walletKeyName, type KeyStore, type WalletOwner } from "./wallet-key";
 import { AUTH_REDIRECT, hex, readAuthReturn, returnErrorCode, toBase64Url, type XProof } from "./x-auth";
@@ -212,6 +215,120 @@ export function walletChangeReturned(): boolean {
   return false;
 }
 
+// ------------------------------------------------------ wallet sign-in
+
+const WALLET_INDEX_KEY = "longyu.wallet.index";
+
+/** Wallets whose keys are stored on this device, for the sign-in screen. */
+export async function deviceWallets(): Promise<{ id: string; address: string }[]> {
+  try {
+    const raw = await SecureStore.getItemAsync(WALLET_INDEX_KEY);
+    return raw ? (JSON.parse(raw) as { id: string; address: string }[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Keeps the wallet index up to date after a key is loaded or stored. */
+async function updateWalletIndex(id: string, address: string): Promise<void> {
+  try {
+    const wallets = await deviceWallets();
+    const i = wallets.findIndex((w) => w.id === id);
+    if (i >= 0) wallets[i] = { id, address };
+    else wallets.push({ id, address });
+    await SecureStore.setItemAsync(WALLET_INDEX_KEY, JSON.stringify(wallets), secure);
+  } catch {
+    // Best effort: the index helps but is not required.
+  }
+}
+
+type WalletSession = { accessToken: string; refreshToken: string; newUser: boolean };
+
+/** Signs in with a private key account: challenge, sign, finish. */
+async function walletSignInWith(account: PrivateKeyAccount): Promise<void> {
+  const c = await api<{ message: string; nonce: string; expiresAt: string }>("POST", "/v1/auth/wallet/challenge", { address: account.address });
+  const signature = await account.signMessage({ message: c.message });
+  const r = await api<WalletSession>("POST", "/v1/auth/wallet/finish", {
+    address: account.address, nonce: c.nonce, signature,
+    installId: await installId(), platform: platform(),
+  });
+  await saveTokens({ accessToken: r.accessToken, refreshToken: r.refreshToken });
+}
+
+/** Signs in with a wallet key already stored on this device. */
+export async function signInWithDeviceWallet(address: string): Promise<boolean> {
+  const wallets = await deviceWallets();
+  const entry = wallets.find((w) => w.address.toLowerCase() === address.toLowerCase());
+  if (!entry) throw new ApiError(0, "no_wallet_key");
+  const raw = await SecureStore.getItemAsync(walletKeyName(KEYS.wallet, { id: entry.id, wallet: null }));
+  const key = raw?.trim();
+  if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new ApiError(0, "no_wallet_key");
+  const account = privateKeyToAccount(key as `0x${string}`);
+  await walletSignInWith(account);
+  return true;
+}
+
+/** Signs in by pasting a private key: derives the address, signs in, keeps the key for later. */
+export async function signInWithKey(text: string): Promise<boolean> {
+  const trimmed = text.trim();
+  if (!/^0x[0-9a-fA-F]{64}$/.test(trimmed)) throw new ApiError(400, "invalid_key");
+  const account = privateKeyToAccount(trimmed as `0x${string}`);
+  await walletSignInWith(account);
+  // Session is open: find the account id from /v1/me and store the key.
+  const me = await api<{ id: string; wallet: string | null }>("GET", "/v1/me");
+  await keys.set(walletKeyName(KEYS.wallet, { id: me.id, wallet: me.wallet }), trimmed);
+  await updateWalletIndex(me.id, account.address);
+  return true;
+}
+
+/** Signs in with a browser wallet (web only). On native, this is not available. */
+export async function signInWithBrowserWallet(): Promise<boolean> {
+  throw new ApiError(0, "device_required");
+}
+
+// ------------------------------------------------------ X account linking
+
+/**
+ * Links or changes the account's X account. Opens X's sign-in page; returns the result when the
+ * person approves, or null when they close the page. The wallet signs first.
+ */
+export async function linkXAccount(owner: WalletOwner): Promise<{ changed: boolean; xUsername: string; avatarUrl: string | null } | null> {
+  const c = await api<{ address: string; message: string; nonce: string }>("POST", "/v1/auth/x/link/challenge");
+  const key = await storedKey(keys, KEYS.wallet, owner);
+  if (!key) throw new ApiError(403, "wallet_required");
+  const account = privateKeyToAccount(key);
+  const signature = await account.signMessage({ message: c.message });
+
+  if (signingIn) return null;
+  signingIn = true;
+  const got: { url: string | null } = { url: null };
+  const links = Linking.addEventListener("url", ({ url }) => {
+    if (url.startsWith(AUTH_REDIRECT)) got.url = url;
+  });
+  try {
+    const appVerifier = hex(Crypto.getRandomValues(new Uint8Array(32)));
+    const appChallenge = toBase64Url(
+      await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, appVerifier, { encoding: Crypto.CryptoEncoding.BASE64 }),
+    );
+    const { authorizeUrl } = await api<{ authorizeUrl: string }>("POST", "/v1/auth/x/link/start", {
+      appChallenge, nonce: c.nonce, signature,
+    });
+    if (typeof authorizeUrl !== "string" || !/^https?:\/\//.test(authorizeUrl)) throw new ApiError(0, "x_failed");
+    const result = await WebBrowser.openAuthSessionAsync(authorizeUrl, AUTH_REDIRECT);
+    if (result.type === "success") got.url = result.url;
+    else if (Platform.OS === "android" && got.url === null) await new Promise((r) => setTimeout(r, RETURN_GRACE_MS));
+    if (got.url === null) return null;
+    const back = readAuthReturn(got.url);
+    if ("error" in back) throw new ApiError(0, returnErrorCode(back.error));
+    return await api<{ changed: boolean; xUsername: string; avatarUrl: string | null }>("POST", "/v1/auth/x/link/finish", {
+      ticket: back.ticket, appVerifier,
+    });
+  } finally {
+    links.remove();
+    signingIn = false;
+  }
+}
+
 // ------------------------------------------------------------------ wallet
 
 /** The phone's secure storage, where each account's key is kept under its own name. */
@@ -223,13 +340,18 @@ const keys: KeyStore = {
 
 export async function loadWallet(owner: WalletOwner): Promise<PrivateKeyAccount | null> {
   const key = await storedKey(keys, KEYS.wallet, owner);
-  return key ? privateKeyToAccount(key) : null;
+  if (!key) return null;
+  const account = privateKeyToAccount(key);
+  void updateWalletIndex(owner.id, account.address);
+  return account;
 }
 
 export async function createWallet(owner: WalletOwner): Promise<PrivateKeyAccount> {
   const key = generatePrivateKey();
   await keys.set(walletKeyName(KEYS.wallet, owner), key);
-  return privateKeyToAccount(key);
+  const account = privateKeyToAccount(key);
+  void updateWalletIndex(owner.id, account.address);
+  return account;
 }
 
 /** Keeps a typed key for the account. A key of some other wallet than the account's is refused, and nothing is stored. */
@@ -237,6 +359,7 @@ export async function importWallet(owner: WalletOwner, key: string): Promise<Pri
   const checked = checkKey(owner, key);
   if ("error" in checked) throw new ApiError(400, checked.error);
   await keys.set(walletKeyName(KEYS.wallet, owner), checked.key);
+  void updateWalletIndex(owner.id, checked.account.address);
   return checked.account;
 }
 
@@ -265,6 +388,41 @@ export async function linkWallet(account: PrivateKeyAccount, reauth?: { reauthTi
   await api("POST", "/v1/wallet/link", { message, signature, ...reauth });
 }
 
+// ------------------------------------------------------------- the wallet
+
+/**
+ * The wallet's own sends and moves between BNB Smart Chain and LONGYU (wallet-tx.ts). The key is
+ * read from storage only to sign, goes no further than viem's signer, and is never logged.
+ */
+const walletAccount = async (owner: WalletOwner) => {
+  const key = await storedKey(keys, KEYS.wallet, owner);
+  return key ? privateKeyToAccount(key) : null;
+};
+const transfers = walletTransfers({ wallet: walletAccount, remember, recall });
+
+export { walletChains };
+export const walletBalances = transfers.balances;
+export const walletTokenBalance = transfers.tokenBalance;
+export const quoteSend = transfers.quoteSend;
+export const sendBnb = transfers.sendBnb;
+export const quoteBridge = transfers.quoteBridge;
+export const bridgeToLongyu = transfers.bridgeToLongyu;
+export const sentSend = transfers.sentSend;
+export const sentBridge = transfers.sentBridge;
+export const quoteWithdraw = transfers.quoteWithdraw;
+export const withdrawToL1 = transfers.withdrawToL1;
+export const sentWithdraw = transfers.sentWithdraw;
+
+/** Buying a LONGYU Node from the same wallet, on BNB Smart Chain (node-tx.ts), from the build's own sale. */
+const nodes = nodeTransfers({ wallet: walletAccount, remember, recall });
+export { nodeSale };
+export const quoteNode = nodes.quote;
+export const buyNode = nodes.buy;
+export const claimFreeNode = nodes.claimFree;
+export const sentNode = nodes.sent;
+/** Only the design preview opens a sheet by itself (src/preview/core.ts). */
+export const previewOpen: string | null = null;
+
 // --------------------------------------------------------- device integrity
 
 const platform = (): "ios" | "android" => (Platform.OS === "ios" ? "ios" : "android");
@@ -287,8 +445,20 @@ async function androidToken(nonce: string): Promise<string> {
   }
 }
 
-/** One-time device registration (App Attest key attestation, or Android key attestation). */
+/**
+ * One-time device registration (App Attest key attestation, or Android key attestation). A challenge
+ * that expired or was replaced meanwhile (a slow key, another try) is asked for again, once.
+ */
 export async function attestDevice(): Promise<void> {
+  try {
+    await attestOnce();
+  } catch (e) {
+    if ((e as { code?: unknown }).code !== "challenge_invalid") throw e;
+    await attestOnce();
+  }
+}
+
+async function attestOnce(): Promise<void> {
   const c = await api<{ challengeId: string; nonce: string }>("POST", "/v1/device/challenge");
   let token: string;
   let keyId: string | undefined;

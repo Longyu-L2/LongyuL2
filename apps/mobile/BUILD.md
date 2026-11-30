@@ -56,4 +56,6 @@ EXPO_PUBLIC_API_URL=https://... node site/server.mjs      # http://localhost:808
 
 `APP_VARIANT=production` (with `EXPO_PUBLIC_API_URL=https://api.longyu.network`) makes the mainnet app: no testnet label, text or addresses, and the chain check of `chain-check.production.json`. Run the server with the same `APP_VARIANT`. The image takes it as `--build-arg APP_VARIANT=production`.
 
+`EXPO_PUBLIC_NODE_SALE` names the LONGYU Node sale on BNB Smart Chain that the app pays, for the APK and the web build alike (the image takes it as `--build-arg`). The mainnet app pays it in BSC-USD; the testnet app also needs `EXPO_PUBLIC_NODE_USDT`, the test USDT. Without them the Node screen shows the sale and says to update the app to buy.
+
 Files ending in `.web.ts` or `.web.tsx` are the browser's versions of the ones beside them; the APK never contains them.

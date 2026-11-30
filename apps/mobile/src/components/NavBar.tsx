@@ -23,16 +23,18 @@ const TABS: { name: string; icon: IconName; label: StringKey }[] = [
   { name: "profile", icon: "user", label: "tabProfile" },
 ];
 
-/** Screens that are opened from a tab and keep it lit. */
-const UNDER: Record<string, string> = { boost: "mine" };
+/** Screens that are opened from a tab and keep it lit: this one, or the tab named by their `from` parameter. */
+const UNDER: Record<string, string> = { invites: "profile", activity: "profile", node: "mine" };
 
 const hoveredIn = (state: { pressed: boolean }) => Boolean((state as { hovered?: boolean }).hovered);
 
 export function NavBar({ state, emitter, navigateToTab, insets }: TabBarProps) {
   const wide = useWide();
   const { t, me, network } = useApp();
-  const focused = state.routes[state.index]?.name ?? "";
-  const active = UNDER[focused] ?? focused;
+  const current = state.routes[state.index];
+  const focused = current?.name ?? "";
+  const from = (current?.params as { from?: unknown } | undefined)?.from;
+  const active = UNDER[focused] ? (TABS.some((tab) => tab.name === from) ? String(from) : UNDER[focused]) : focused;
 
   const go = (name: string) => {
     const route = state.routes.find((r) => r.name === name);

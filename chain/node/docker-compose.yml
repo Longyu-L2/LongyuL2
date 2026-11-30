@@ -1,0 +1,95 @@
+# A LONGYU Node server: a full copy of LONGYU mainnet, rebuilt block by block from the data the chain
+# posts to BNB Smart Chain, and the agent that proves every five minutes that this server holds it.
+# Started by install.sh, which writes the settings to .env in this folder. See README.md.
+#
+# Three containers on a private network of their own:
+#   op-geth  the chain's state (verifier role: builds no blocks, only those op-node derives)
+#   op-node  derives every block from the batches on BSC and trusts nothing the sequencer says
+#   agent    this server's node key, its hello to the LONGYU API, and the proofs
+# Nothing is reachable from outside the server. The only published port is the agent's status
+# page, on 127.0.0.1.
+#
+# The images are built from this repository (context: the repository root) with the LONGYU mainnet
+# chain files (NETWORK=mainnet: chain/mainnet/genesis.json and rollup.json). No key or secret is
+# built into an image: the settings come from .env at start.
+name: longyu-node
+
+x-logging: &logging
+  # Docker keeps logs forever by default; a node runs for months.
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  op-geth:
+    build:
+      context: ../..
+      dockerfile: chain/railway/op-geth/Dockerfile
+      args:
+        NETWORK: mainnet
+    image: longyu-node-op-geth:local
+    restart: unless-stopped
+    environment:
+      ROLE: verifier
+      L2_CHAIN_ID: "668800"
+      CHAIN_DIR: /chain
+      DATA_DIR: /db
+      ENGINE_JWT_SECRET: "${ENGINE_JWT_SECRET:?ENGINE_JWT_SECRET is missing from .env: run install.sh}"
+      GETH_CACHE_MB: ${GETH_CACHE_MB:-2048}
+    volumes:
+      - geth-data:/db
+    # op-geth writes its state to disk when it stops: give it time, or the next start repairs it first.
+    stop_grace_period: 5m
+    logging: *logging
+
+  op-node:
+    build:
+      context: ../..
+      dockerfile: chain/railway/op-node/Dockerfile
+      args:
+        NETWORK: mainnet
+    image: longyu-node-op-node:local
+    restart: unless-stopped
+    environment:
+      ROLE: verifier
+      CHAIN_DIR: /chain
+      L1_RPC_URL: ${L1_RPC_URL:-https://bsc-dataseed.bnbchain.org}
+      L1_RPC_RATE_LIMIT: ${L1_RPC_RATE_LIMIT:-28}
+      # BSC blocks of receipts kept in memory while catching up: 3,000 fits an 8 GB server.
+      L1_RPC_MAX_CACHE_SIZE: ${L1_RPC_MAX_CACHE_SIZE:-3000}
+      L1_RPC_KIND: ${L1_RPC_KIND:-}
+      L2_ENGINE_HOST: op-geth
+      ENGINE_JWT_SECRET: "${ENGINE_JWT_SECRET:?ENGINE_JWT_SECRET is missing from .env: run install.sh}"
+    depends_on:
+      - op-geth
+    logging: *logging
+
+  agent:
+    build:
+      context: ../..
+      dockerfile: apps/node-agent/Dockerfile
+    image: longyu-node-agent:local
+    restart: unless-stopped
+    environment:
+      OWNER_WALLET: "${OWNER_WALLET:?OWNER_WALLET is missing from .env: run install.sh}"
+      API_URL: ${API_URL:-https://api.longyu.network}
+      L2_RPC: http://op-geth:8545
+      OP_NODE_RPC: http://op-node:8547
+      L2_CHAIN_ID: "668800"
+      # Blank: the key the agent made on first start, kept in its volume.
+      NODE_KEY: ${NODE_KEY:-}
+    volumes:
+      - agent-data:/data
+    ports:
+      - "127.0.0.1:${STATUS_PORT:-9090}:9090"
+    depends_on:
+      - op-geth
+      - op-node
+    logging: *logging
+
+volumes:
+  # The chain. It grows about 1.7 GB a day: 250 GB of SSD to start leaves room for months.
+  geth-data:
+  # The node key: this server's identity. Back it up (see README.md, "Move to a new server").
+  agent-data:

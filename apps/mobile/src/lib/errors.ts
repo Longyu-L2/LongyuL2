@@ -5,6 +5,12 @@
 import type { StringKey } from "./i18n";
 
 const KEYS: Record<string, StringKey> = {
+  // the connection and the session
+  timeout: "networkSlow",
+  refresh_failed: "networkSlow",
+  challenge_invalid: "stepExpired",
+  user_not_found: "signInAgain",
+  invalid_token: "signInAgain",
   // sign-in
   x_denied: "xDenied",
   x_failed: "xFailed",
@@ -18,6 +24,7 @@ const KEYS: Record<string, StringKey> = {
   reauth_invalid: "xWrongAccount",
   // account
   account_restricted: "accountRestricted",
+  restricted_for_behaviour: "restrictedBehaviour",
   region_blocked: "regionBlocked",
   region_unknown: "regionBlocked",
   web_mining_unavailable: "webMiningOff",
@@ -34,6 +41,11 @@ const KEYS: Record<string, StringKey> = {
   check_cancelled: "humanCheckCancelled",
   storage_unavailable: "storageBlocked",
   device_required: "needsDevice",
+  // wallet sign-in
+  no_account_for_wallet: "walletNoAccount",
+  challenge_expired: "stepExpired",
+  too_many_attempts: "tooManyRequests",
+  x_in_use: "xInUse",
   // wallet
   invalid_key: "invalidKey",
   different_wallet: "differentWallet",
@@ -50,22 +62,71 @@ const KEYS: Record<string, StringKey> = {
   output_unknown: "chainCheckFailed",
   output_too_old: "chainCheckFailed",
   nothing_to_claim: "nothingToClaim",
-  // capacity
-  payments_unavailable: "capacityUnavailable",
-  unknown_plan: "capacityUnavailable",
-  verify_first: "capacityVerifyFirst",
-  too_many_open_orders: "capacityTooManyOpen",
-  boost_queue_full: "capacityQueueFull",
+  // sending and moving BNB from the app's wallet (wallet-tx.ts)
+  no_wallet_key: "noKeyHere",
+  insufficient_funds: "payLowBalance",
+  fee_too_high: "payFeeHigh",
+  pay_refused: "payRefused",
+  wrong_chain: "payChainDown",
+  rpc_failed: "payChainDown",
+  bad_address: "badAddress",
+  zero_address: "zeroAddress",
+  contract_address: "contractAddress",
+  bad_amount: "badAmount",
+  over_limit: "moveLimit",
+  bridge_unavailable: "bridgeUnavailable",
+  tx_pending: "txPending",
+  // LONGYU Nodes: the API's refusals, and buying from the app's wallet (node-tx.ts)
+  nodes_off: "nodeOff",
+  not_eligible: "nodeNotEligible",
+  wallet_full: "nodeWalletFull",
+  no_open_season: "nodeNoSeason",
+  node_not_found: "nodeNotFound",
+  not_your_node: "nodeNotYours",
+  licence_needed: "nodeNeeded",
+  low_usdt: "nodeLowUsdt",
+  node_unavailable: "nodeUpdateApp",
+  pass_mismatch: "nodePassMismatch",
+  bnb_unavailable: "nodeBnbUnavailable",
+  node_wallet_full: "nodeWalletFull",
+  node_not_enough_left: "nodeNotEnoughLeft",
+  node_free_claimed: "nodeFreeClaimedAlready",
+  node_pass_used: "nodePassUsed",
+  node_sold_out: "nodeSoldOut",
+  node_season_closed: "nodeSeasonClosed",
+  node_pass_expired: "nodePassExpired",
+  node_free_done: "nodeFreeGone",
+  node_price_moved: "nodePriceMoved",
+  node_paused: "nodePaused",
+  // social tasks
+  not_following: "taskNotFollowing",
+  not_confirmed: "taskNotConfirmed",
+  x_unavailable: "taskXUnavailable",
   // profile
   verification_unavailable: "verifyNotOpen",
   appeal_open: "appealOpen",
+  // session reminders
+  notifications_blocked: "remindersBlocked",
+  web_push_off: "remindersUnavailable",
 };
 
-/** The translation key for an error code. Unknown codes get the general message, or the rate limit's by its status. */
+/**
+ * The translation key for an error code. Unknown codes get the general message, or by their status:
+ * the rate limit's, or "busy" for a server error (a 5xx, or a page in front of the API).
+ */
 export function errorKey(code: string, status = 0): StringKey {
   // Own entries only: a code such as "constructor" is not in the table.
   if (Object.prototype.hasOwnProperty.call(KEYS, code)) return KEYS[code]!;
-  return status === 429 ? "tooManyRequests" : "error";
+  if (status === 429) return "tooManyRequests";
+  return status >= 500 ? "serverBusy" : "error";
+}
+
+/** A short code for the general message, so a report of it says what failed: the API's code, or the error's name. */
+export function errorCodeOf(e: unknown): string {
+  const v = (typeof e === "object" && e !== null ? e : {}) as { code?: unknown; name?: unknown; status?: unknown };
+  const raw = typeof v.code === "string" && v.code ? v.code : typeof v.name === "string" ? v.name : "unknown";
+  const code = raw.replace(/[^A-Za-z0-9_]/g, "").slice(0, 40) || "unknown";
+  return typeof v.status === "number" && v.status > 0 ? `${code} ${v.status}` : code;
 }
 
 /** The same for whatever was thrown: an ApiError carries a code and a status, anything else is unknown. */

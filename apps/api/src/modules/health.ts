@@ -13,7 +13,7 @@ function authorize(deps: Deps, req: FastifyRequest): void {
   if (typeof key === "string" && key.length >= 16 && deps.config.MONITOR_KEY_SHA256) {
     if (safeEqualHex(sha256PlainHex(key), deps.config.MONITOR_KEY_SHA256)) return;
   }
-  adminName(deps, req); // throws 401 unless a valid admin key is sent
+  adminName(deps, req, { keyOk: true }); // throws 401 unless a valid admin key or session is sent
 }
 
 export function registerHealth(app: FastifyInstance, deps: Deps): void {

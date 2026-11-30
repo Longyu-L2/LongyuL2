@@ -21,6 +21,20 @@ export interface OrderView {
   } | null;
 }
 
+/**
+ * Why a payment the API describes must not go ahead, or null when it may. The router is fixed into the
+ * page at build (PAYMENT_ROUTER): the payment, and a token approval, go to that contract and no other,
+ * whatever the API's answer says, so an altered answer cannot point a payment at someone else.
+ */
+export function paymentProblem(pay: NonNullable<OrderView["pay"]>, pinnedRouter: string): string | null {
+  const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+  if (!ADDRESS.test(pinnedRouter)) return "Payments are not set up on this page.";
+  const same = (a: unknown) => typeof a === "string" && ADDRESS.test(a) && a.toLowerCase() === pinnedRouter.toLowerCase();
+  if (!same(pay.router)) return "This payment points to an unexpected contract. Nothing was sent.";
+  if (pay.approve && !same(pay.approve.spender)) return "This payment asks to approve an unexpected contract. Nothing was sent.";
+  return null;
+}
+
 /** The order ID from "?order=0x…", or null when missing or malformed. */
 export function parseOrderId(search: string): string | null {
   const id = new URLSearchParams(search).get("order");

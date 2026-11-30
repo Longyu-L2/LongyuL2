@@ -1,3 +1,4 @@
+import type { ChainMonitor } from "../src/services/monitor.ts";
 import type { L1Watch } from "../src/services/l1.ts";
 import type { PaymentChain } from "../src/services/payments.ts";
 import { createHash, randomBytes } from "node:crypto";
@@ -18,9 +19,12 @@ import { migrate } from "../src/db/migrate.ts";
 import { sha256PlainHex, toBig } from "../src/lib/util.ts";
 import { createAttestation } from "../src/services/attestation.ts";
 import { TxError, type ChainGateway, type ChainHealth, type ClaimItem, type DistributorEvent, type RewardToken, type RewardTransfer, type RootInfo, type TxOutcome } from "../src/services/chain.ts";
-import { DevX, devCaptcha, localFileStore, pkceChallenge, type Notifier, type PushSender, type XAccount } from "../src/services/external.ts";
+import { DevX, devCaptcha, localFileStore, pkceChallenge, type Notifier, type PushSender, type WebPushSender, type WebPushTarget, type XAccount } from "../src/services/external.ts";
 import { X_ACCOUNT_COOLOFF } from "../src/modules/auth.ts";
+import type { FollowChecker } from "../src/services/x-follows.ts";
 import { clearRootCache } from "../src/modules/mining.ts";
+import type { MirrorState, NodeChain, NodeProof, SaleLog, SaleSnapshot } from "../src/services/node-chain.ts";
+import { agentMessageHash } from "@longyu/node-proof";
 
 export const E18 = 10n ** 18n;
 export const DAY = 86_400n;
@@ -29,7 +33,7 @@ export const DISTRIBUTOR = getAddress("0x000000000000000000000000000000000000D15
 export const FAUCET = getAddress("0x000000000000000000000000000000000000FA0C");
 /** Where the development X provider sends the browser back. */
 export const X_CALLBACK = "http://localhost/v1/auth/x/callback";
-export const ADMIN_KEYS = { alice: "alice-admin-key-0001", bob: "bob-admin-key-00002" };
+export const ADMIN_KEYS = { alice: "alice-admin-key-0001-0123456789abcd", bob: "bob-admin-key-00002-0123456789abcd" };
 
 export class FakeClock {
   constructor(public t: bigint, private readonly start: bigint = START) {}
@@ -62,8 +66,9 @@ export class FakeChain implements ChainGateway {
    * How the next claimMany goes wrong, once. "down": the RPC fails before anything is sent.
    * "refused": the contract refuses it before it is sent. "reverted": sent and reverted.
    * "unconfirmed": sent and mined, but the wait for the receipt times out. "lost": sent, never mined.
+   * "broke": the relayer has no gas, so the node refuses it before it is sent.
    */
-  nextClaim: "down" | "refused" | "reverted" | "unconfirmed" | "lost" | null = null;
+  nextClaim: "down" | "refused" | "reverted" | "unconfirmed" | "lost" | "broke" | null = null;
   /** Errors the next drips throw, in order, instead of paying. */
   readonly dripErrors: Error[] = [];
 
@@ -117,6 +122,7 @@ export class FakeChain implements ChainGateway {
     const fault = this.nextClaim;
     this.nextClaim = null;
     if (fault === "down") throw new Error("rpc down");
+    if (fault === "broke") throw new Error("Execution reverted with reason: gas required exceeds allowance (52043).");
     if (fault === "refused") throw new TxError("refused", "EnforcedPause");
     const txHash = `0x${this.block.toString(16).padStart(64, "0")}` as Hex;
     await onSent?.(txHash);
@@ -153,6 +159,16 @@ export class FakeChain implements ChainGateway {
     if (fault) throw fault;
     this.drips.push({ recipient, amount });
     return `0x${"cd".repeat(32)}` as Hex;
+  }
+  /** The Genesis collection, as the pass route sees it. */
+  genesis = { open: true, minted: new Set<string>(), balances: new Map<string, bigint>(), passes: [] as Address[] };
+  async genesisCheck(wallet: Address) {
+    const w = wallet.toLowerCase();
+    return { open: this.genesis.open, minted: this.genesis.minted.has(w), balance: this.genesis.balances.get(w) ?? 0n };
+  }
+  async signGenesisPass(wallet: Address) {
+    this.genesis.passes.push(wallet);
+    return { deadline: 1_800_000_600n, signature: `0x${"ab".repeat(65)}` as Hex };
   }
   async latestBlock() {
     return this.block;
@@ -196,6 +212,153 @@ export class FakeChain implements ChainGateway {
   }
 }
 
+export const NODE_SALE = getAddress("0x00000000000000000000000000000000000053A1");
+export const NODE_LICENCE = getAddress("0x000000000000000000000000000000000000110D");
+export const NODE_VAULT = getAddress("0x000000000000000000000000000000000000Fa17");
+export const NODE_OPS = getAddress("0x0000000000000000000000000000000000000095");
+export const NODE_MIRROR = getAddress("0x000000000000000000000000000000000000313A");
+export const NODE_PASS_KEY = `0x${"1d".repeat(32)}` as Hex;
+export const NODE_MIRROR_KEY = `0x${"2e".repeat(32)}` as Hex;
+/** Settings that turn LONGYU Nodes on against FakeNodeChain. */
+export const NODES_ENV: Record<string, string> = {
+  NODES_ENABLED: "true",
+  NODE_SALE_ADDRESS: NODE_SALE,
+  NODE_LICENCE_ADDRESS: NODE_LICENCE,
+  NODE_SALE_START_BLOCK: "100",
+  NODE_PASS_SIGNER_KEY: NODE_PASS_KEY,
+  L1_RPC_URL: "https://bsc.example",
+  L1_WATCH: "batcher:0x0000000000000000000000000000000000000B47",
+};
+
+/**
+ * The Node sale on BSC, LONGYU's blocks and the Node mirror, as the API sees them: in memory, set by
+ * each test. Mirror faults are taken in order, one per mirror() call.
+ */
+export class FakeNodeChain implements NodeChain {
+  snapshot: SaleSnapshot = {
+    paused: false,
+    usdt: "0x55d398326f99059fF775485246999027B3197955",
+    vault: NODE_VAULT,
+    ops: NODE_OPS,
+    passSigner: privateKeyToAccount(NODE_PASS_KEY).address,
+    seasons: [],
+    freeCap: 200,
+    freeClaimed: 0,
+    maxPerWallet: 10,
+    totalSupply: 0,
+    vaultBnb: 0n,
+    vaultUsdt: 0n,
+  };
+  saleDown = false;
+  /** BNB at 600 USD; with the feed down, quote() gives no BNB price (0), as the sale does. */
+  bnbUsd = 600n;
+  feedDown = false;
+  /** Nodes the sale minted to each wallet (lower case), and the wallets that claimed their free one. */
+  readonly bought = new Map<string, number>();
+  readonly claimedFree = new Set<string>();
+  readonly logs: SaleLog[] = [];
+  readonly ranges: [bigint, bigint][] = [];
+  head = 10_000n;
+  l2Safe = 5_000n;
+  readonly l2Blocks = new Map<bigint, { hash: Hex; stateRoot: Hex }>();
+  mirrorKey?: Address = privateKeyToAccount(NODE_MIRROR_KEY).address;
+  readonly mirrors = new Map<bigint, { owner: Address; season: number }>();
+  readonly mirrorSends: { to: Address; tokenId: bigint; season: number }[] = [];
+  readonly mirrorFaults: ("down" | "broke" | "refused" | "reverted" | "unconfirmed" | "lost")[] = [];
+  readonly receipts = new Map<string, boolean>();
+  mirrorDown = false;
+  mirrorBalance = 5n * E18;
+  private txs = 0;
+
+  /** A season from `start` to `end`, priced in USDT units. */
+  addSeason(o: { start: bigint; end: bigint; cap: number; sold?: number; priceUsd: bigint }): number {
+    const id = this.snapshot.seasons.length + 1;
+    this.snapshot.seasons.push({ id, start: o.start, end: o.end, cap: o.cap, sold: o.sold ?? 0, priceUsd: o.priceUsd });
+    return id;
+  }
+  /** A LONGYU block with its own hash and state root. */
+  addBlock(n: bigint): { hash: Hex; stateRoot: Hex } {
+    const b = {
+      hash: `0x${createHash("sha256").update(`hash:${n}`).digest("hex")}` as Hex,
+      stateRoot: `0x${createHash("sha256").update(`root:${n}`).digest("hex")}` as Hex,
+    };
+    this.l2Blocks.set(n, b);
+    return b;
+  }
+  async sale(): Promise<SaleSnapshot> {
+    if (this.saleDown) throw new Error("bsc down");
+    return { ...this.snapshot, seasons: this.snapshot.seasons.map((x) => ({ ...x })) };
+  }
+  async quote(seasonId: number, discountBps: number, quantity: number) {
+    const season = this.snapshot.seasons.find((x) => x.id === seasonId);
+    if (!season) throw new Error("no season");
+    const usdt = ((season.priceUsd * BigInt(10_000 - discountBps)) / 10_000n) * BigInt(quantity);
+    return { usdt, bnbWei: this.feedDown ? 0n : usdt / this.bnbUsd };
+  }
+  async walletState(wallet: Address) {
+    if (this.saleDown) throw new Error("bsc down");
+    return { bought: this.bought.get(wallet.toLowerCase()) ?? 0, freeClaimed: this.claimedFree.has(wallet.toLowerCase()) };
+  }
+  async safeBlock() {
+    if (this.saleDown) throw new Error("bsc down");
+    return this.head - 15n;
+  }
+  async saleLogs(from: bigint, to: bigint) {
+    this.ranges.push([from, to]);
+    return this.logs.filter((l) => l.block >= from && l.block <= to).sort((a, b) => (a.block === b.block ? a.logIndex - b.logIndex : a.block < b.block ? -1 : 1));
+  }
+  async l2SafeHead() {
+    return this.l2Safe;
+  }
+  async l2Block(n: bigint) {
+    return this.l2Blocks.get(n) ?? null;
+  }
+  async mirrorState(tokenId: bigint): Promise<MirrorState> {
+    if (this.mirrorDown) throw new Error("longyu rpc down");
+    const m = this.mirrors.get(tokenId);
+    return m ? { exists: true, owner: m.owner, season: m.season } : { exists: false, owner: null, season: null };
+  }
+  async mirror(to: Address, tokenId: bigint, season: number, onSent?: (txHash: Hex) => Promise<void>): Promise<Hex> {
+    if (this.mirrorDown) throw new Error("longyu rpc down");
+    const fault = this.mirrorFaults.shift();
+    if (fault === "down") throw new Error("rpc down");
+    if (fault === "broke") throw new Error("insufficient funds for gas * price + value: have 0 want 21000");
+    if (fault === "refused") throw new TxError("refused", "NotMinter");
+    const hash = `0x${(++this.txs).toString(16).padStart(64, "0")}` as Hex;
+    await onSent?.(hash);
+    if (fault === "lost") throw new TxError("unconfirmed", `no receipt for ${hash}`, hash);
+    if (fault === "reverted") {
+      this.receipts.set(hash, false);
+      throw new TxError("reverted", `transaction ${hash} reverted`, hash);
+    }
+    this.mirrors.set(tokenId, { owner: to, season });
+    this.mirrorSends.push({ to, tokenId, season });
+    this.receipts.set(hash, true);
+    if (fault === "unconfirmed") throw new TxError("unconfirmed", `no receipt for ${hash}`, hash);
+    return hash;
+  }
+  async mirrorReceipt(txHash: Hex) {
+    return this.receipts.has(txHash) ? this.receipts.get(txHash)! : null;
+  }
+  async mirrorGasBalance() {
+    return this.mirrorBalance;
+  }
+}
+
+/**
+ * The real message hash, and a stand-in proof check: a proof is [stateRoot, address] for the block's
+ * root and the challenged address; anything else is refused, as the real check refuses it.
+ */
+export const fakeNodeProof: NodeProof = {
+  agentMessageHash,
+  verifyAccountProof(stateRoot, address, accountProof) {
+    if (accountProof.length !== 2 || accountProof[0] !== stateRoot || accountProof[1]!.toLowerCase() !== address.toLowerCase()) {
+      throw new Error("the proof does not verify");
+    }
+    return { exists: false };
+  },
+};
+
 export const SCHEDULE: ScheduleParams = {
   startTime: START,
   initialDailyBudget: 12_000_000n * E18,
@@ -213,11 +376,19 @@ export interface TestEnv {
   /** Ops notices sent so far, oldest first. */
   notices: { subject: string; text: string }[];
   pushes: { to: string; title: string; body: string }[];
+  /** Web Push messages sent so far, oldest first. */
+  webPushes: { to: WebPushTarget; payload: string }[];
+  /** Endpoints the fake push service answers 410 for (the subscription is gone), and ones it is down for. */
+  webPushGone: Set<string>;
+  webPushDown: Set<string>;
   close(): Promise<void>;
 }
 
 export async function makeEnv(
-  opts: { clock?: FakeClock; chain?: ChainGateway; schedule?: ScheduleParams; rewards?: RewardParams; env?: Record<string, string>; payments?: PaymentChain; l1?: L1Watch } = {},
+  opts: {
+    clock?: FakeClock; chain?: ChainGateway; schedule?: ScheduleParams; rewards?: RewardParams; env?: Record<string, string>; payments?: PaymentChain; l1?: L1Watch;
+    xFollows?: FollowChecker; monitor?: ChainMonitor; nodes?: NodeChain; nodeProof?: NodeProof;
+  } = {},
 ): Promise<TestEnv> {
   const clock = opts.clock ?? new FakeClock(START + 3600n);
   const schedule = opts.schedule ?? SCHEDULE;
@@ -227,6 +398,17 @@ export async function makeEnv(
   const notifier: Notifier = { notify: async (subject, text) => void notices.push({ subject, text }) };
   const pushes: TestEnv["pushes"] = [];
   const push: PushSender = { send: async (m) => void pushes.push(...m) };
+  const webPushes: TestEnv["webPushes"] = [];
+  const webPushGone = new Set<string>();
+  const webPushDown = new Set<string>();
+  const webPush: WebPushSender = {
+    async send(to, payload) {
+      if (webPushDown.has(to.endpoint)) throw new Error("web push failed: 503");
+      if (webPushGone.has(to.endpoint)) return "gone";
+      webPushes.push({ to, payload });
+      return "sent";
+    },
+  };
   const dataDir = mkdtempSync(join(tmpdir(), "longyu-api-"));
   const config = loadConfig({
     NODE_ENV: "test",
@@ -261,13 +443,19 @@ export async function makeEnv(
     x,
     notifier,
     push,
+    webPush,
     files: localFileStore(dataDir, "http://localhost/data"),
     payments: opts.payments,
     l1: opts.l1,
+    xFollows: opts.xFollows,
+    monitor: opts.monitor,
+    nodes: opts.nodes,
+    nodeProof: opts.nodeProof ?? (opts.nodes ? fakeNodeProof : undefined),
+    nodePassSigner: config.NODE_PASS_SIGNER_KEY ? privateKeyToAccount(config.NODE_PASS_SIGNER_KEY as Hex) : undefined,
   };
   clearRootCache();
   const app = await buildApp(deps, { rateLimit: false });
-  return { app, deps, clock, chain, x, notices, pushes, close: async () => { await app.close(); await db.close(); } };
+  return { app, deps, clock, chain, x, notices, pushes, webPushes, webPushGone, webPushDown, close: async () => { await app.close(); await db.close(); } };
 }
 
 export interface TestUser {

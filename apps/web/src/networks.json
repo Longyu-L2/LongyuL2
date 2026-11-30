@@ -52,7 +52,9 @@
     },
     "bridgeToken": true,
     "tradeToken": true,
-    "swap": true
+    "swap": true,
+    "faucet": { "siteKey": "0x4AAAAAAGIOJPdO99oNB7bQ" },
+    "genesis": { "siteKey": "0x4AAAAAAGIOJPdO99oNB7bQ" }
   },
   "mainnet": {
     "network": "mainnet",
@@ -105,6 +107,8 @@
     },
     "bridgeToken": false,
     "tradeToken": false,
-    "swap": true
+    "swap": true,
+    "genesis": { "siteKey": "0x4AAAAAAGIOJPdO99oNB7bQ" },
+    "withdrawFee": { "to": "0x8C0a6E6827BA2bd65D35366ee734cD69f02bF463", "wei": "100000000000000" }
   }
 }

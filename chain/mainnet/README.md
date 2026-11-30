@@ -26,7 +26,8 @@ Launched on 21 November 2026 at 17:58:20 UTC, from BSC block 134931142. The gene
 | ProxyAdmin (owned by the timelock above) | BSC | `0x5767D430cbBc422c2B9E6a81390cF56C737B87Ab` |
 | Founders' Safe on LONGYU (the same two of three) | LONGYU | `0x8C0a6E6827BA2bd65D35366ee734cD69f02bF463` |
 | Timelock on LONGYU (2 days, only that Safe proposes and runs): the genesis ProxyAdmin's owner | LONGYU | `0x5767D430cbBc422c2B9E6a81390cF56C737B87Ab` |
-| PaymentRouter (capacity plans and partner orders, in BNB or USDT; every payment goes straight to the founders' Safe; admin: the BSC timelock) | BSC | `0x1beA1c0BE9ca54FC4942AC49D3bC634DaAED474C` |
+| PaymentRouter (partner orders, in BNB or USDT; every payment goes straight to the founders' Safe; admin: the BSC timelock) | BSC | `0x1beA1c0BE9ca54FC4942AC49D3bC634DaAED474C` |
+| PaymentRouter on LONGYU (BNB only, not used by LONGYU since 27 November 2026; every payment goes straight to the founders' Safe on LONGYU, which is its guardian; admin: the LONGYU timelock; deployed 26 November 2026 at block 1637940 by the LONGYU-only key, which kept no role; verified) | LONGYU | `0xdE695aeA2593DEb3047fAeAa4A115f2c407F6E66` |
 | LONG (`LongMiningToken`: supply starts at zero, created only by mining within a 3 billion pool, locked until the TGE, unlocks by itself on 19 November 2029 at the latest) | LONGYU | `0xc6D2B2483EC93C15109FCe43d21Ac05919031655` |
 | EmissionSchedule (day 0: 23 November 2026; a ceiling of 8,219,179 LONG a day, 3 billion in all) | LONGYU | `0xbe5322A2149770611B59C037A80cEFE9ea1017Fb` |
 | MintingVault (creates LONG as rewards become claimable) | LONGYU | `0x185eEc50d8D22090575D48bcF416237339c9eD06` |
@@ -39,7 +40,7 @@ LONGYU Swap and LONGYU Launch were deployed on 22 November 2026 by another key u
 
 The mining contracts were deployed by a key used for nothing else (`0xC436309c1bff4ED19bdC0b83bec399c06B45e990`), so their addresses exist on no other chain; it must never send a transaction on BSC. Their admin is the LONGYU timelock; that key holds no role.
 
-Services, each only through Cloudflare: RPC `https://rpc.longyu.network`, explorer `https://scan.longyu.network`, API `https://api.longyu.network`, LONGYU MINE `https://mine.longyu.network`, the pages (claim, bridge, Safe, payment) `https://app.longyu.network`.
+Services, each only through Cloudflare: RPC `https://rpc.longyu.network`, explorer `https://explorer.longyu.network`, API `https://api.longyu.network`, LONGYU MINE `https://mine.longyu.network`, the pages (claim, bridge, Safe, payment) `https://app.longyu.network`.
 
 The BSC ProxyAdmin and the LONGYU timelock have the same address: the same deploying key created each at the same transaction count, one on each chain. They are different contracts.
 

@@ -11,6 +11,7 @@ COPY apps/web/package.json apps/web/
 COPY apps/explorer/package.json apps/explorer/
 COPY apps/signer/package.json apps/signer/
 COPY apps/watchtower/package.json apps/watchtower/
+COPY apps/tgbot/package.json apps/tgbot/
 RUN npm ci --include=dev --workspace @longyu/explorer --include-workspace-root=false
 
 COPY packages/abis packages/abis

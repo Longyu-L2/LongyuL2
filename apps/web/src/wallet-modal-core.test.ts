@@ -87,7 +87,7 @@ test("errors: a refusal and a request already open, in one plain line", () => {
   assert.equal(connectErrorMessage({ code: -32002, message: "Request of type 'wallet_requestPermissions' already pending" }), PENDING);
   assert.equal(connectErrorMessage({ message: "outer", cause: { code: -32002 } }), PENDING);
   assert.equal(connectErrorMessage(new Error("No account selected in the wallet.")), "No account selected in the wallet.");
-  assert.deepEqual(accountLinks("https://scan.longyu.network/", "0xab"), { explorer: "https://scan.longyu.network/address/0xab" });
+  assert.deepEqual(accountLinks("https://explorer.longyu.network/", "0xab"), { explorer: "https://explorer.longyu.network/address/0xab" });
   assert.deepEqual(accountLinks(null, "0xab"), { explorer: null });
 });
 

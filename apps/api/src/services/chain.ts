@@ -16,7 +16,7 @@ import {
 } from "viem";
 import { bsc } from "viem/chains";
 import { randomBytes } from "node:crypto";
-import { emissionScheduleAbi, faucetAbi, miningDistributorAbi } from "@longyu/abis";
+import { emissionScheduleAbi, faucetAbi, longyuGenesisAbi, miningDistributorAbi } from "@longyu/abis";
 import type { ScheduleParams } from "@longyu/reward-engine";
 
 export interface RootInfo {
@@ -115,6 +115,10 @@ export interface ChainGateway {
   /** `onSent` is called with the hash as soon as the transaction is out, before it confirms. */
   claimMany(items: ClaimItem[], onSent?: (txHash: Hex) => Promise<void>): Promise<{ txHash: Hex; events: DistributorEvent[] }>;
   dripFaucet(recipient: Address, amount: bigint): Promise<Hex>;
+  /** What a Genesis pass depends on: whether the mint is open, whether this wallet has minted, and its BNB on LONGYU. */
+  genesisCheck(wallet: Address): Promise<{ open: boolean; minted: boolean; balance: bigint }>;
+  /** A mint pass for one wallet, valid until `deadline` (seconds). */
+  signGenesisPass(wallet: Address): Promise<{ deadline: bigint; signature: Hex }>;
   /** The outcome of a transaction sent earlier, or null while it has no receipt (pending or dropped). */
   sentTx(hash: Hex): Promise<TxOutcome | null>;
   latestBlock(): Promise<bigint>;
@@ -184,6 +188,8 @@ export interface ViemChainOptions {
   publisher?: LocalAccount;
   relayer?: LocalAccount;
   faucetSigner?: LocalAccount;
+  genesis?: Address;
+  genesisSigner?: LocalAccount;
   /** Holds only the distributor's guardian role. */
   watch?: LocalAccount;
   bscRpcUrl: string;
@@ -389,6 +395,32 @@ export function createViemChain(o: ViemChainOptions): ChainGateway {
         args: [recipient, amount, nonce, deadline, signature],
       } as never);
       return receipt.transactionHash;
+    },
+
+    async genesisCheck(wallet) {
+      const genesis = need(o.genesis, "Genesis address");
+      const [open, minted, balance] = await Promise.all([
+        pub.readContract({ address: genesis, abi: longyuGenesisAbi, functionName: "mintOpen" }),
+        pub.readContract({ address: genesis, abi: longyuGenesisAbi, functionName: "mintedBy", args: [wallet] }),
+        pub.getBalance({ address: wallet }),
+      ]);
+      return { open, minted: minted !== 0n, balance };
+    },
+
+    async signGenesisPass(wallet) {
+      const genesis = need(o.genesis, "Genesis address");
+      const signer = need(o.genesisSigner, "Genesis signer key");
+      const deadline = (await pub.getBlock()).timestamp + 600n;
+      const signature = await signer.signTypedData({
+        domain: { name: "LONGYU Genesis", version: "1", chainId: Number(o.chainId), verifyingContract: genesis },
+        types: { Pass: [
+          { name: "wallet", type: "address" },
+          { name: "deadline", type: "uint256" },
+        ] },
+        primaryType: "Pass",
+        message: { wallet, deadline },
+      });
+      return { deadline, signature };
     },
 
     // cacheTime 0: viem otherwise reuses the block number for 4 seconds and the indexer lags.

@@ -45,11 +45,16 @@ async function rpc<T>(url: string, method: string, params: unknown[]): Promise<T
   return body.result;
 }
 
-export function verifierView(nodeUrl: string): VerifierView & { chainIds(): Promise<{ l1: number; l2: number }> } {
+export function verifierView(nodeUrl: string): VerifierView & { chainIds(): Promise<{ l1: number; l2: number }>; safeHeadTime(): Promise<bigint> } {
   return {
     async safeHead() {
       const s = await rpc<{ safe_l2: { number: number } }>(nodeUrl, "optimism_syncStatus", []);
       return BigInt(s.safe_l2.number);
+    },
+    /** The time of the newest block this node derived from BSC, in Unix seconds. */
+    async safeHeadTime() {
+      const s = await rpc<{ safe_l2: { timestamp: number } }>(nodeUrl, "optimism_syncStatus", []);
+      return BigInt(s.safe_l2.timestamp);
     },
     async outputAt(block) {
       const o = await rpc<{ outputRoot: Hex }>(nodeUrl, "optimism_outputAtBlock", [`0x${block.toString(16)}`]);
@@ -86,12 +91,12 @@ export function rpcRebuildView(rpcUrl: string): VerifierView {
   };
 }
 
-export function oracleView(config: Config): OracleView & { challenger(): Promise<Address> } {
+export function oracleView(config: Config): OracleView & { challenger(): Promise<Address>; balance(a: Address): Promise<bigint> } {
   const transport = fallback(config.L1_RPC_URLS.map((u) => http(u, { timeout: 15_000 })));
   const chain = defineChain({ id: config.L1_CHAIN_ID, name: config.L1_CHAIN_ID === 56 ? "BSC" : "BSC Testnet", nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 }, rpcUrls: { default: { http: config.L1_RPC_URLS } } });
   const pub = createPublicClient({ chain, transport });
   const address = config.L1_OUTPUT_ORACLE;
-  const view: OracleView & { challenger(): Promise<Address> } = {
+  const view: OracleView & { challenger(): Promise<Address>; balance(a: Address): Promise<bigint> } = {
     nextOutputIndex: () => pub.readContract({ address, abi: oracleAbi, functionName: "nextOutputIndex" }),
     async getL2Output(index) {
       const o = await pub.readContract({ address, abi: oracleAbi, functionName: "getL2Output", args: [index] });
@@ -99,6 +104,7 @@ export function oracleView(config: Config): OracleView & { challenger(): Promise
     },
     finalizationPeriodSeconds: () => pub.readContract({ address, abi: oracleAbi, functionName: "finalizationPeriodSeconds" }),
     challenger: () => pub.readContract({ address, abi: oracleAbi, functionName: "challenger" }),
+    balance: (a) => pub.getBalance({ address: a }),
   };
   if (config.CHALLENGER_KEY) {
     const account = privateKeyToAccount(config.CHALLENGER_KEY);
@@ -121,7 +127,7 @@ export function oracleView(config: Config): OracleView & { challenger(): Promise
 const toRoot = (r: { root: Hex; day: bigint; postedAt: bigint; totalEntitled: bigint; dataHash: Hex }): RootData | null =>
   /^0x0{64}$/.test(r.root) ? null : { root: r.root, day: BigInt(r.day), postedAt: BigInt(r.postedAt), totalEntitled: r.totalEntitled, dataHash: r.dataHash };
 
-export type DistributorReader = DistributorView & { guardianReady(): Promise<boolean | null>; readsFromFallback(): boolean };
+export type DistributorReader = DistributorView & { guardianReady(): Promise<boolean | null>; readsFromFallback(): boolean; balance(a: Address): Promise<bigint> };
 
 export function distributorView(config: Config, address: Address): DistributorReader {
   const chain = defineChain({ id: config.L2_CHAIN_ID, name: "LONGYU", nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 }, rpcUrls: { default: { http: [config.VERIFIER_GETH_URL] } } });
@@ -133,8 +139,12 @@ export function distributorView(config: Config, address: Address): DistributorRe
   let decidedAt = 0;
   const client = async () => {
     if (spare && Date.now() - decidedAt > 60_000) {
-      fromSpare = ((await own.getCode({ address }).catch(() => undefined)) ?? "0x") === "0x";
-      decidedAt = Date.now();
+      // A node that errs keeps the last decision: only an answer of "no code yet" moves reads away from it.
+      const code = await own.getCode({ address }).then((c) => c ?? "0x", () => null);
+      if (code !== null) {
+        fromSpare = code === "0x";
+        decidedAt = Date.now();
+      }
     }
     return fromSpare && spare ? spare : own;
   };
@@ -162,6 +172,7 @@ export function distributorView(config: Config, address: Address): DistributorRe
       return null;
     },
     readsFromFallback: () => fromSpare,
+    balance: (a) => own.getBalance({ address: a }),
     guardianReady: async () => (account ? (await client()).readContract({ address, abi: distributorAbi, functionName: "hasRole", args: [GUARDIAN_ROLE, account.address] }) : null),
   };
   if (account) {

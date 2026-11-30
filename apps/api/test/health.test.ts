@@ -40,9 +40,56 @@ test("health: monitor key opens health only; a fresh, quiet system is healthy on
     await allJobsSucceeded(env);
     const h = await health(env);
     assert.deepEqual([h.http, h.status], [200, "ok"], JSON.stringify(h.by));
-    for (const name of ["database", "chain", "distributor", "publisher gas", "relayer gas", "vault runway", "faucet", "settlement", "publishing", "claim queue"]) {
+    for (const name of ["database", "chain", "distributor", "reward bound", "publisher gas", "relayer gas", "vault runway", "faucet", "settlement", "publishing", "claim queue"]) {
       assert.equal(h.by[name]?.status, "ok", name);
     }
+  } finally {
+    await env.close();
+  }
+});
+
+test("health: reward settings that could pay one miner more than the distributor's bound are critical", async () => {
+  const env = await makeEnv();
+  try {
+    await allJobsSucceeded(env);
+    assert.match((await health(env)).by["reward bound"]!.detail, /^89\.644 a session at most; the distributor allows 90\.000 a day$/);
+    // The contribution bonus switched on without lowering the boost cap: one miner could earn 95.8 a day.
+    env.deps.rewards = { ...env.deps.rewards, contributionCapBps: 1000n };
+    const h = await health(env);
+    assert.equal(h.by["reward bound"]!.status, "critical");
+    assert.match(h.by["reward bound"]!.detail, /lower the boost or bonus caps/);
+  } finally {
+    await env.close();
+  }
+});
+
+test("health: a gas wallet warns with under a week left at the last day's pace, critical under a day", async () => {
+  const env = await makeEnv();
+  try {
+    await allJobsSucceeded(env);
+    const milli = E18 / 1000n;
+    env.chain.health.relayerBalance = 10n * milli; // 0.01 BNB, well over the 0.002 line
+    assert.equal((await health(env)).by["relayer gas"]!.status, "ok");
+    // 0.0005 BNB in two hours: 0.0095 lasts about 38 h.
+    env.clock.t += 7200n;
+    env.chain.health.blockTime = env.clock.now();
+    env.chain.health.relayerBalance = 9n * milli + milli / 2n;
+    await allJobsSucceeded(env);
+    let h = await health(env);
+    assert.equal(h.by["relayer gas"]!.status, "warn");
+    assert.match(h.by["relayer gas"]!.detail, /about 38 h left/);
+    // A top-up is not spending; then 0.006 BNB gone in two more hours: under a day left.
+    env.chain.health.relayerBalance = 20n * milli;
+    await health(env);
+    env.clock.t += 7200n;
+    env.chain.health.blockTime = env.clock.now();
+    env.chain.health.relayerBalance = 14n * milli;
+    await allJobsSucceeded(env);
+    h = await health(env);
+    assert.equal(h.by["relayer gas"]!.status, "critical");
+    // Untouched wallets show no pace.
+    assert.equal(h.by["publisher gas"]!.status, "ok");
+    assert.doesNotMatch(h.by["publisher gas"]!.detail, /last day.s pace/);
   } finally {
     await env.close();
   }
@@ -52,7 +99,7 @@ test("health: a stalled chain, low gas, a paused distributor and failing jobs ar
   const env = await makeEnv();
   try {
     await allJobsSucceeded(env);
-    env.chain.health.blockTime = env.clock.now() - 300n;
+    env.chain.health.blockTime = env.clock.now() - 60n; // a minute without a block: a warning at four blocks a second
     env.chain.health.relayerBalance = E18 / 1000n; // 0.001 BNB, under the 0.002 warning line
     env.chain.health.paused = true;
     let h = await health(env);

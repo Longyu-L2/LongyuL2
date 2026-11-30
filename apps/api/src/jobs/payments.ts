@@ -2,18 +2,23 @@
  * Payment watcher. Reads OrderPaid events from the configured PaymentRouter on BSC, only up to the
  * newest final block, and activates each order at most once. Anything unexpected (wrong token,
  * underpaid, paid after expiry, unknown or closed order, treasury changed) is recorded and the
- * order goes to admin review instead. A paid mining-boost order starts its boost (see boosts.ts).
+ * order goes to admin review instead.
+ *
+ * Mining plans were withdrawn on 27 November 2026. A payment for a plan order made before then
+ * activates nothing: it is recorded as not_open, like a payment for a closed order, to be refunded.
  */
 import { getAddress } from "viem";
 import type { Deps } from "../context.ts";
 import { toBig, uuid } from "../lib/util.ts";
-import { paymentConfig, type RouterLog } from "../services/payments.ts";
-import { activateBoost } from "../boosts.ts";
+import { paymentConfig, RpcBehind, type RouterLog } from "../services/payments.ts";
 
 /** Blocks per log query; small enough for common RPC providers' eth_getLogs limits. */
 export const LOG_RANGE = 1_000n;
 /** Ranges read per run while catching up. */
 const MAX_RANGES_PER_RUN = 20;
+/** How long the RPC may stay behind the final block before that is a failure. */
+export const BEHIND_GRACE_SECONDS = 600n;
+const behindSince = new WeakMap<Deps, bigint>();
 
 export type PaymentOutcome = "activated" | "underpaid" | "wrong_token" | "late" | "unknown_order" | "not_open" | "wrong_treasury";
 
@@ -36,7 +41,7 @@ export async function watchPayments(deps: Deps): Promise<number> {
   return recorded;
 }
 
-/** Reads one range and commits it with the cursor. Null when already at the final block. */
+/** Reads one range and commits it with the cursor. Null when already at the final block, or the RPC is behind it. */
 async function watchRange(deps: Deps, safe: bigint): Promise<number | null> {
   const cfg = paymentConfig(deps.config)!;
   const cur = (await deps.db.query<{ last_block: bigint; treasury: string | null }>(
@@ -46,7 +51,21 @@ async function watchRange(deps: Deps, safe: bigint): Promise<number | null> {
   const last = cur ? cur.last_block : cfg.startBlock - 1n;
   if (last >= safe) return null;
   const to = safe < last + LOG_RANGE ? safe : last + LOG_RANGE;
-  const logs = await deps.payments!.routerLogs(cfg.router, last + 1n, to);
+  let logs: RouterLog[];
+  try {
+    logs = await deps.payments!.routerLogs(cfg.router, last + 1n, to);
+  } catch (e) {
+    // The server that answered is a few blocks behind the final block another one gave: the same
+    // range is read again on the next run, and nothing has failed unless that lasts.
+    if (e instanceof RpcBehind) {
+      const now = deps.clock.now();
+      const since = behindSince.get(deps) ?? now;
+      behindSince.set(deps, since);
+      if (now - since < BEHIND_GRACE_SECONDS) return null;
+    }
+    throw e;
+  }
+  behindSince.delete(deps);
   for (const l of logs) if (l.block <= last || l.block > to) throw new Error("payment log outside the requested range");
 
   const notices: Notice[] = [];
@@ -69,16 +88,19 @@ async function watchRange(deps: Deps, safe: bigint): Promise<number | null> {
         }
         continue;
       }
-      const order = (await q.query<{ id: string; status: string; token: string; amount: string; expires_at: bigint; customer: string }>(
-        "SELECT id, status, token, amount::text, expires_at, customer FROM orders WHERE order_id = $1 FOR UPDATE",
+      const order = (await q.query<{ id: string; status: string; product: string; token: string; amount: string; expires_at: bigint; customer: string }>(
+        "SELECT id, status, product, token, amount::text, expires_at, customer FROM orders WHERE order_id = $1 FOR UPDATE",
         [log.orderId.toLowerCase()],
       )).rows[0];
+      // A plan order is closed, whatever its status says: there is no plan left to activate.
+      const plan = order?.product === "mining_boost";
+      const open = order?.status === "open" && !plan;
       const outcome: PaymentOutcome =
         treasury === null || treasury !== cfg.treasury
           ? "wrong_treasury"
           : !order
             ? "unknown_order"
-            : order.status !== "open"
+            : !open
               ? "not_open"
               : getAddress(order.token) !== getAddress(log.token)
                 ? "wrong_token"
@@ -98,14 +120,12 @@ async function watchRange(deps: Deps, safe: bigint): Promise<number | null> {
       );
       if (!ins.rows[0]) continue; // already recorded by an earlier run
       count++;
-      if (order && order.status === "open") {
+      if (order && open) {
         // Exactly once: only an open order changes, and only this payment can close it.
         if (outcome === "activated") {
           await q.query("UPDATE orders SET status = 'paid', paid_at = $2, payment_id = $3 WHERE id = $1 AND status = 'open'", [
             order.id, log.blockTime, paymentId,
           ]);
-          // A mining boost starts on the day it was paid (or after the buyer's current boost).
-          await activateBoost(q, deps, order.id, log.blockTime);
         } else {
           await q.query("UPDATE orders SET status = 'review', review_reason = $2, payment_id = $3 WHERE id = $1 AND status = 'open'", [
             order.id, outcome, paymentId,
@@ -115,7 +135,8 @@ async function watchRange(deps: Deps, safe: bigint): Promise<number | null> {
       notices.push({
         subject: outcome === "activated" ? `Order paid: ${order?.customer}` : `Payment needs review (${outcome})`,
         body: [`Outcome: ${outcome}`, `Order: ${log.orderId}`, `Customer: ${order?.customer ?? "unknown"}`, `Token: ${log.token}`,
-          `Amount (wei): ${log.amount}`, `Transaction: ${log.txHash}`].join("\n"),
+          `Amount (wei): ${log.amount}`, `Transaction: ${log.txHash}`,
+          ...(plan ? ["This pays a mining plan order. Plans were withdrawn: refund it from the treasury and record the refund under Payments."] : [])].join("\n"),
       });
     }
     const moved = await q.query(

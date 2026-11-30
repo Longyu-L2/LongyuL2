@@ -4,6 +4,9 @@
 //   LONGYU_CHAIN_CHECK    the build's chain-check file (set in the image); else APP_VARIANT picks one
 //   ORIGIN_SECRET         set only behind Cloudflare, which adds it to every request (the
 //                         x-longyu-origin header): requests without it are refused, except /health
+//   SITE_URL              the site's own https address: the page then carries its share card
+//   MOVED_TO              set when this site is retired, as the address that replaces it (such as
+//                         https://mine.longyu.network): every request is sent there, except /health
 // The build (dist/) and the download (downloads/*.apk, at most one) are read once at start, so a
 // request never touches the disk and no path can leave those folders.
 import { createServer } from "node:http";
@@ -13,7 +16,7 @@ import { brotliCompressSync, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 /** The app's screens (src/app). Each address opens the app; the app then shows the screen. */
-export const ROUTES = ["/", "/sign-in", "/setup", "/mine", "/wallet", "/network", "/profile", "/boost", "/export-key"];
+export const ROUTES = ["/", "/sign-in", "/setup", "/mine", "/wallet", "/network", "/profile", "/invites", "/activity", "/node", "/export-key"];
 
 const TYPES = {
   html: "text/html; charset=utf-8",
@@ -36,7 +39,8 @@ const APK_TYPE = "application/vnd.android.package-archive";
 /**
  * What the page may load and call: its own files, the API, the two RPC addresses of the chain check,
  * and Cloudflare's human check. The app
- * styles itself from script (React Native for Web), which is why inline styles are allowed.
+ * styles itself from script (React Native for Web), which is why inline styles are allowed. Its one
+ * worker is the service worker that shows session reminders (public/sw.js).
  */
 /**
  * The two addresses the app's chain check reads (src/lib/chain-work.ts): LONGYU's RPC and a BSC RPC.
@@ -65,6 +69,7 @@ export function contentPolicy(apiUrl, checkOrigins = chainCheckOrigins()) {
   return [
     "default-src 'none'",
     "script-src 'self' https://challenges.cloudflare.com",
+    "worker-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     // pbs.twimg.com: the profile picture of the X account a person signed in with.
     "img-src 'self' data: blob: https://pbs.twimg.com",
@@ -90,16 +95,51 @@ export function lightOnly(html) {
   return Buffer.from(`${text.slice(0, cut)}<meta name="color-scheme" content="only light">${text.slice(cut)}`);
 }
 
+const escapeAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/**
+ * The page's card when a link to it is shared (X, Telegram, WhatsApp read these): its title, words and
+ * the invite image (public/invite.png, 1200 by 630). Written only with SITE_URL, the site's address.
+ */
+export function shareTags(html, siteUrl) {
+  if (!siteUrl) return html;
+  const text = html.toString("utf8");
+  const at = text.indexOf("<head>");
+  if (at < 0 || text.includes('property="og:image"')) return html;
+  const site = new URL(siteUrl).origin;
+  const title = "Mine LONG with me on LONGYU";
+  const words = "The Layer 2 on BNB Chain you can mine. Free to start, from any browser or the Android app.";
+  const tags = [
+    ["name", "description", words],
+    ["property", "og:type", "website"],
+    ["property", "og:site_name", "LONGYU"],
+    ["property", "og:title", title],
+    ["property", "og:description", words],
+    ["property", "og:url", `${site}/`],
+    ["property", "og:image", `${site}/invite.png`],
+    ["property", "og:image:width", "1200"],
+    ["property", "og:image:height", "630"],
+    ["property", "og:image:alt", "Mine LONG with me. The Layer 2 on BNB Chain you can mine."],
+    ["name", "twitter:card", "summary_large_image"],
+    ["name", "twitter:site", "@LongyuNetwork"],
+    ["name", "twitter:title", title],
+    ["name", "twitter:description", words],
+    ["name", "twitter:image", `${site}/invite.png`],
+  ].map(([kind, key, value]) => `<meta ${kind}="${key}" content="${escapeAttr(value)}">`).join("");
+  const cut = at + "<head>".length;
+  return Buffer.from(`${text.slice(0, cut)}${tags}${text.slice(cut)}`);
+}
+
 const etagOf = (body) => `"${createHash("sha256").update(body).digest("base64url").slice(0, 22)}"`;
 
 /**
  * Prepares what is served. `files` maps each built file's path ("index.html", "_expo/static/js/web/x.js")
  * to its bytes; `downloads` maps the names in downloads/ to theirs (only an .apk is served).
  */
-export function loadSite(files, downloads = new Map()) {
+export function loadSite(files, downloads = new Map(), siteUrl = null) {
   const site = new Map();
   for (const [name, built] of files) {
-    const body = name === "index.html" ? lightOnly(built) : built;
+    const body = name === "index.html" ? shareTags(lightOnly(built), siteUrl) : built;
     const ext = name.split(".").pop();
     if (!Object.hasOwn(TYPES, ext)) throw new Error(`the build holds a file of an unknown type: ${name}`);
     site.set(`/${name}`, {
@@ -138,7 +178,21 @@ export function parseRange(header, size) {
 
 const digest = (value) => createHash("sha256").update(value).digest();
 
-export function createHandler({ files, apk }, policy, originSecret = null) {
+/** MOVED_TO as an https origin, or null when it is not set. */
+export function movedTarget(raw) {
+  const value = raw?.trim();
+  if (!value) return null;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("MOVED_TO must be an address, such as https://mine.longyu.network");
+  }
+  if (url.protocol !== "https:" || url.origin !== value.replace(/\/$/, "")) throw new Error("MOVED_TO must be an https address with no path");
+  return url.origin;
+}
+
+export function createHandler({ files, apk }, policy, originSecret = null, movedTo = null) {
   const secret = originSecret === null ? null : digest(originSecret);
   // Sent with every answer.
   const security = {
@@ -164,6 +218,13 @@ export function createHandler({ files, apk }, policy, originSecret = null) {
     if (secret) {
       const got = req.headers["x-longyu-origin"];
       if (typeof got !== "string" || !timingSafeEqual(digest(got), secret)) return text(403, "forbidden");
+    }
+    // A retired site sends each screen to the same screen at the new one, the download to its
+    // download, and anything else to the start. The rest of the address is left behind: an invite code
+    // from here means nothing there. Not cached, so the site can come back.
+    if (movedTo) {
+      const to = path.startsWith("/download/") ? "/download/android" : ROUTES.includes(path) ? path : "/";
+      return send(302, { location: `${movedTo}${to}`, "cache-control": "no-store" }, null);
     }
     // The page is asked for again on every visit, so a new build reaches people at once.
     if (ROUTES.includes(path)) return serve(index, "no-cache");
@@ -227,11 +288,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const policy = contentPolicy(process.env.EXPO_PUBLIC_API_URL);
   const originSecret = process.env.ORIGIN_SECRET?.trim() || null;
   if (originSecret !== null && originSecret.length < 32) throw new Error("ORIGIN_SECRET must be at least 32 characters");
+  const movedTo = movedTarget(process.env.MOVED_TO);
   const built = readTree(fileURLToPath(new URL("./dist", import.meta.url)));
   // The export's own list of what it built: nothing the page loads.
   built.delete("metadata.json");
-  const site = loadSite(built, readTree(fileURLToPath(new URL("./downloads", import.meta.url))));
-  const server = createServer(createHandler(site, policy, originSecret));
+  const siteUrl = process.env.SITE_URL?.trim() || null;
+  if (siteUrl !== null && !/^https:\/\/[a-z0-9.-]+\/?$/.test(siteUrl)) throw new Error("SITE_URL must be the site's https address");
+  const site = loadSite(built, readTree(fileURLToPath(new URL("./downloads", import.meta.url))), siteUrl);
+  const server = createServer(createHandler(site, policy, originSecret, movedTo));
   // Limits on receiving a request; sending the answer (the app's download can be slow) has none.
   server.headersTimeout = 10_000;
   server.requestTimeout = 15_000;
@@ -239,7 +303,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   server.keepAliveTimeout = 75_000;
   server.listen(port, process.env.HOST ?? "0.0.0.0", () =>
     console.log(`LONGYU MINE web on :${port}, ${site.files.size} files, download: ${site.apk ? site.apk.name : "none"}, ` +
-      `origin check: ${originSecret ? "on" : "off"}`));
+      `origin check: ${originSecret ? "on" : "off"}${movedTo ? `, moved to ${movedTo}` : ""}`));
   for (const signal of ["SIGTERM", "SIGINT"]) {
     process.on(signal, () => {
       server.close(() => process.exit(0));

@@ -12,13 +12,18 @@ import { androidKeyAttestation, googleRevocationList } from "./services/android-
 import { createAttestation, PlayIntegrity } from "./services/attestation.ts";
 import { createViemChain } from "./services/chain.ts";
 import {
-  DevX, devCaptcha, expoPush, localFileStore, logNotifier, noX, s3Client, s3FileStore, telegramNotifier, turnstile, xOAuth,
+  DevX, devCaptcha, expoPush, localFileStore, logNotifier, noX, s3Client, s3FileStore, telegramNotifier, turnstile, webPushSender, xOAuth,
   type FileStore, type XProvider,
 } from "./services/external.ts";
 import { kmsAccount, kmsClient, localAccount, remoteAccounts, type RemoteAccounts } from "./services/signer.ts";
+import { createWithdrawalChain } from "./services/withdrawals.ts";
 import { createL1Watch, parseL1Watch } from "./services/l1.ts";
+import { createChainMonitor } from "./services/monitor.ts";
 import { createChainChecker } from "./services/chain-check.ts";
 import { createPaymentChain, paymentConfig } from "./services/payments.ts";
+import { twitterApiFollows } from "./services/x-follows.ts";
+import { createNodeChain } from "./services/node-chain.ts";
+import { nodeProof } from "./services/node-proof.ts";
 
 async function signer(config: Config, key: Hex | undefined, kmsKeyId: string | undefined): Promise<LocalAccount | undefined> {
   if (kmsKeyId) {
@@ -37,13 +42,20 @@ async function signer(config: Config, key: Hex | undefined, kmsKeyId: string | u
 export async function signers(config: Config, fetchImpl?: typeof fetch): Promise<RemoteAccounts> {
   if (config.SIGNER_URL || config.SIGNER_TOKEN) {
     if (!config.SIGNER_URL || !config.SIGNER_TOKEN) throw new Error("SIGNER_URL and SIGNER_TOKEN are set together");
-    if (config.PUBLISHER_KEY || config.RELAYER_KEY || config.FAUCET_SIGNER_KEY || config.WATCH_KEY) throw new Error("SIGNER_URL replaces the signing keys");
+    if (config.PUBLISHER_KEY || config.RELAYER_KEY || config.FAUCET_SIGNER_KEY || config.WATCH_KEY || config.GENESIS_SIGNER_KEY || config.NODE_PASS_SIGNER_KEY || config.NODE_MIRROR_KEY) {
+      throw new Error("SIGNER_URL replaces the signing keys");
+    }
     return remoteAccounts({
       url: config.SIGNER_URL,
       token: config.SIGNER_TOKEN,
       chainId: Number(config.CHAIN_ID),
       distributor: config.DISTRIBUTOR_ADDRESS as Address,
       faucet: config.FAUCET_ADDRESS as Address | undefined,
+      genesis: config.GENESIS_ADDRESS as Address | undefined,
+      // With Nodes on, the signer must sign for this sale on its chain, and mirror to this mirror.
+      ...(config.NODES_ENABLED
+        ? { nodeSale: config.NODE_SALE_ADDRESS as Address | undefined, nodeSaleChainId: config.NODE_SALE_CHAIN_ID, nodeMirror: config.NODE_MIRROR_ADDRESS as Address | undefined }
+        : {}),
       fetch: fetchImpl,
     });
   }
@@ -52,6 +64,9 @@ export async function signers(config: Config, fetchImpl?: typeof fetch): Promise
     relayer: await signer(config, config.RELAYER_KEY as Hex | undefined, config.KMS_RELAYER_KEY_ID),
     faucetSigner: await signer(config, config.FAUCET_SIGNER_KEY as Hex | undefined, config.KMS_FAUCET_SIGNER_KEY_ID),
     watch: await signer(config, config.WATCH_KEY as Hex | undefined, undefined),
+    genesisSigner: await signer(config, config.GENESIS_SIGNER_KEY as Hex | undefined, undefined),
+    nodePassSigner: await signer(config, config.NODE_PASS_SIGNER_KEY as Hex | undefined, undefined),
+    nodeMirror: await signer(config, config.NODE_MIRROR_KEY as Hex | undefined, undefined),
   };
 }
 
@@ -59,6 +74,7 @@ export async function createDeps(config: Config): Promise<Deps> {
   const db = config.DATABASE_URL ? createPgDb(config.DATABASE_URL) : await createPgliteDb(config.PGLITE_DIR);
   await migrate(db, systemClock.now());
 
+  const accounts = await signers(config);
   const chain = createViemChain({
     rpcUrl: config.RPC_URL,
     chainId: config.CHAIN_ID,
@@ -66,7 +82,8 @@ export async function createDeps(config: Config): Promise<Deps> {
     nativeSymbol: config.NATIVE_SYMBOL,
     distributor: config.DISTRIBUTOR_ADDRESS as Address,
     faucet: config.FAUCET_ADDRESS as Address | undefined,
-    ...(await signers(config)),
+    genesis: config.GENESIS_ADDRESS as Address | undefined,
+    ...accounts,
     bscRpcUrl: config.BSC_RPC_URL,
     babtAddress: config.BABT_ADDRESS as Address,
   });
@@ -86,17 +103,73 @@ export async function createDeps(config: Config): Promise<Deps> {
     schedule: await chain.readSchedule(),
     rewards: rewardParams(config),
     attestation: createAttestation({ allowDev: config.ALLOW_DEV_ATTESTATION, playIntegrity, androidKey: androidKey(config), appAttest }),
-    captcha: config.TURNSTILE_SECRET ? turnstile(config.TURNSTILE_SECRET) : devCaptcha,
+    // Without a secret, production passes no human check (only development has the test token).
+    captcha: config.TURNSTILE_SECRET ? turnstile(config.TURNSTILE_SECRET) : config.NODE_ENV === "production" ? { verify: async () => false } : devCaptcha,
     x: xProvider(config),
     notifier: config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_CHAT_ID ? telegramNotifier(config.TELEGRAM_BOT_TOKEN, config.TELEGRAM_CHAT_ID) : logNotifier,
     push: expoPush(),
+    webPush: config.WEB_PUSH_PUBLIC_KEY && config.WEB_PUSH_PRIVATE_KEY && config.WEB_PUSH_SUBJECT
+      ? webPushSender({ publicKey: config.WEB_PUSH_PUBLIC_KEY, privateKey: config.WEB_PUSH_PRIVATE_KEY, subject: config.WEB_PUSH_SUBJECT })
+      : undefined,
     files: fileStore(config),
     payments: payments(config),
     l1: config.L1_RPC_URL && config.L1_WATCH ? createL1Watch({ rpcUrl: config.L1_RPC_URL, accounts: parseL1Watch(config.L1_WATCH) }) : undefined,
+    monitor: createChainMonitor(config),
     chainCheck: config.L1_RPC_URL && config.L1_OUTPUT_ORACLE
       ? createChainChecker({ l1RpcUrl: config.L1_RPC_URL, oracle: config.L1_OUTPUT_ORACLE as Address, l2RpcUrl: config.RPC_URL })
       : undefined,
+    xFollows: config.TWITTERAPI_KEY ? twitterApiFollows({ apiKey: config.TWITTERAPI_KEY, account: config.X_ACCOUNT }) : undefined,
+    withdrawals: withdrawals(config, accounts),
+    ...nodes(config, accounts),
   };
+}
+
+/**
+ * LONGYU Nodes, when NODES_ENABLED: the sale on BSC (L1_RPC_URL, with its fallback), LONGYU for the
+ * proofs and the mirror, the pass key and the mirror key (the signer service's with SIGNER_URL, raw
+ * keys outside production otherwise), and the proof check of packages/node-proof.
+ */
+function nodes(config: Config, accounts: RemoteAccounts): Pick<Deps, "nodes" | "nodeProof" | "nodePassSigner"> {
+  if (!config.NODES_ENABLED) return {};
+  return {
+    nodes: createNodeChain({
+      l1RpcUrl: config.L1_RPC_URL!,
+      l1FallbackUrl: config.L1_RPC_FALLBACK_URL,
+      saleChainId: config.NODE_SALE_CHAIN_ID,
+      l2RpcUrl: config.RPC_URL,
+      l2ChainId: config.CHAIN_ID,
+      sale: config.NODE_SALE_ADDRESS! as Address,
+      licence: config.NODE_LICENCE_ADDRESS! as Address,
+      mirror: config.NODE_MIRROR_ADDRESS as Address | undefined,
+      mirrorAccount: accounts.nodeMirror,
+    }),
+    nodeProof,
+    nodePassSigner: accounts.nodePassSigner,
+  };
+}
+
+/**
+ * The withdrawal finisher, when WITHDRAW_FINISH is on and the signer holds a finisher key bound to
+ * this portal. A finisher missing or bound elsewhere leaves withdrawals to the bridge page (and the
+ * job's health check says so) rather than stopping the API.
+ */
+function withdrawals(config: Config, accounts: RemoteAccounts) {
+  if (!config.WITHDRAW_FINISH) return undefined;
+  const f = accounts.finisher;
+  if (!f || f.portal.toLowerCase() !== config.L1_PORTAL!.toLowerCase()) {
+    console.error(JSON.stringify({ event: "withdraw_finish_off", reason: f ? "the signer's finisher is bound to another portal" : "the signer has no finisher key" }));
+    return undefined;
+  }
+  return createWithdrawalChain({
+    l1RpcUrl: config.L1_RPC_URL!,
+    l1FallbackUrl: config.L1_RPC_FALLBACK_URL,
+    l1ChainId: f.chainId,
+    l2RpcUrl: config.RPC_URL,
+    l2ChainId: Number(config.CHAIN_ID),
+    portal: config.L1_PORTAL! as Address,
+    outputOracle: config.L1_OUTPUT_ORACLE! as Address,
+    account: f.account,
+  });
 }
 
 /**

@@ -28,7 +28,7 @@ export function createGateway(config: Config, deps: Deps = {}) {
   const perClient = new Map<string, number>();
   const secret = config.originSecret === null ? null : digest(config.originSecret);
   let inFlight = 0;
-  let head: { value: bigint; at: number } | null = null;
+  const heads = new Map<string, { value: bigint; at: number }>();
 
   function send(res: ServerResponse, status: number, body: string | Uint8Array, extra: Record<string, string> = {}): number {
     res.writeHead(status, {
@@ -72,8 +72,8 @@ export function createGateway(config: Config, deps: Deps = {}) {
     });
   }
 
-  async function upstream(body: string | Uint8Array): Promise<Buffer> {
-    const res = await fetchFn(config.upstreamUrl, {
+  async function upstream(body: string | Uint8Array, url = config.upstreamUrl): Promise<Buffer> {
+    const res = await fetchFn(url, {
       method: "POST",
       headers: { "content-type": "application/json", "accept-encoding": "identity" },
       body: body as BodyInit,
@@ -99,17 +99,23 @@ export function createGateway(config: Config, deps: Deps = {}) {
     return Buffer.concat(chunks);
   }
 
-  /** The chain's newest block number, at most two seconds old. */
-  async function newestBlock(): Promise<bigint> {
-    if (head && now() - head.at < 2000) return head.value;
-    const out: unknown = JSON.parse((await upstream('{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}')).toString("utf8"));
+  /** A node's newest block number, at most two seconds old. */
+  async function newestBlock(url: string): Promise<bigint> {
+    const known = heads.get(url);
+    if (known && now() - known.at < 2000) return known.value;
+    const out: unknown = JSON.parse((await upstream('{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}', url)).toString("utf8"));
     const result = typeof out === "object" && out !== null ? (out as { result?: unknown }).result : undefined;
     if (typeof result !== "string" || !/^0x[0-9a-fA-F]{1,16}$/.test(result)) throw new Error("the node gave no block number");
-    head = { value: BigInt(result), at: now() };
-    return head.value;
+    heads.set(url, { value: BigInt(result), at: now() });
+    return BigInt(result);
   }
 
-  async function rpc(req: IncomingMessage, res: ServerResponse, note: (methods: string) => void): Promise<number> {
+  /**
+   * One JSON-RPC request, to the sequencer's node (`/`) or the archive node (`/archive`). Both share
+   * the client's allowance and the caps; the archive takes no transactions.
+   */
+  async function rpc(req: IncomingMessage, res: ServerResponse, note: (methods: string) => void, archive = false): Promise<number> {
+    const target = archive && config.archiveUrl ? config.archiveUrl : config.upstreamUrl;
     const client = identify(req);
     if (client === null) {
       stats.refused++;
@@ -139,7 +145,14 @@ export function createGateway(config: Config, deps: Deps = {}) {
       return send(res, 200, JSON.stringify(rpcError(null, INVALID_REQUEST, message)));
     }
 
-    const verdicts: Verdict[] = items.map((item) => classify(item, { chainId: config.chainId }));
+    const verdicts: Verdict[] = items.map((item) => {
+      const v = classify(item, { chainId: config.chainId });
+      // The archive node follows the chain and builds nothing: a transaction sent there would go nowhere.
+      if (archive && v.kind === "forward" && v.method === "eth_sendRawTransaction") {
+        return { kind: "reject", id: v.id, idSafe: v.idSafe, method: v.method, code: INVALID_REQUEST, message: "send transactions to the main address, not /archive" } as Verdict;
+      }
+      return v;
+    });
     if (config.accessLog) note(verdicts.slice(0, 5).map((v) => logName(v.method)).join(","));
     const answer = (v: Verdict, code: number, message: string) => rpcError(v.idSafe ? v.id : null, code, message);
     const local = (v: Verdict) => (v.kind === "local" ? { jsonrpc: "2.0", id: v.id, result: v.result } : v.kind === "reject" ? answer(v, v.code, v.message) : answer(v, INTERNAL_ERROR, "internal error"));
@@ -161,7 +174,7 @@ export function createGateway(config: Config, deps: Deps = {}) {
       let newest = 0n;
       if (open) {
         try {
-          newest = await newestBlock();
+          newest = await newestBlock(target);
         } catch {
           stats.upstreamErrors++;
           return failAll(502, INTERNAL_ERROR, "the node did not answer; retry shortly");
@@ -197,13 +210,13 @@ export function createGateway(config: Config, deps: Deps = {}) {
       // Nothing refused or answered here: the node's answer passes through byte for byte.
       if (!mixed) {
         const all = verdicts.flatMap((v) => (v.kind === "forward" ? [wire(v, v.id)] : []));
-        return send(res, 200, await upstream(JSON.stringify(batch ? all : all[0])));
+        return send(res, 200, await upstream(JSON.stringify(batch ? all : all[0]), target));
       }
 
       // A batch the node gets only a part of: its answers and the ones given here are put together,
       // matched to their requests by position.
       const sub = verdicts.flatMap((v, i) => (v.kind === "forward" ? [wire(v, i)] : []));
-      const out: unknown = JSON.parse((await upstream(JSON.stringify(sub))).toString("utf8"));
+      const out: unknown = JSON.parse((await upstream(JSON.stringify(sub), target)).toString("utf8"));
       const byIndex = new Map<number, object>();
       if (Array.isArray(out)) {
         for (const o of out as unknown[]) {
@@ -251,16 +264,18 @@ export function createGateway(config: Config, deps: Deps = {}) {
         send(res, 200, '{"status":"ok"}');
         return;
       }
-      if (req.method === "GET" && path === "/") {
-        send(res, 200, JSON.stringify({ service: "LONGYU JSON-RPC", chainId: config.chainId.toString(), usage: "POST JSON-RPC 2.0 requests to this address" }));
+      const archive = path === "/archive" && config.archiveUrl !== null;
+      if (req.method === "GET" && (path === "/" || archive)) {
+        const usage = archive ? "POST JSON-RPC 2.0 requests to this address: every past state, as far as the chain is confirmed on BSC (a minute or two behind the newest block). Send transactions to /." : "POST JSON-RPC 2.0 requests to this address";
+        send(res, 200, JSON.stringify({ service: archive ? "LONGYU JSON-RPC archive" : "LONGYU JSON-RPC", chainId: config.chainId.toString(), usage }));
         return;
       }
-      if (req.method !== "POST" || path !== "/") {
-        send(res, path === "/" ? 405 : 404, JSON.stringify(rpcError(null, INVALID_REQUEST, "POST JSON-RPC 2.0 requests to /")));
+      if (req.method !== "POST" || (path !== "/" && !archive)) {
+        send(res, path === "/" || archive ? 405 : 404, JSON.stringify(rpcError(null, INVALID_REQUEST, "POST JSON-RPC 2.0 requests to /")));
         return;
       }
       stats.requests++;
-      status = await rpc(req, res, (m) => (methods = m));
+      status = await rpc(req, res, (m) => (methods = m), archive);
     } catch {
       if (!res.headersSent) send(res, 500, JSON.stringify(rpcError(null, INTERNAL_ERROR, "internal error")));
       else res.destroy();

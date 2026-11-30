@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" />
+    <title>LONGYU Blog</title>
+    <meta name="description" content="Notes from the team building LONGYU, a Layer 2 on BNB Smart Chain: how it works, what we ship, and the numbers." />
+    <link rel="canonical" href="{{BLOG_URL}}" />
+    <link rel="alternate" type="application/rss+xml" title="LONGYU Blog" href="{{BLOG_URL}}/rss.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="LONGYU Blog" />
+    <meta property="og:title" content="LONGYU Blog" />
+    <meta property="og:description" content="Notes from the team building LONGYU, a Layer 2 on BNB Smart Chain: how it works, what we ship, and the numbers." />
+    <meta property="og:url" content="{{BLOG_URL}}" />
+    <meta property="og:image" content="{{BLOG_URL}}/blog-cover-mainnet-is-live.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@LongyuNetwork" />
+    <meta name="theme-color" content="#F4F9FE" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="./Inter-Regular.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./Sora-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./blog.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="wrap">
+        <a class="brand" href="./" aria-label="LONGYU Blog"><img src="./lockup.svg" alt="LONGYU" width="127" height="22" /><span>Blog</span></a>
+        <nav aria-label="LONGYU">
+          <a href="{{SITE_URL}}">Network</a>
+          <a href="{{EXPLORER_URL}}">Explorer</a>
+          <a href="{{SITE_URL}}/developers">Developers</a>
+          <a class="go" href="{{MINE_URL}}">Start mining</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="intro">
+        <div class="wrap">
+          <h1>LONGYU Blog</h1>
+          <p>Notes from the team building LONGYU: how the network works, what we ship, and the numbers behind it.</p>
+        </div>
+      </section>
+      <section>
+        <div class="wrap">
+          <a class="feature" href="./building-on-longyu">
+            <div class="art" aria-hidden="true"><div class="term">
+              <div class="p">cast chain-id --rpc-url longyu</div>
+              <div>668800</div>
+              <div class="gap"></div>
+              <div class="p">cast base-fee --rpc-url longyu</div>
+              <div>0</div>
+            </div></div>
+            <div class="words">
+              <p class="meta"><time datetime="2026-11-27">27 November 2026</time><span class="dot" aria-hidden="true"></span><span>9 min read</span></p>
+              <h2>Building on LONGYU</h2>
+              <p>The settings, the Foundry, Hardhat and viem setups, what a transaction costs, where LONGYU differs from Ethereum, and the addresses you will use.</p>
+              <span class="read">Read the post</span>
+            </div>
+          </a>
+        </div>
+      </section>
+      <section class="list earlier">
+        <div class="wrap">
+          <h3>Earlier</h3>
+          <div class="posts">
+            <a href="./mainnet-is-live"><p class="meta"><time datetime="2026-11-26">26 November 2026</time><span class="dot" aria-hidden="true"></span><span>10 min read</span></p><b>LONGYU mainnet is live</b><span class="d">A Layer 2 on BNB Smart Chain, and an app that lets anyone mine its token once a day. How both work, what protects them, and the first five days in numbers.</span></a>
+          </div>
+        </div>
+      </section>
+      <section class="list">
+        <div class="wrap">
+          <h3>Coming up</h3>
+          <div class="soon">
+            <div><b>How the in-app bridge works</b><span>Deposits in minutes, withdrawals finished for you, and what happens on BNB Smart Chain in between.</span></div>
+            <div><b>One person, one miner</b><span>Why fair mining matters, and how LONGYU keeps a reward from being collected a thousand times.</span></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap">
+        <img src="./lockup.svg" alt="LONGYU" width="104" height="18" />
+        <span>A Layer 2 on BNB Smart Chain.</span>
+        <nav aria-label="More">
+          <a href="./">Blog</a>
+          <a href="{{BLOG_URL}}/rss.xml">RSS</a>
+          <a href="{{MINE_URL}}">LONGYU MINE</a>
+          <a href="{{EXPLORER_URL}}">Explorer</a>
+          <a href="{{BRIDGE_HREF}}">Bridge</a>
+          <a href="{{SITE_URL}}/developers">Developers</a>
+          <a href="{{X_URL}}" data-optional="X_URL">X</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

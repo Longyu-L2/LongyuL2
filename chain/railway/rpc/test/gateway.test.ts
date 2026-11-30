@@ -208,6 +208,33 @@ test("methods outside the list never reach the node", async () => {
   assert.equal(seen.length, 0);
 });
 
+test("eth_getProof: the message passer's reaches the node; any other account's never does", async () => {
+  const { url } = await gateway();
+  const passer = "0x4200000000000000000000000000000000000016";
+  const slot = `0x${"00".repeat(31)}01`;
+  seen.length = 0;
+  const ok = await post(url, call("eth_getProof", [passer, [slot], "latest"], 3));
+  assert.deepEqual([ok.status, ok.json.id, ok.json.result], [200, 3, "eth_getProof"]);
+  assert.equal(seen.length, 1);
+
+  seen.length = 0;
+  for (const address of ["0x4200000000000000000000000000000000000006", "0xc6D2B2483EC93C15109FCe43d21Ac05919031655", `${passer}0`, passer.slice(2)]) {
+    const r = await post(url, call("eth_getProof", [address, [], "latest"], 4));
+    assert.deepEqual([r.status, r.json.id, r.json.error.code], [200, 4, -32602], address);
+    assert.match(r.json.error.message, /only for the message passer/);
+  }
+  // Spelled with an escape in the JSON text, which the check reads as the node would.
+  const escaped = await post(url, '{"jsonrpc":"2.0","id":5,"method":"eth_getProof","params":["\\u0030x00000000000000000000000000000000000000aa",[],"latest"]}');
+  assert.equal(escaped.json.error.code, -32602);
+  assert.equal(seen.length, 0);
+
+  // In a batch the refused one is answered here and the rest goes on; a refused proof costs the
+  // client its allowance like any other call.
+  const batch = await post(url, [call("eth_getProof", ["0x0000000000000000000000000000000000000001", [], "latest"], 1), call("eth_getProof", [passer, [], "latest"], 2)]);
+  assert.deepEqual(batch.json.map((a: any) => a.error?.code ?? a.result), [-32602, "eth_getProof"]);
+  assert.deepEqual(seen.map((b) => JSON.parse(b)), [[{ jsonrpc: "2.0", id: 1, method: "eth_getProof", params: [passer, [], "latest"] }]]);
+});
+
 test("a batch: answers in order, refused members answered here, the rest by the node", async () => {
   const { url } = await gateway();
   seen.length = 0;
@@ -403,7 +430,7 @@ test("standard wallet and library requests are served as sent", async () => {
     call("eth_getLogs", [{ fromBlock: "0x1", toBlock: "0x2", address: [a, b], topics: [topic, null, [topic, topic]] }], 21),
     call("eth_getLogs", [{ blockHash: hash, address: a, topics: [] }], 22),
     call("eth_getLogs", [{ fromBlock: "latest", toBlock: "latest", address: a, topics: [topic] }], 23),
-    call("eth_getProof", [a, [hash], "latest"], 24),
+    call("eth_getProof", ["0x4200000000000000000000000000000000000016", [hash], "latest"], 24),
     call("eth_getBlockReceipts", ["latest"], 25),
   ];
   for (const request of requests) {
@@ -578,4 +605,50 @@ test("other HTTP: preflight, health, the front page, wrong paths and methods", a
   assert.equal((await post(`${url}debug`, call("eth_blockNumber"))).status, 404);
   assert.equal((await fetch(url, { method: "DELETE" })).status, 405);
   assert.equal((await post(`${url}?key=1`, call("eth_blockNumber"))).status, 200);
+});
+
+test("/archive: served only when an archive node is set, with the same checks, and never for transactions", async () => {
+  // A second stand-in: the archive node, which answers every call with "archive".
+  const archiveSeen: string[] = [];
+  const archiveNode = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      const body = Buffer.concat(chunks).toString("utf8");
+      archiveSeen.push(body);
+      const parsed = JSON.parse(body) as Call | Call[];
+      const one = (c: Call) => JSON.stringify({ jsonrpc: "2.0", id: c.id, result: c.method === "eth_blockNumber" ? "0x3e8" : "archive" });
+      res.writeHead(200, { "content-type": "application/json" }).end(Array.isArray(parsed) ? `[${parsed.map(one).join(",")}]` : one(parsed));
+    });
+  });
+  servers.push(archiveNode);
+  await new Promise<void>((r) => archiveNode.listen(0, "127.0.0.1", r));
+  const archiveUrl = `http://127.0.0.1:${(archiveNode.address() as AddressInfo).port}/`;
+
+  // Without ARCHIVE_UPSTREAM_URL there is no /archive.
+  const plain = await gateway();
+  assert.equal((await post(`${plain.url}archive`, call("eth_chainId"))).status, 404);
+
+  const { url } = await gateway({ ARCHIVE_UPSTREAM_URL: archiveUrl });
+  const past = await post(`${url}archive`, call("eth_getBalance", ["0x0000000000000000000000000000000000000001", "0x10"]));
+  assert.deepEqual([past.status, past.json.result], [200, "archive"]);
+  assert.equal((await post(url, call("eth_getBalance", ["0x0000000000000000000000000000000000000001", "latest"]))).json.result, "eth_getBalance", "/ still reaches the sequencer's node");
+  // The same method allowlist, and no transactions.
+  const debug = await post(`${url}archive`, call("debug_traceTransaction", ["0x" + "1".repeat(64)]));
+  assert.ok(debug.json.error, "a method / refuses is refused here too");
+  const sent = await post(`${url}archive`, call("eth_sendRawTransaction", ["0x02"]));
+  assert.match(sent.json.error.message, /send transactions to the main address/);
+  // Past states hold no exception: a proof of any account but the message passer is refused here too.
+  const before = archiveSeen.length;
+  const proof = await post(`${url}archive`, call("eth_getProof", ["0x0000000000000000000000000000000000000001", [], "0x10"]));
+  assert.match(proof.json.error.message, /only for the message passer/);
+  assert.equal(archiveSeen.length, before, "the refused proof never reached the archive node");
+  assert.equal((await post(`${url}archive`, call("eth_getProof", ["0x4200000000000000000000000000000000000016", [], "0x10"]))).json.result, "archive");
+  assert.ok(!archiveSeen.some((b) => b.includes("eth_sendRawTransaction")));
+  // eth_getLogs ranges are measured against the archive's own head.
+  const logs = await post(`${url}archive`, call("eth_getLogs", [{ fromBlock: "0x0" }]));
+  assert.equal(logs.json.result, "archive");
+  const info = await (await fetch(`${url}archive`)).json() as { service: string };
+  assert.equal(info.service, "LONGYU JSON-RPC archive");
+  assert.throws(() => loadConfig({ UPSTREAM_URL: nodeUrl, CHAIN_ID: "668801", ARCHIVE_UPSTREAM_URL: "not a url" }), /ARCHIVE_UPSTREAM_URL/);
 });

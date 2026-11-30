@@ -8,7 +8,7 @@ Routes are documented in [docs/API.md](../../docs/API.md) and the rules they enf
 
 | Path | Contents |
 |---|---|
-| [src/modules/](src/modules) | Routes: sign-in, mining, device wallet, verification, capacity plans, payments, the public data files, admin and health |
+| [src/modules/](src/modules) | Routes: sign-in, mining, device wallet, verification, partner payments, the public data files, admin and health |
 | [src/jobs/](src/jobs) | Background jobs, listed below |
 | [src/services/](src/services) | The chain, the signer, device attestation, storage and the X client |
 | [src/db/migrations/](src/db/migrations) | SQL migrations, applied in order at start |

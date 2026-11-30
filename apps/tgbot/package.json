@@ -1,0 +1,24 @@
+{
+  "name": "@longyu/tgbot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "LONGYU chat bot: checks that new members are human, removes links that are not official and floods, and answers common questions",
+  "main": "src/server.ts",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "test": "node --import tsx --test test/config.test.ts test/links.test.ts test/answers.test.ts test/chain.test.ts test/bot.test.ts test/poll.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}

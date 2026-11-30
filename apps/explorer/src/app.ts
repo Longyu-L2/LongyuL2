@@ -17,13 +17,13 @@ import { bridgedToken, decodeCall, decodeLog, methodName, PREDEPLOYS } from "./d
 import { isSystemTx } from "./indexer.ts";
 import * as Q from "./queries.ts";
 import { hex, type Hex, type RawBlock, type RawReceipt, type RawTx, type Rpc } from "./rpc.ts";
-import { cleanText, launchedBy, totalSupply } from "./tokens.ts";
+import { cleanText, launchedBy, madeByFactory, totalSupply } from "./tokens.ts";
 import { logoReader, monogramSvg, WBNB } from "./logos.ts";
 import { isolatedCompiler, LIMITS, type Compile } from "./verify/compile.ts";
 import { CompilerStore, type CompilerBuild } from "./verify/compilers.ts";
 import { Verifier } from "./verify/service.ts";
 import { verifyPage, verifyStatusPage, type VerifyForm } from "./web/verify.ts";
-import { addressPage, apiDocsPage, blockPage, blocksPage, bridgePage, CHART_DAYS, HOME_ROWS, homePage, layout, notFoundPage, PAGE_SIZE, searchPage, tokenPage, tokensPage, txPage, txsPage, type Site } from "./web/pages.ts";
+import { addressPage, apiDocsPage, blockPage, blocksPage, bridgePage, CHART_DAYS, HOME_ROWS, homePage, layout, notFoundPage, PAGE_SIZE, searchPage, SWAP_LP, tokenPage, tokensPage, txPage, txsPage, type Site } from "./web/pages.ts";
 import { addressPath, blockPath, isAddress, isHash, tokenPath, txPath } from "./web/html.ts";
 
 export interface AppDeps {
@@ -85,9 +85,12 @@ export function siteOf(config: Config, build = ""): Site {
     developersUrl: config.DEVELOPERS_URL ?? null,
     githubUrl: config.GITHUB_URL ?? null,
     xUrl: config.X_URL ?? null,
+    shareImage: config.SHARE_IMAGE_URL ?? null,
     verification: config.VERIFICATION,
     officialNote: config.OFFICIAL_NOTE.trim() || null,
     official: config.OFFICIAL_TOKENS.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+    // WBNB from the start; LONGYU Swap's pools as they are checked (markPools).
+    verified: new Set([WBNB.toLowerCase()]),
     labels,
     build,
   };
@@ -213,6 +216,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (value.length !== originSecret.length || !timingSafeEqual(value, originSecret)) {
         return reply.code(403).send({ error: "origin_required" });
       }
+    });
+  }
+  // An old name of the explorer (REDIRECT_HOSTS) sends every request to the same address on the current
+  // one (CANONICAL_URL). 308 keeps the method and body, so a contract verification posted to the old
+  // name's /api still arrives.
+  const redirectHosts = new Set(config.REDIRECT_HOSTS.split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
+  if (config.CANONICAL_URL && redirectHosts.size) {
+    const canonical = config.CANONICAL_URL.replace(/\/+$/, "");
+    app.addHook("onRequest", async (req, reply) => {
+      if (req.url === "/health") return;
+      const host = String(req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
+      if (!redirectHosts.has(host)) return;
+      const path = req.url.startsWith("/") && !req.url.startsWith("//") ? req.url : "/";
+      return reply.code(308).header("location", canonical + path).header("cache-control", "public, max-age=3600").send();
     });
   }
   const visitor = (req: FastifyRequest) => {
@@ -457,15 +474,37 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const hasCode = code !== "0x";
     const source = hasCode ? await verifiedSource(a, code) : null;
     const file = typeof query.file === "string" && /^\d{1,4}$/.test(query.file) ? Number(query.file) : null;
+    await markPools([...(token ? [token] : []), ...holdings.map((h) => ({ address: h.token, name: h.name, symbol: h.symbol }))]);
     return page(reply, `Address ${a.slice(0, 10)}`, addressPage(site, a, {
       balance, isContract: hasCode || Boolean(creation), txCount, creation, token, tab: tab === "contract" && !hasCode ? "txs" : tab, page: p, txs, transfers, holdings,
       contract: hasCode ? { code, verified: source, file, canVerify: verifier !== null } : null,
     }));
   });
 
+  /**
+   * Tokens that carry LONGYU Swap's pool name are checked once against the factory (SWAP_FACTORY), and the
+   * real pools join site.verified. A check the node could not answer is tried again on a later page.
+   */
+  const poolChecks = new Map<string, Promise<boolean | null>>();
+  async function markPools(tokens: { address: string; name: string | null; symbol: string | null }[]): Promise<void> {
+    const factory = config.SWAP_FACTORY;
+    if (!factory) return;
+    await Promise.all(tokens.filter((t) => t.name === SWAP_LP.name && t.symbol === SWAP_LP.symbol).map(async (t) => {
+      const a = t.address.toLowerCase();
+      if (site.verified?.has(a)) return;
+      let check = poolChecks.get(a);
+      if (!check) poolChecks.set(a, (check = madeByFactory(rpc, factory, a).catch(() => null)));
+      const made = await check;
+      if (made === null) poolChecks.delete(a);
+      else if (made) site.verified?.add(a);
+    }));
+  }
+
   app.get("/tokens", async (req, reply) => {
     const p = pageOf(req.query);
-    return page(reply, "Tokens", tokensPage(site, await tokenList(p), p), "/tokens");
+    const rows = await tokenList(p);
+    await markPools(rows);
+    return page(reply, "Tokens", tokensPage(site, rows, p), "/tokens");
   });
 
   app.get("/token/:address", async (req, reply) => {
@@ -480,6 +519,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       tab === "transfers" ? Q.tokenTransfers(db, t.address, PAGE_SIZE, (p - 1) * PAGE_SIZE) : [],
       tab === "holders" ? Q.tokenHolders(db, t.address, PAGE_SIZE, (p - 1) * PAGE_SIZE) : [],
     ]);
+    await markPools([t]);
     return page(reply, `${t.name ?? "Token"} (${t.symbol ?? "?"})`, tokenPage(site, t, { supply, launched: launched === true, tab, page: p, transfers, holders }), "/tokens");
   });
 
@@ -510,6 +550,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (a) return reply.redirect((await Q.token(db, a)) ? tokenPath(a) : addressPath(a));
     const found = await Q.searchTokens(db, q);
     if (found.length === 1) return reply.redirect(tokenPath(found[0]!.address));
+    await markPools(found);
     return page(reply, "Search", searchPage(q, found, site));
   });
 

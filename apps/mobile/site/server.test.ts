@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 // @ts-expect-error a plain JavaScript module without type declarations
-import { chainCheckOrigins, contentPolicy, createHandler, lightOnly, loadSite, parseRange, ROUTES } from "./server.mjs";
+import { chainCheckOrigins, contentPolicy, createHandler, lightOnly, loadSite, movedTarget, parseRange, ROUTES } from "./server.mjs";
 
 const API = "https://api.example.org";
 const JS = "_expo/static/js/web/entry-0123abcd.js";
@@ -25,8 +25,8 @@ const apkBytes = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 251));
 const apkEtag = `"${createHash("sha256").update(apkBytes).digest("hex")}"`;
 
 const servers: Server[] = [];
-async function site(downloads = new Map<string, Buffer>([[APK, apkBytes], ["README.md", Buffer.from("notes")]]), originSecret: string | null = null): Promise<string> {
-  const server = createServer(createHandler(loadSite(built, downloads), contentPolicy(API), originSecret));
+async function site(downloads = new Map<string, Buffer>([[APK, apkBytes], ["README.md", Buffer.from("notes")]]), originSecret: string | null = null, movedTo: string | null = null): Promise<string> {
+  const server = createServer(createHandler(loadSite(built, downloads), contentPolicy(API), originSecret, movedTo));
   servers.push(server);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -44,7 +44,7 @@ test("the page may reach its own files, the API and the human check, and nothing
   const policy: string = contentPolicy("https://api-testnet.longyu.network");
   assert.equal(
     policy,
-    "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://pbs.twimg.com; " +
+    "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://pbs.twimg.com; " +
       "font-src 'self' data:; connect-src 'self' https://api-testnet.longyu.network https://rpc-testnet.longyu.network https://bsc-testnet-rpc.publicnode.com; frame-src https://challenges.cloudflare.com; " +
       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
   );
@@ -251,6 +251,47 @@ test("behind Cloudflare, only requests carrying its secret header are served", a
   assert.equal((await fetch(`${url}/nothing`, { headers: ok })).status, 404);
 });
 
+test("a retired site sends every address to the site that replaced it", async () => {
+  const to = "https://mine.example.org";
+  const url = await site(undefined, null, to);
+  const cases: [string, string][] = [
+    ["/", "/"],
+    ["/profile", "/profile"],
+    ["/mine?invite=ABCDEFGH", "/mine"],
+    ["/download/android", "/download/android"],
+    [`/download/${APK}`, "/download/android"],
+    [`/${JS}`, "/"],
+    ["/nothing", "/"],
+    ["//evil.example/x", "/"],
+  ];
+  for (const [path, location] of cases) {
+    for (const method of ["GET", "HEAD"]) {
+      const res = await fetch(`${url}${path}`, { method, redirect: "manual" });
+      assert.equal(res.status, 302, `${method} ${path}`);
+      assert.equal(res.headers.get("location"), `${to}${location}`, path);
+      assert.equal(res.headers.get("cache-control"), "no-store");
+      assert.ok(res.headers.get("content-security-policy"));
+    }
+  }
+  assert.equal((await fetch(`${url}/health`)).status, 200);
+  assert.equal((await fetch(`${url}/`, { method: "POST" })).status, 405);
+  // Behind Cloudflare, the secret is still asked for first.
+  const guarded = await site(undefined, "s".repeat(40), to);
+  assert.equal((await fetch(`${guarded}/profile`, { redirect: "manual" })).status, 403);
+  const ok = await fetch(`${guarded}/profile`, { headers: { "x-longyu-origin": "s".repeat(40) }, redirect: "manual" });
+  assert.deepEqual([ok.status, ok.headers.get("location")], [302, `${to}/profile`]);
+});
+
+test("MOVED_TO: an https address with no path, or not set", () => {
+  assert.equal(movedTarget(undefined), null);
+  assert.equal(movedTarget("  "), null);
+  assert.equal(movedTarget("https://mine.longyu.network"), "https://mine.longyu.network");
+  assert.equal(movedTarget("https://mine.longyu.network/"), "https://mine.longyu.network");
+  for (const bad of ["http://mine.longyu.network", "https://mine.longyu.network/app", "https://mine.longyu.network?x=1", "mine.longyu.network", "javascript:alert(1)"]) {
+    assert.throws(() => movedTarget(bad), /MOVED_TO/, bad);
+  }
+});
+
 test("the chain check's two RPC addresses: the defaults, a build's own, and never plain http", () => {
   assert.deepEqual(chainCheckOrigins({}), ["https://rpc-testnet.longyu.network", "https://bsc-testnet-rpc.publicnode.com"]);
   assert.deepEqual(chainCheckOrigins({ APP_VARIANT: "testnet" }), ["https://rpc-testnet.longyu.network", "https://bsc-testnet-rpc.publicnode.com"]);
@@ -271,4 +312,20 @@ test("the image: testnet unless APP_VARIANT says production, holding only that n
   assert.match(dockerfile, /^COPY --from=build \/chain-check\.json \/chain-check\.json$/m);
   assert.match(dockerfile, /^ENV LONGYU_CHAIN_CHECK=\/chain-check\.json$/m);
   assert.doesNotMatch(dockerfile, /^COPY apps\/mobile\/chain-check/m);
+});
+
+test("the share card: written with SITE_URL, once, escaped, and the image is served", async () => {
+  const { shareTags } = await import("./server.mjs");
+  const html = Buffer.from("<!doctype html><html><head><title>LONGYU MINE</title></head><body></body></html>");
+  assert.equal(shareTags(html, null), html, "without SITE_URL nothing changes");
+  const out = shareTags(html, "https://mine.example.org").toString();
+  for (const tag of ['property="og:image" content="https://mine.example.org/invite.png"', 'name="twitter:card" content="summary_large_image"', 'property="og:url" content="https://mine.example.org/"', 'name="twitter:site" content="@LongyuNetwork"']) {
+    assert.ok(out.includes(tag), tag);
+  }
+  assert.equal(shareTags(Buffer.from(out), "https://mine.example.org").toString(), out, "not written twice");
+  assert.ok(out.indexOf("og:image") < out.indexOf("<title>"), "inside the head, first");
+  // The image is part of the app's public files, 1200 by 630.
+  const png = readFileSync(new URL("../public/invite.png", import.meta.url));
+  assert.equal(png.readUInt32BE(16), 1200);
+  assert.equal(png.readUInt32BE(20), 630);
 });

@@ -23,13 +23,20 @@ export interface Site {
   developersUrl?: string | null;
   githubUrl?: string | null;
   xUrl?: string | null;
+  /** SHARE_IMAGE_URL: the card shown when a link is shared. */
+  shareImage?: string | null;
   /** Whether the explorer is taking contract verifications. */
   verification?: boolean;
   /** Lower-case address -> label (predeploys, LONGYU contracts, token symbols). */
   labels: Map<string, string>;
   /** LONGYU's own tokens, lower-case (OFFICIAL_TOKENS). */
   official?: string[];
-  /** OFFICIAL_NOTE: shown with the official mark and in imitation warnings. */
+  /**
+   * LONGYU's own working tokens beside the official ones, lower-case: WBNB, and the pool tokens LONGYU
+   * Swap's factory made (added as they are checked on-chain). They carry a plain verified tick.
+   */
+  verified?: Set<string>;
+  /** OFFICIAL_NOTE: shown on LONG's pages (the first official token) and in imitation warnings. */
   officialNote?: string | null;
   /** Fingerprint of the static files. It is part of their addresses, so a release never meets an old cached copy. */
   build: string;
@@ -84,6 +91,7 @@ export function layout(site: Site, title: string, body: SafeHtml, active = "", r
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} · LONGYU Scan</title>
 <meta name="description" content="${`Blocks, transactions, tokens and addresses on ${site.chainName}.`}">
+${site.shareImage ? html`<meta property="og:type" content="website"><meta property="og:site_name" content="LONGYU Scan"><meta property="og:title" content="${title} · LONGYU Scan"><meta property="og:description" content="${`Blocks, transactions, tokens and verified contracts on ${site.chainName}.`}"><meta property="og:image" content="${site.shareImage}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:site" content="@LongyuNetwork"><meta name="twitter:image" content="${site.shareImage}">` : ""}
 <meta name="theme-color" content="#FFFFFF">
 <meta name="color-scheme" content="only light">
 ${refresh ? html`<meta http-equiv="refresh" content="${Math.floor(refresh)}">` : ""}
@@ -134,26 +142,51 @@ ${home ? html`<section class="hero"><div class="wrap">
 
 // ------------------------------------------------------- official tokens
 
-/** Letters that look like those of LONG and LONGYU: digits, Cyrillic and Greek capitals, small capitals. */
+/**
+ * Characters that look like those of LONG and LONGYU: digits and signs, capital I (an l in most
+ * fonts), and Cyrillic, Greek, Coptic, Cherokee, Lisu and small-capital forms. Checked after
+ * capitals are made, so lower-case forms are covered by their capitals.
+ */
 const LOOKALIKE: Record<string, string> = {
-  "0": "O", "О": "O", "Ο": "O", "Օ": "O", "1": "L", "|": "L", "Ӏ": "L", "Ꮮ": "L", "ʟ": "L",
-  "Ν": "N", "ɴ": "N", "Ԍ": "G", "ɢ": "G", "У": "Y", "Ү": "Y", "Υ": "Y", "ʏ": "Y", "Ʋ": "U", "Џ": "U", "ᴜ": "U",
+  "0": "O", "О": "O", "Ο": "O", "Օ": "O", "Ⲟ": "O", "ꓳ": "O", "ᴏ": "O", "Ø": "O",
+  "1": "L", "|": "L", "!": "L", "I": "L", "Ӏ": "L", "Ꮮ": "L", "ʟ": "L", "ꓡ": "L", "Ł": "L", "Ι": "L", "І": "L",
+  "Ν": "N", "ɴ": "N", "ꓠ": "N", "Ⲛ": "N",
+  "6": "G", "9": "G", "Ԍ": "G", "ɢ": "G", "Ꮐ": "G", "ꓖ": "G", "ɡ": "G",
+  "У": "Y", "Ү": "Y", "Υ": "Y", "ʏ": "Y", "ꓬ": "Y", "Ꭹ": "Y",
+  "V": "U", "Ʋ": "U", "Џ": "U", "ᴜ": "U", "ꓴ": "U",
 };
 
-/** A name as it reads: compatibility forms folded, capitals, look-alikes replaced, only A to Z kept. */
+/**
+ * A name as it reads: compatibility forms folded, accents taken off (Ö reads O), capitals,
+ * look-alikes replaced, and only A to Z kept.
+ */
 export function readsAs(s: string | null): string {
-  return [...(s ?? "").normalize("NFKC").toUpperCase()].map((c) => LOOKALIKE[c] ?? c).join("").replace(/[^A-Z]/g, "");
+  const plain = (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toUpperCase();
+  return [...plain].map((c) => LOOKALIKE[c] ?? c).join("").replace(/[^A-Z]/g, "");
 }
 
-/** Whether a token's name or symbol passes for LONGYU's: LONG, tLONG, wLONG, or anything with LONGYU in it. */
+/**
+ * Whether a token's name or symbol passes for LONGYU's: LONG with at most one letter before or
+ * after it (tLONG, wLONG, XLONG, LONGS), LONG Token or LONG Coin, or anything with LONGYU in it.
+ * Words that only contain LONG (Belong, Longevity) do not. (COIN reads COLN: I is taken for an l.)
+ */
 export function passesForLongyu(t: { name: string | null; symbol: string | null }): boolean {
-  return [readsAs(t.name), readsAs(t.symbol)].some((x) => ["LONG", "TLONG", "WLONG"].includes(x) || x.includes("LONGYU"));
+  return [readsAs(t.name), readsAs(t.symbol)].some((x) =>
+    /^[A-Z]?LONG[A-Z]?$/.test(x) || /^LONG(TOKEN|COLN)$/.test(x) || x.includes("LONGYU") || x.includes("LONGUY"));
 }
+
+/** LONGYU Swap's pool tokens carry the swap's name; they are LONGYU's own, not imitations. */
+export const SWAP_LP = { name: "LONGYU Swap LP", symbol: "LONGYU-LP" };
+
+/** The plain tick LONGYU's own working tokens carry (WBNB, LONGYU Swap's pools): no words, just the check. */
+const verifiedTick = html`<span class="verified" title="Verified: part of LONGYU" aria-label="Verified"></span>`;
+const isVerified = (site: Site, address: string) => site.verified?.has(address.toLowerCase()) ?? false;
 
 /** "official" for LONGYU's own tokens, "imitation" for another that passes for one of them, otherwise null. */
 export function standing(site: Site, t: { address: string; name: string | null; symbol: string | null }): "official" | "imitation" | null {
   if (!site.official?.length) return null;
   if (site.official.includes(t.address.toLowerCase())) return "official";
+  if (t.name === SWAP_LP.name && t.symbol === SWAP_LP.symbol) return null;
   return passesForLongyu(t) ? "imitation" : null;
 }
 
@@ -163,11 +196,17 @@ export function tokenLogo(site: Site, address: string, big = false): SafeHtml {
   return html`<img class="${`tlogo${big ? " big" : ""}${official ? " official" : ""}`}" src="${`/logo/${address.toLowerCase()}`}" alt="" width="${big ? 40 : 20}" height="${big ? 40 : 20}" loading="lazy">`;
 }
 
+/** The official mark's words: LONG's "Official LONGYU token"; an official collection names itself ("Official LONGYU Genesis NFT"). */
+export function officialLabel(t: { kind: string; name: string | null } | null): string {
+  return t?.kind === "erc721" && t.name ? `Official ${t.name} NFT` : "Official LONGYU token";
+}
+
 /** The mark after a token's name in lists. */
 function tokenMark(site: Site, t: { address: string; name: string | null; symbol: string | null }): SafeHtml | string {
   const s = standing(site, t);
   if (s === "official") return html` <span class="verified official" title="LONGYU's official token">Official</span>`;
   if (s === "imitation") return html` <span class="tag warn" title="Uses LONGYU's name; LONGYU did not create it">Not official</span>`;
+  if (isVerified(site, t.address)) return html` ${verifiedTick}`;
   return "";
 }
 
@@ -417,9 +456,9 @@ export function addressPage(
   const official = site.official?.includes(a.toLowerCase()) ?? false;
   const imitation = !official && d.token !== null && standing(site, d.token) === "imitation";
   const real = site.official?.[0];
-  return html`<div class="title-row"><h1>${d.isContract ? "Contract" : "Address"}</h1>${label ? html`<span class="pill blue">${label}</span>` : ""}${official ? html`<span class="verified official">Official LONGYU token</span>` : ""}</div>
+  return html`<div class="title-row"><h1>${d.isContract ? "Contract" : "Address"}</h1>${label ? html`<span class="pill blue">${label}</span>` : ""}${official ? html`<span class="verified official">${officialLabel(d.token)}</span>` : isVerified(site, a) ? verifiedTick : ""}</div>
   <p class="mono break lead">${a}${copy(a)}</p>
-  ${official && site.officialNote ? html`<section class="card note">${site.officialNote}</section>` : ""}
+  ${official && a.toLowerCase() === real && site.officialNote ? html`<section class="card note">${site.officialNote}</section>` : ""}
   ${imitation && real ? html`<section class="card warning" role="alert"><strong>Not LONGYU's token.</strong> This token uses LONGYU's name, but LONGYU did not create it. The only official LONG is <a class="mono break" href="${addressPath(real)}">${real}</a>.${site.officialNote ? html` ${site.officialNote}` : ""}</section>` : ""}
   <section class="stats compact">
     <div><span>Balance</span><strong>${d.balance === null ? "–" : formatUnits(d.balance, 18)} <small>${site.native}</small></strong></div>
@@ -456,9 +495,9 @@ export function tokenPage(
   const tabs = [["transfers", "Transfers"], ["holders", "Holders"]] as const;
   const s = standing(site, t);
   const real = site.official?.[0];
-  return html`<div class="title-row">${tokenLogo(site, t.address, true)}<h1>${t.name ?? "Unnamed token"}</h1><span class="pill blue">${t.symbol ?? "?"}</span>${s === "official" ? html`<span class="verified official">Official LONGYU token</span>` : ""}</div>
+  return html`<div class="title-row">${tokenLogo(site, t.address, true)}<h1>${t.name ?? "Unnamed token"}</h1><span class="pill blue">${t.symbol ?? "?"}</span>${s === "official" ? html`<span class="verified official">${officialLabel(t)}</span>` : isVerified(site, t.address) ? verifiedTick : ""}</div>
   <p class="mono break lead">${t.address}${copy(t.address)}</p>
-  ${s === "official" && site.officialNote ? html`<section class="card note">${site.officialNote}</section>` : ""}
+  ${s === "official" && t.address.toLowerCase() === real && site.officialNote ? html`<section class="card note">${site.officialNote}</section>` : ""}
   ${s === "imitation" && real ? html`<section class="card warning" role="alert"><strong>Not LONGYU's token.</strong> This token uses LONGYU's name, but LONGYU did not create it. The only official LONG is <a class="mono break" href="${tokenPath(real)}">${real}</a>.${site.officialNote ? html` ${site.officialNote}` : ""}</section>` : ""}
   ${d.launched && s !== "imitation" ? html`<section class="card note">Made with LONGYU Launch: a fixed supply minted once to its creator. It has no owner, and nobody can mint more or change it.</section>` : ""}
   <section class="stats compact">

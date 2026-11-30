@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>LONGYU Blog</title>
+    <link>{{BLOG_URL}}</link>
+    <atom:link href="{{BLOG_URL}}/rss.xml" rel="self" type="application/rss+xml" />
+    <description>Notes from the team building LONGYU, a Layer 2 on BNB Smart Chain.</description>
+    <language>en</language>
+    <item>
+      <title>Building on LONGYU</title>
+      <link>{{BLOG_URL}}/building-on-longyu</link>
+      <guid isPermaLink="true">{{BLOG_URL}}/building-on-longyu</guid>
+      <pubDate>Fri, 27 Nov 2026 14:00:00 GMT</pubDate>
+      <description>How to deploy, verify and bridge on LONGYU: the network settings, Foundry, Hardhat and viem, what a transaction costs, where LONGYU differs from Ethereum, and the addresses you will use.</description>
+    </item>
+    <item>
+      <title>LONGYU mainnet is live</title>
+      <link>{{BLOG_URL}}/mainnet-is-live</link>
+      <guid isPermaLink="true">{{BLOG_URL}}/mainnet-is-live</guid>
+      <pubDate>Thu, 26 Nov 2026 18:00:00 GMT</pubDate>
+      <description>LONGYU is a Layer 2 on BNB Smart Chain with an app that lets anyone mine its token once a day. How it works, what protects it, and the first five days in numbers.</description>
+    </item>
+  </channel>
+</rss>

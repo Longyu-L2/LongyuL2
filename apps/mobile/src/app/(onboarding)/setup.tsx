@@ -4,8 +4,10 @@ import { router } from "expo-router";
 import type { PrivateKeyAccount } from "viem/accounts";
 import { attestDevice, createWallet, importWallet, linkWallet, loadWallet, signInWithX, walletChangeReturned } from "@/lib/core";
 import { useApp, type Me } from "@/lib/app-state";
-import { errorKey, errorKeyOf } from "@/lib/errors";
-import { checkKey, isWalletOf } from "@/lib/wallet-key";
+import { errorCodeOf, errorKey, errorKeyOf } from "@/lib/errors";
+import { loadCrypto } from "@/lib/load-crypto";
+import { isWalletOf } from "@/lib/wallet-base";
+import { afterSetUp } from "@/lib/return-to";
 import { colors, space } from "@/design/tokens";
 import { Brand, Button, ErrorText, Input, List, Notice, Row, Screen, T } from "@/components/ui";
 import { SignedIn } from "@/components/SignedIn";
@@ -43,6 +45,12 @@ function Setup({ me }: { me: Me }) {
   const hasLinked = Boolean(me.wallet);
   const mismatch = hasLinked && local !== undefined && (!local || !isWalletOf(me, local.address));
 
+  /** Says why a step failed. The general message carries a short code, so a report of it says which step failed. */
+  const showError = (e: unknown) => {
+    const key = errorKeyOf(e);
+    setError(key === "error" ? `${t("error")} (${errorCodeOf(e)})` : t(key));
+  };
+
   /** Runs one step and moves on to the app; a step that returns false stays here without an error. */
   const run = async (fn: () => Promise<void | false>) => {
     setBusy(true);
@@ -54,9 +62,9 @@ function Setup({ me }: { me: Me }) {
       }
       if ((await fn()) === false) return;
       await refreshMe();
-      router.replace("/mine");
+      router.replace(afterSetUp());
     } catch (e) {
-      setError(t(errorKeyOf(e)));
+      showError(e);
     } finally {
       setStatus("");
       setBusy(false);
@@ -64,8 +72,11 @@ function Setup({ me }: { me: Me }) {
   };
 
   /** The typed key, when this account may keep it. Otherwise says why not, and nothing is stored. */
-  const typedKey = () => {
-    const typed = checkKey(me, key);
+  const typedKey = async () => {
+    // The check is viem's, which loads with the first wallet step (load-crypto.ts).
+    const loaded = await loadCrypto().catch((e: unknown) => void showError(e));
+    if (!loaded) return null;
+    const typed = loaded.checkKey(me, key);
     if ("error" in typed) {
       setError(t(errorKey(typed.error)));
       return null;
@@ -83,7 +94,7 @@ function Setup({ me }: { me: Me }) {
 
   /** First wallet for a new account, from the typed key and no other. It is kept once the API has taken it. */
   const importFirst = async () => {
-    const typed = typedKey();
+    const typed = await typedKey();
     if (!typed) return;
     await run(async () => {
       setStatus(t("linkingWallet"));
@@ -94,7 +105,7 @@ function Setup({ me }: { me: Me }) {
 
   /** On a phone without the linked wallet's key: import it, or replace the wallet. */
   const importExisting = async () => {
-    const typed = typedKey();
+    const typed = await typedKey();
     if (!typed) return;
     await run(async () => {
       await importWallet(me, typed.key);

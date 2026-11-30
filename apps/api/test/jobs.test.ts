@@ -774,6 +774,48 @@ test("claims: failed only when nothing was sent or the transaction reverted, and
   }
 });
 
+test("claims: a relayer out of gas keeps them queued, and they go out once it has gas", async () => {
+  const env = await makeEnv();
+  try {
+    const { user, id, due } = await queuedClaim(env);
+    env.chain.nextClaim = "broke";
+    await assert.rejects(relayClaims(env.deps), /gas required exceeds allowance/);
+    const row = await claimRow(env, id);
+    assert.equal(row.status, "queued");
+    assert.equal(row.tx_hash, null);
+    assert.match(row.error!, /relayer is out of gas/);
+    assert.equal(paid(env, user), 0n);
+    assert.equal(await relayClaims(env.deps), 1);
+    assert.equal((await claimRow(env, id)).status, "confirmed");
+    assert.equal(paid(env, user), due);
+  } finally {
+    await env.close();
+  }
+});
+
+test("claims: ones that failed earlier for want of relayer gas are sent again, others stay failed", async () => {
+  const env = await makeEnv();
+  try {
+    const { user, id, due } = await queuedClaim(env);
+    // Failed before this fix, with the node's out-of-gas answer.
+    await env.deps.db.query("UPDATE claims SET status = 'failed', error = $1 WHERE id = $2", [
+      "Execution reverted with reason: gas required exceeds allowance (52043).", id,
+    ]);
+    const other = privateKeyToAccount(generatePrivateKey()).address;
+    await env.deps.db.query(
+      "INSERT INTO claims (id, user_id, address, status, error, created_at, updated_at) SELECT gen_random_uuid(), user_id, $1, 'failed', 'rpc down', created_at, updated_at FROM claims WHERE id = $2",
+      [other, id],
+    );
+    assert.equal(await relayClaims(env.deps), 1);
+    assert.equal((await claimRow(env, id)).status, "confirmed");
+    assert.equal(paid(env, user), due);
+    const rest = (await env.deps.db.query<{ status: string }>("SELECT status FROM claims WHERE address = $1", [other])).rows;
+    assert.deepEqual(rest.map((r) => r.status), ["failed"]);
+  } finally {
+    await env.close();
+  }
+});
+
 /** Asks the faucet for a drip to a fresh address, as a visitor would. */
 async function askFaucet(env: TestEnv): Promise<string> {
   const address = privateKeyToAccount(generatePrivateKey()).address;

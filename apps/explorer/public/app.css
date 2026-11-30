@@ -181,7 +181,9 @@ tr.failed td:first-child a { color: var(--danger); }
 .card.note { margin: 0 0 16px; line-height: 1.5; }
 .tlogo { width: 20px; height: 20px; margin-right: 8px; border-radius: 50%; object-fit: cover; vertical-align: -5px; background: var(--bg); }
 .tlogo.big { width: 40px; height: 40px; margin: 0; vertical-align: middle; flex: none; }
-.tlogo.official { padding: 18% 22%; object-fit: contain; background: rgba(11, 111, 219, 0.09); }
+/* In pixels: a percentage padding is taken from the container's width and swallows the mark. */
+.tlogo.official { padding: 3.5px 4.5px; object-fit: contain; background: rgba(11, 111, 219, 0.09); }
+.tlogo.big.official { padding: 7px 9px; }
 
 .tabs { display: flex; gap: 4px; box-shadow: inset 0 -1px 0 var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }

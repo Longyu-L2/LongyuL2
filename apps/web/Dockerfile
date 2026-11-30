@@ -1,4 +1,4 @@
-# LONGYU's web pages (the landing page, claim, pay, bridge, swap, launch, safe), built once and served as fixed files.
+# LONGYU's web pages (the landing page, claim, pay, bridge, swap, launch, safe, genesis), built once and served as fixed files.
 # Build from the repository root: docker build -f apps/web/Dockerfile -t longyu-web .
 FROM node:24-slim AS build
 WORKDIR /app
@@ -10,6 +10,7 @@ COPY apps/web/package.json apps/web/
 COPY apps/explorer/package.json apps/explorer/
 COPY apps/signer/package.json apps/signer/
 COPY apps/watchtower/package.json apps/watchtower/
+COPY apps/tgbot/package.json apps/tgbot/
 RUN npm ci --include=dev --workspace @longyu/web --include-workspace-root=false
 COPY packages/abis packages/abis
 COPY apps/web apps/web
@@ -36,6 +37,9 @@ ARG L1_RPC_URL
 ARG SWAP_ROUTER
 ARG SWAP_FACTORY
 ARG TOKEN_LAUNCHER
+ARG PAYMENT_ROUTER
+ARG GENESIS_ADDRESS
+ARG HUMAN_CHECK_OFF
 ARG MINE_URL
 ARG SITE_URL
 ARG APP_URL
@@ -43,6 +47,8 @@ ARG DEX_URL
 ARG BRIDGE_URL
 ARG GITHUB_URL
 ARG X_URL
+ARG TELEGRAM_URL
+ARG BLOG_URL
 RUN cd apps/web && rm -rf dist && node build.mjs
 
 FROM node:24-slim

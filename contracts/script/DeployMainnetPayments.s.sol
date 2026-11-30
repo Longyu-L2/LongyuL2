@@ -6,7 +6,7 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 import {PaymentRouter} from "../src/PaymentRouter.sol";
 import {Safes} from "./Safes.sol";
 
-/// @notice BSC: deploys the PaymentRouter for capacity plans and partner orders. Every payment goes
+/// @notice BSC: deploys the PaymentRouter for partner orders. Every payment goes
 ///         straight to the treasury (the founders' Safe); the router holds nothing. It accepts BNB and
 ///         BSC's USDT, then hands its admin to the timelock the Safe runs: changing the treasury or the
 ///         accepted tokens is announced on chain first. The Safe is the guardian (pause). The deploying

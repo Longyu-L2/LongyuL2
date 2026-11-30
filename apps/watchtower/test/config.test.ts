@@ -36,3 +36,14 @@ test("config: blank values are not set", () => {
   assert.equal(c.CHALLENGER_KEY, undefined);
   assert.equal(c.DISTRIBUTOR_ADDRESS, undefined);
 });
+
+test("config: the RPC's word never counts on mainnet, and an alert needs both its bot and its chat", () => {
+  assert.equal(loadConfig(env).FALLBACK_CONFIRMS, false);
+  assert.throws(() => loadConfig({ ...env, FALLBACK_CONFIRMS: "true" }), /testnet only/);
+  const testnet = { ...env, L1_CHAIN_ID: "97", L2_CHAIN_ID: "668801" };
+  assert.equal(loadConfig({ ...testnet, FALLBACK_CONFIRMS: "true" }).FALLBACK_CONFIRMS, true);
+  assert.throws(() => loadConfig({ ...env, ALERT_TELEGRAM_BOT_TOKEN: "123456:abcdefghijklmnopqrstuvwxyz" }), /go together/);
+  const c = loadConfig({ ...env, ALERT_TELEGRAM_BOT_TOKEN: "123456:abcdefghijklmnopqrstuvwxyz", ALERT_TELEGRAM_CHAT_ID: "-1001234567890" });
+  assert.equal(c.ALERT_REPEAT_SECONDS, 1800);
+  assert.equal(c.NODE_STALE_SECONDS, 900n);
+});

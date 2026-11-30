@@ -304,3 +304,33 @@ test("a block that announces many tokens has five read with it and the rest in l
   assert.ok(chain.reads.every((c) => c.gas === "0x186a0"), "100,000 gas a read");
   await db.close();
 });
+
+test("blocks too large to fetch together do not stop the indexer: it asks for fewer at a time", async () => {
+  const db = await createPgliteDb();
+  await migrate(db);
+  const chain = new FakeChain();
+  for (let i = 0; i < 6; i++) chain.add(i % 2 ? [{ from: ZERO, to: ALICE, amount: 1n }] : []);
+  // The node refuses any batch of more than two blocks ("response too large").
+  const strict: Rpc = {
+    call: (m, p) => chain.call(m, p),
+    batch: async (calls) => {
+      if (calls.filter((c) => c.method === "eth_getBlockByNumber").length > 2) throw new RpcError(-32000, "response too large");
+      return chain.batch(calls);
+    },
+    batchSettled: (calls) => chain.batchSettled(calls),
+  };
+  const logs: string[] = [];
+  const indexer = new Indexer(db, strict, { startBlock: 0n, batchSize: 8, log: (m) => void logs.push(m) });
+  let tip: bigint | null = null;
+  for (let i = 0; i < 20 && tip !== 5n; i++) {
+    try {
+      tip = (await indexer.step()).tip;
+    } catch {
+      // The runner retries a failed step; here the loop does.
+    }
+  }
+  assert.equal(tip, 5n, "every block is indexed");
+  assert.equal(await balance(db, ALICE), "3");
+  assert.ok(logs.some((m) => /asking for 2 blocks at a time/.test(m)), logs.join(" | "));
+  await db.close();
+});

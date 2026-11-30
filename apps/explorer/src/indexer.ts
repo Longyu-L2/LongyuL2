@@ -49,6 +49,12 @@ export interface StepResult {
 export class Indexer {
   /** Whether the node answers eth_getBlockReceipts; learnt on first use. */
   private blockReceipts: boolean | null = null;
+  /**
+   * Blocks asked for per step. A failed step halves it, down to one block: a few huge blocks then
+   * cannot stop the indexer by making every batch too large to answer. Steps that work double it
+   * back to the configured size.
+   */
+  private size = 0;
   /** The metadata retry pass: the last token it tried, when the next pass is due and the wait after it. */
   private metadata = { after: "", at: 0, wait: METADATA_RETRY_MS };
 
@@ -63,11 +69,26 @@ export class Indexer {
   }
 
   async step(): Promise<StepResult> {
+    if (this.size === 0) this.size = this.opts.batchSize;
+    try {
+      const r = await this.stepOnce(this.size);
+      if (r.indexed > 0 && this.size < this.opts.batchSize) this.size = Math.min(this.opts.batchSize, this.size * 2);
+      return r;
+    } catch (e) {
+      if (this.size > 1) {
+        this.size = Math.max(1, Math.floor(this.size / 2));
+        this.opts.log?.(`a step failed; now asking for ${this.size} block${this.size === 1 ? "" : "s"} at a time`);
+      }
+      throw e;
+    }
+  }
+
+  private async stepOnce(size: number): Promise<StepResult> {
     const head = BigInt(await this.rpc.call<Hex>("eth_blockNumber", []));
     const tip = await this.tip();
     const from = tip ? tip.number + 1n : this.opts.startBlock;
     if (from > head) return { indexed: 0, rolledBack: false, head, tip: tip?.number ?? null };
-    const to = head < from + BigInt(this.opts.batchSize) - 1n ? head : from + BigInt(this.opts.batchSize) - 1n;
+    const to = head < from + BigInt(size) - 1n ? head : from + BigInt(size) - 1n;
     const numbers: bigint[] = [];
     for (let n = from; n <= to; n++) numbers.push(n);
     const fetched = await this.rpc.batch<RawBlock | null>(numbers.map((n) => ({ method: "eth_getBlockByNumber", params: [hex(n), true] })));

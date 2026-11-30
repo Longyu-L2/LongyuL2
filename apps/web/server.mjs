@@ -1,7 +1,9 @@
 // Serves the built pages (dist/) and nothing else. Usage: node server.mjs
 //   PORT   default 8080
-//   PAGES  the pages that are public, comma-separated: claim (index.html), pay, bridge, swap, launch, safe. Default: all.
-//          A page the build did not make (launch without TOKEN_LAUNCHER) must not be named.
+//   PAGES  the pages that are public, comma-separated: claim (index.html), pay, bridge, swap, launch, safe, faucet,
+//          genesis. Default: all but the faucet and genesis, which are public only where they are named.
+//          A page the build did not make (launch without TOKEN_LAUNCHER, genesis without GENESIS_ADDRESS) must
+//          not be named. The faucet and genesis also answer at /faucet and /genesis.
 //          A page that depends on a service not running yet is left out, and its address answers 404.
 //   LANDING_HOSTS  the names that serve the landing page, the developer page (/developers) and their own
 //          files in place of the pages (longyu.network). They need a build that made them: see build.mjs.
@@ -12,6 +14,11 @@
 //          and every page at /<page> (/launch) and at its own file (/launch.html; claim's is index.html).
 //          Such a name serves its pages' files, the shared files and nothing else. Each page must be one
 //          of PAGES, and no name may also be in LANDING_HOSTS or REDIRECT_HOSTS. Other names are as before.
+//   MINE_URL  LONGYU MINE's address (https://mine.longyu.network): /node on every name but the blog's is
+//          sent to its Node page there, the one Node page. Unset, /node is not found.
+//   BLOG_HOSTS  the names that serve the blog (blog.longyu.network): its index at "/", each post at
+//          /<post> (BLOG_POSTS), the feed at /rss.xml, and their styles, images and fonts, nothing else.
+//          They need a build that made the blog: see build.mjs. No name may also be in another setting.
 // Files are read once at start, so a request never touches the disk and no path can leave dist/.
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
@@ -19,16 +26,29 @@ import { readFileSync } from "node:fs";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
-const PAGE_FILES = { claim: ["index.html", "main.js"], pay: ["pay.html", "pay.js"], bridge: ["bridge.html", "bridge.js"], swap: ["swap.html", "swap.js"], launch: ["launch.html", "launch.js"], safe: ["safe.html", "safe.js"] };
+// Each page's files: the page first, then its script and anything only it shows (the Genesis artwork).
+const PAGE_FILES = { claim: ["index.html", "main.js"], pay: ["pay.html", "pay.js"], bridge: ["bridge.html", "bridge.js"], swap: ["swap.html", "swap.js"], launch: ["launch.html", "launch.js"], safe: ["safe.html", "safe.js"], faucet: ["faucet.html", "faucet.js"], genesis: ["genesis.html", "genesis.js", "genesis.svg"] };
 // Served whichever pages are public, and on the landing page's names too.
 const SHARED_FILES = ["favicon.svg", "mark.svg", "app.css", "lockup.svg", "Inter-Regular.woff2", "Inter-SemiBold.woff2", "Sora-SemiBold.woff2", "JetBrainsMono-Medium.woff2", "OFL.txt", "bnb.png", "wallet-metamask.png", "wallet-trust.svg", "wallet-coinbase.png", "wallet-okx.png", "wallet-rabby.png"];
-const LANDING_FILES = ["landing.html", "landing.js", "developers.html", "developers.js", "share.png"];
-const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", png: "image/png", woff2: "font/woff2", txt: "text/plain; charset=utf-8" };
+const LANDING_FILES = ["landing.html", "landing.js", "developers.html", "developers.js", "share.png", "card-claim.png", "card-bridge.png", "card-swap.png", "card-scan.png", "card-explorer.png", "card-genesis.png"];
+// The blog: each post's address and its built file, and every file the blog serves besides the shared ones.
+export const BLOG_POSTS = { "/mainnet-is-live": "blog-mainnet-is-live.html", "/building-on-longyu": "blog-building-on-longyu.html" };
+const BLOG_FILES = ["blog.html", "blog.css", "blog-rss.xml", "blog-cover-mainnet-is-live.png", "blog-cover-building-on-longyu.png", ...Object.values(BLOG_POSTS)];
+const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", png: "image/png", woff2: "font/woff2", txt: "text/plain; charset=utf-8", xml: "application/rss+xml; charset=utf-8" };
 // Compressed as they are: packing them again saves nothing.
 const PACKED = new Set(["png", "woff2"]);
 
 // Sent with every answer. Each page's own policy (its meta tag) limits scripts and connections;
 // framing can only be refused from a header.
+/** The security contact (RFC 9116). Expires must stay in the future: renew it with each yearly review. */
+export const SECURITY_TXT = [
+  "Contact: https://github.com/Longyu-L2/LongyuL2/security/advisories/new",
+  "Policy: https://github.com/Longyu-L2/LongyuL2/blob/main/SECURITY.md",
+  "Expires: 2027-11-25T00:00:00.000Z",
+  "Preferred-Languages: en, zh",
+  "",
+].join("\n");
+
 const SECURITY = {
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
@@ -42,8 +62,10 @@ const SECURITY = {
 /** The pages named by PAGES, in the order given. */
 export function parsePages(text) {
   const names = (text ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  if (names.length === 0) return Object.keys(PAGE_FILES);
-  for (const n of names) if (!Object.hasOwn(PAGE_FILES, n)) throw new Error(`PAGES: unknown page "${n}" (claim, pay, bridge, swap, launch, safe)`);
+  // The faucet is the testnet's, and the Genesis page is built only with GENESIS_ADDRESS: each is served
+  // only where PAGES names it.
+  if (names.length === 0) return Object.keys(PAGE_FILES).filter((p) => p !== "faucet" && p !== "genesis");
+  for (const n of names) if (!Object.hasOwn(PAGE_FILES, n)) throw new Error(`PAGES: unknown page "${n}" (claim, pay, bridge, swap, launch, safe, faucet, genesis)`);
   return [...new Set(names)];
 }
 
@@ -91,9 +113,42 @@ function load(names, read) {
   return files;
 }
 
-/** The files of the chosen pages. */
-export function loadFiles(pages, read) {
-  const files = load([...pages.flatMap((page) => PAGE_FILES[page]), ...SHARED_FILES], read);
+/** The card each page shows when a link to it is shared: its image on the landing page's name, title and words. */
+export const SHARE_CARDS = {
+  "index.html": ["card-claim.png", "Claim your mined LONG · LONGYU", "Rewards are published on-chain every day. Claim them to your own wallet."],
+  "bridge.html": ["card-bridge.png", "LONGYU Bridge · BNB Chain to LONGYU", "Move BNB between BNB Smart Chain and LONGYU, through the official bridge."],
+  "swap.html": ["card-swap.png", "LONGYU Swap", "Swap tokens on LONGYU, with 250 ms blocks and BNB for gas."],
+  "launch.html": ["card-swap.png", "LONGYU Launch", "Launch a fixed-supply token on LONGYU."],
+  "genesis.html": ["card-genesis.png", "LONGYU Genesis · Free mint", "The first collection on LONGYU. Free to mint, one per wallet."],
+};
+export const CARD_FILES = ["card-claim.png", "card-bridge.png", "card-swap.png", "card-scan.png", "card-explorer.png", "card-genesis.png"];
+
+/**
+ * A page with its share card (Open Graph and Twitter tags), the image served from `base`: the landing
+ * page's address, which serves the cards (SHARE_BASE_URL). Pages without a card stay as they are.
+ */
+export function withShareCard(name, html, base) {
+  const card = SHARE_CARDS[name];
+  const text = html.toString("utf8");
+  const at = text.indexOf("<head>");
+  if (!base || !card || at < 0 || text.includes('property="og:image"')) return html;
+  const [image, title, words] = card;
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const tags = [
+    ["property", "og:type", "website"], ["property", "og:site_name", "LONGYU"], ["property", "og:title", title],
+    ["property", "og:description", words], ["property", "og:image", `${base}/${image}`],
+    ["property", "og:image:width", "1200"], ["property", "og:image:height", "630"],
+    ["name", "twitter:card", "summary_large_image"], ["name", "twitter:site", "@LongyuNetwork"],
+    ["name", "twitter:title", title], ["name", "twitter:description", words], ["name", "twitter:image", `${base}/${image}`],
+  ].map(([kind, key, value]) => `<meta ${kind}="${key}" content="${esc(value)}" />`).join("");
+  const cut = at + "<head>".length;
+  return Buffer.from(`${text.slice(0, cut)}${tags}${text.slice(cut)}`);
+}
+
+/** The files of the chosen pages; with `shareBase`, each page carries its share card. */
+export function loadFiles(pages, read, shareBase = null) {
+  const withCards = shareBase ? (name) => withShareCard(name, read(name), shareBase) : read;
+  const files = load([...pages.flatMap((page) => PAGE_FILES[page]), ...SHARED_FILES], withCards);
   // The front page is the claim page, or the first public page when the claim page is not public.
   const home = pages.includes("claim") ? "/index.html" : `/${PAGE_FILES[pages[0]][0]}`;
   return { files, home };
@@ -104,10 +159,41 @@ export function loadLanding(read) {
   return load([...LANDING_FILES, ...SHARED_FILES], read);
 }
 
+/** The blog's files: what the names in BLOG_HOSTS serve, and all they serve. */
+export function loadBlog(read) {
+  return load([...BLOG_FILES, ...SHARED_FILES], read);
+}
+
+/** The names that serve the blog, or null when none are set. None of them may be named by another setting. */
+export function parseBlogHosts(hosts, { landing = null, redirect = null, hostPages = null } = {}) {
+  const names = hostNames("BLOG_HOSTS", hosts);
+  if (names.length === 0) return null;
+  for (const n of names) {
+    if (landing?.has(n)) throw new Error(`BLOG_HOSTS: "${n}" is also one of LANDING_HOSTS`);
+    if (redirect?.hosts.has(n)) throw new Error(`BLOG_HOSTS: "${n}" is also one of REDIRECT_HOSTS`);
+    if (hostPages?.has(n)) throw new Error(`BLOG_HOSTS: "${n}" is also in HOST_PAGES`);
+  }
+  return new Set(names);
+}
+
 function hostNames(setting, text) {
   const names = (text ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   for (const n of names) if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(n)) throw new Error(`${setting}: "${n}" is not a host name`);
   return names;
+}
+
+/** LONGYU MINE's origin, where /node goes, or null when MINE_URL is not set. It must be an https address with no path. */
+export function parseMineUrl(text) {
+  const value = (text ?? "").trim();
+  if (!value) return null;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("MINE_URL must be an https address");
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.origin !== value.replace(/\/+$/, "")) throw new Error("MINE_URL must be an https address with no path, like https://mine.longyu.network");
+  return url.origin;
 }
 
 /** The names that serve the landing page, or null when none are set. None of them may be a name that only redirects. */
@@ -154,7 +240,7 @@ export function parseHostPages(text, pages, { landing = null, redirect = null } 
     const list = entry.slice(at + 1).split(",").map((s) => s.trim()).filter(Boolean);
     if (list.length === 0) throw new Error(`HOST_PAGES: "${host}" names no page`);
     for (const [i, page] of list.entries()) {
-      if (!Object.hasOwn(PAGE_FILES, page)) throw new Error(`HOST_PAGES: unknown page "${page}" (claim, pay, bridge, swap, launch, safe)`);
+      if (!Object.hasOwn(PAGE_FILES, page)) throw new Error(`HOST_PAGES: unknown page "${page}" (claim, pay, bridge, swap, launch, safe, faucet, genesis)`);
       if (!pages.includes(page)) throw new Error(`HOST_PAGES: page "${page}" is not one of PAGES`);
       if (list.indexOf(page) !== i) throw new Error(`HOST_PAGES: page "${page}" is named twice for "${host}"`);
     }
@@ -166,8 +252,10 @@ export function parseHostPages(text, pages, { landing = null, redirect = null } 
 /**
  * `landing` is the names that serve the landing page and its files ({ hosts, files }), or null.
  * `hostPages` is the names that serve only some of the pages (parseHostPages), or null.
+ * `blog` is the names that serve the blog and its files ({ hosts, files }), or null.
+ * `mine` is LONGYU MINE's origin (parseMineUrl), where /node goes, or null.
  */
-export function createHandler({ files: pageFiles, home }, redirect = null, landing = null, hostPages = null) {
+export function createHandler({ files: pageFiles, home }, redirect = null, landing = null, hostPages = null, blog = null, mine = null) {
   // Each such name's addresses: its first page at "/", every page at its name and at its files, and the shared files.
   const mapped = new Map();
   for (const [host, pages] of hostPages ?? []) {
@@ -194,13 +282,25 @@ export function createHandler({ files: pageFiles, home }, redirect = null, landi
     if (req.method !== "GET" && req.method !== "HEAD") return text(405, "method not allowed", { allow: "GET, HEAD" });
     const [path, query] = (req.url ?? "/").split("?");
     if (path === "/health") return text(200, "ok");
+    // Where to report a security problem (RFC 9116), on every name the pages are served on.
+    if (path === "/.well-known/security.txt") return text(200, SECURITY_TXT, { "cache-control": "public, max-age=86400" });
     const host = String(req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
     // Not a lasting redirect: the name may carry a site of its own later, and browsers keep a 301 for good.
     if (redirect?.hosts.has(host)) {
-      return send(302, { location: redirect.to + (path.startsWith("/") ? path : "/") + (query === undefined ? "" : `?${query}`), "cache-control": "no-store" }, null);
+      // Only printable ASCII is carried over: anything else in a header would make writeHead throw.
+      const rest = (path.startsWith("/") ? path : "/") + (query === undefined ? "" : `?${query}`);
+      return send(302, { location: redirect.to + (/^[\x21-\x7e]*$/.test(rest) ? rest : "/"), "cache-control": "no-store" }, null);
     }
     // Browsers ask for this name on their own.
     if (path === "/favicon.ico") return send(301, { location: "/favicon.svg", "cache-control": "max-age=86400" }, null);
+    // The one Node page is LONGYU MINE's; links to /node anywhere else end up there. Not a lasting redirect either.
+    if (mine && path === "/node" && !blog?.hosts.has(host)) return send(302, { location: `${mine}/node`, "cache-control": "no-store" }, null);
+    // The blog: its index, its posts by name, its feed, and the files they use (never a page by its file name).
+    if (blog?.hosts.has(host)) {
+      const name = path === "/" ? "/blog.html" : path === "/rss.xml" ? "/blog-rss.xml" : Object.hasOwn(BLOG_POSTS, path) ? `/${BLOG_POSTS[path]}` : path.endsWith(".html") || path.endsWith(".xml") ? null : path;
+      const file = name === null ? undefined : blog.files.get(name);
+      return file ? serve(file) : text(404, "not found");
+    }
     const routes = mapped.get(host);
     if (routes) {
       const file = routes.get(path);
@@ -215,6 +315,8 @@ export function createHandler({ files: pageFiles, home }, redirect = null, landi
       return send(302, { location: home, "cache-control": "no-store" }, null);
     }
     if (onLanding && path === "/developers") return serve(files.get("/developers.html"));
+    // The testnet faucet and the Genesis mint have short addresses too.
+    if (!onLanding && (path === "/faucet" || path === "/genesis" || path === "/safe") && files.has(`${path}.html`)) return serve(files.get(`${path}.html`));
     const file = files.get(path);
     if (!file) return text(404, "not found");
     return serve(file);
@@ -241,6 +343,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const redirect = parseRedirect(process.env.REDIRECT_HOSTS, process.env.REDIRECT_TO);
   const landingHosts = parseLandingHosts(process.env.LANDING_HOSTS, redirect);
   const hostPages = parseHostPages(process.env.HOST_PAGES, pages, { landing: landingHosts, redirect });
+  const blogHosts = parseBlogHosts(process.env.BLOG_HOSTS, { landing: landingHosts, redirect, hostPages });
+  let blog = null;
+  if (blogHosts) {
+    try {
+      blog = { hosts: blogHosts, files: loadBlog(read) };
+    } catch (e) {
+      if (e?.code === "ENOENT") throw new Error("BLOG_HOSTS is set, but this build has no blog: build.mjs makes it on mainnet with BLOG_URL");
+      throw e;
+    }
+  }
   let landing = null;
   if (landingHosts) {
     try {
@@ -250,7 +362,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       throw e;
     }
   }
-  const server = createServer(createHandler(loadFiles(pages, read), redirect, landing, hostPages));
+  // The pages' share cards are served on the landing page's name (SHARE_BASE_URL, such as https://longyu.network).
+  const shareBase = process.env.SHARE_BASE_URL?.trim().replace(/\/+$/, "") || null;
+  if (shareBase !== null && !/^https:\/\/[a-z0-9.-]+$/.test(shareBase)) throw new Error("SHARE_BASE_URL must be an https origin");
+  const handle = createHandler(loadFiles(pages, read, shareBase), redirect, landing, hostPages, blog, parseMineUrl(process.env.MINE_URL));
+  // One bad request never takes the server down with it.
+  const server = createServer((req, res) => {
+    try {
+      handle(req, res);
+    } catch (e) {
+      console.error(`request failed: ${e?.code ?? e?.name ?? "error"}`);
+      if (!res.headersSent) res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+      res.end();
+    }
+  });
   server.headersTimeout = 10_000;
   server.requestTimeout = 15_000;
   // Railway's edge keeps idle connections for 60 seconds; this side keeps them longer.

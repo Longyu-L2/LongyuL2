@@ -117,7 +117,7 @@ test("railway: the API declares every setting and its literals pass production v
   // Development-only or refused in production: deliberately absent, so apply removes them if set.
   // Signing is the signer service's job here, so the API gets neither raw keys nor KMS key IDs.
   const absent = new Set([
-    "PGLITE_DIR", "DATA_DIR", "PUBLISHER_KEY", "RELAYER_KEY", "FAUCET_SIGNER_KEY", "WATCH_KEY",
+    "PGLITE_DIR", "DATA_DIR", "PUBLISHER_KEY", "RELAYER_KEY", "FAUCET_SIGNER_KEY", "WATCH_KEY", "GENESIS_SIGNER_KEY", "NODE_PASS_SIGNER_KEY", "NODE_MIRROR_KEY",
     "KMS_REGION", "KMS_PUBLISHER_KEY_ID", "KMS_RELAYER_KEY_ID", "KMS_FAUCET_SIGNER_KEY_ID",
     "ALLOW_DEV_ATTESTATION", "ALLOW_DEV_VERIFICATION", "ALLOW_DEV_X_LOGIN",
   ]);
@@ -264,8 +264,10 @@ test("railway: LONGYU MINE's web build is made for the live API, which sends bro
   // Every setting the image is built with is set on Railway, which hands variables to the build.
   const dockerfile = readFileSync(repo("apps/mobile/site/Dockerfile"), "utf8");
   const args = [...dockerfile.matchAll(/^ARG ([A-Z0-9_]+)(?:=\S*)?$/gm)].map((m) => m[1]!).sort();
-  assert.deepEqual(args, ["APP_VARIANT", "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_TURNSTILE_SITE_KEY"]);
-  for (const key of args) assert.ok(value(key), `mine: ${key} is not set in .railway/railway.ts`);
+  assert.deepEqual(args, ["APK_SHA256", "APK_URL", "APP_VARIANT", "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_NODE_SALE", "EXPO_PUBLIC_NODE_USDT", "EXPO_PUBLIC_TURNSTILE_SITE_KEY"]);
+  // The Android download and the Node sale contract are set per release in Railway; the rest is written here.
+  for (const key of ["APK_SHA256", "APK_URL", "EXPO_PUBLIC_NODE_SALE", "EXPO_PUBLIC_NODE_USDT"]) assert.equal(mine.variables![key]?.type, "preserve", `mine: ${key}`);
+  for (const key of args.filter((k) => !k.startsWith("APK_") && !k.startsWith("EXPO_PUBLIC_NODE_"))) assert.ok(value(key), `mine: ${key} is not set in .railway/railway.ts`);
   assert.equal(value("APP_VARIANT"), "testnet");
   assert.equal(value("PORT"), "8080");
   assert.match(value("EXPO_PUBLIC_TURNSTILE_SITE_KEY"), /^0x[0-9A-Za-z_-]{20,}$/);
@@ -314,13 +316,13 @@ test("railway: the signer holds the signing keys, and nothing else does", async 
   const signer = svc(nodes, "signer");
   const vars = signer.variables ?? {};
   // The limits keep the defaults in apps/signer/src/config.ts; everything else is declared.
-  const defaults = new Set(["HOST", "MAX_GAS", "MAX_FEE_PER_GAS_WEI", "MAX_DATA_BYTES", "MAX_DAILY_FEE_WEI", "WATCH_MAX_GAS", "WATCH_MAX_FEE_PER_GAS_WEI", "FAUCET_MAX_AMOUNT_WEI", "FAUCET_MAX_DAILY_WEI", "VOUCHER_MAX_TTL_SECONDS"]);
+  const defaults = new Set(["HOST", "MAX_GAS", "MAX_FEE_PER_GAS_WEI", "MAX_DATA_BYTES", "MAX_DAILY_FEE_WEI", "WATCH_MAX_GAS", "WATCH_MAX_FEE_PER_GAS_WEI", "FAUCET_MAX_AMOUNT_WEI", "FAUCET_MAX_DAILY_WEI", "VOUCHER_MAX_TTL_SECONDS", "FINISHER_MAX_GAS", "FINISHER_MAX_FEE_PER_GAS_WEI", "FINISHER_MAX_DAILY_FEE_WEI", "GENESIS_MAX_DAILY_PASSES", "NODE_PASS_MAX_TTL_SECONDS", "NODE_PASS_MAX_QUANTITY", "NODE_PASS_MAX_DAILY", "NODE_PASS_MAX_DAILY_DISCOUNTED", "NODE_MIRROR_MAX_DAILY_TXS"]);
   for (const key of Object.keys(SignerConfigSchema.shape)) {
     assert.ok(key in vars !== defaults.has(key), `signer: ${key} is ${defaults.has(key) ? "a default and must not be" : "not"} declared in .railway/railway.ts`);
   }
   for (const key of Object.keys(vars)) assert.ok(key in SignerConfigSchema.shape, `signer: ${key} is not a setting it reads`);
   // Secrets are entered in Railway, never written in the repository.
-  const KEYS = ["PUBLISHER_KEY", "RELAYER_KEY", "FAUCET_SIGNER_KEY", "WATCH_KEY"];
+  const KEYS = ["PUBLISHER_KEY", "RELAYER_KEY", "FAUCET_SIGNER_KEY", "WATCH_KEY", "GENESIS_SIGNER_KEY", "NODE_PASS_SIGNER_KEY", "NODE_MIRROR_KEY"];
   for (const key of [...KEYS, "SIGNER_TOKEN"]) assert.equal(vars[key]!.type, "preserve", `signer: ${key}`);
   // With the founders' values it starts, bound to the chain the node runs.
   const env: Record<string, string> = { SIGNER_TOKEN: "t".repeat(40) };

@@ -5,7 +5,7 @@ import { router } from "expo-router";
 import { exportWalletKey, remember } from "@/lib/core";
 import { useApp } from "@/lib/app-state";
 import { hideFromCapture, showToCapture } from "@/lib/screen-capture";
-import { clearCopiedKey } from "@/lib/wallet-key";
+import { clearCopiedKey } from "@/lib/wallet-base";
 import { colors, radius, space } from "@/design/tokens";
 import { Button, Notice, Screen, T, TopBar } from "@/components/ui";
 import { SignedIn } from "@/components/SignedIn";

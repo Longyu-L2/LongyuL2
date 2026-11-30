@@ -31,6 +31,7 @@ async function serve(chain: FakeChain, env: Record<string, string> = {}, broken?
   return {
     db,
     get: (url: string) => app.inject({ method: "GET", url }),
+    inject: (opts: { method: "GET" | "POST"; url: string; headers?: Record<string, string>; payload?: string }) => app.inject(opts),
     close: async () => {
       await app.close();
       await db.close();
@@ -597,4 +598,39 @@ test("the home page still goes out when its counts by day cannot be read", async
   assert.ok(res.body.includes(`<div><span>Transactions</span><strong>1</strong></div>`));
   assert.equal(count(res.body, `<rect class="bar zero"`), 14);
   await s.close();
+});
+
+test("a shared link to the explorer carries its card when SHARE_IMAGE_URL is set, and none without it", async () => {
+  const chain = new FakeChain();
+  chain.add([]);
+  const card = "https://longyu.network/card-scan.png";
+  const s = await serve(chain, { SHARE_IMAGE_URL: card });
+  const plain = await serve(chain);
+  try {
+    const page = (await s.get("/")).body;
+    for (const tag of [`<meta property="og:image" content="${card}">`, '<meta name="twitter:card" content="summary_large_image">', `<meta name="twitter:image" content="${card}">`]) assert.ok(page.includes(tag), tag);
+    assert.ok(!(await plain.get("/")).body.includes("og:image"));
+  } finally {
+    await s.close();
+    await plain.close();
+  }
+});
+
+test("an old name of the explorer sends every request to the same address on the new one, keeping the method", async () => {
+  const chain = new FakeChain();
+  chain.add([]);
+  const s = await serve(chain, { CANONICAL_URL: "https://explorer.longyu.network", REDIRECT_HOSTS: "scan.longyu.network" });
+  try {
+    const page = await s.inject({ method: "GET", url: "/address/0x0000000000000000000000000000000000000001?tab=tokens", headers: { host: "scan.longyu.network" } });
+    assert.deepEqual([page.statusCode, page.headers.location], [308, "https://explorer.longyu.network/address/0x0000000000000000000000000000000000000001?tab=tokens"]);
+    const verify = await s.inject({ method: "POST", url: "/api", headers: { host: "scan.longyu.network" }, payload: "module=contract" });
+    assert.deepEqual([verify.statusCode, verify.headers.location], [308, "https://explorer.longyu.network/api"], "a POST keeps its method");
+    // The new name, and the platform's health check, are served as they are.
+    assert.equal((await s.inject({ method: "GET", url: "/", headers: { host: "explorer.longyu.network" } })).statusCode, 200);
+    assert.equal((await s.inject({ method: "GET", url: "/health", headers: { host: "scan.longyu.network" } })).statusCode, 200);
+    // A path that would name another site is not carried over.
+    assert.equal((await s.inject({ method: "GET", url: "//evil.example/x", headers: { host: "scan.longyu.network" } })).headers.location, "https://explorer.longyu.network/");
+  } finally {
+    await s.close();
+  }
 });

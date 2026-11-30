@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { Redirect } from "expo-router";
 import { walletChangeReturned } from "@/lib/core";
 import { forgetInvite, invitedWith } from "@/lib/invite-link";
+import { afterSetUp } from "@/lib/return-to";
 import { useApp } from "@/lib/app-state";
 import { colors } from "@/design/tokens";
 import { PearlMark } from "@/components/Pearl";
@@ -32,5 +33,6 @@ export default function Index() {
   // In a browser, replacing a wallet goes by way of X and comes back here: carry on where it left.
   if (walletChangeReturned()) return <Redirect href="/setup" />;
   if (!me.deviceAttested || !me.wallet) return <Redirect href="/setup" />;
-  return <Redirect href="/mine" />;
+  // A visitor who signed in from the Node page goes back there.
+  return <Redirect href={afterSetUp()} />;
 }

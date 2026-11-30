@@ -28,12 +28,12 @@ r_i = floor(k × w_i)                          so Σ r_i ≤ E_d always
 | s, streak | +2% per consecutive day, cap +20% | |
 | n, invites | +5% for each counted invite, cap +25% | see "Invite bonus" |
 | c, contribution | **0 at launch** | cap +10% if enabled later |
-| p, mining capacity | 0 without a plan; +10% (C1) to +100% (C5) while one runs | paid in BNB on BSC; see "Mining capacity plans" |
+| p, boost | the free bonuses and the social tasks | see "Free bonuses" |
 | E_d, daily budget | 12,000,000 tLONG | from EmissionSchedule |
 | Highest launch reward | 40.02 tLONG (T3, full streak, five counted invites) | 1.6675 × b |
-| Per-user bound on-chain | 90 tLONG × (day + 1) | covers every bonus and the largest boost at their caps (1.7825 × 2 × b = 85.56) |
+| Per-user bound on-chain | 90 tLONG × (day + 1) | covers top tier, every launch bonus and the largest boost at their caps (1.15 × 1.45 × 2.24 × b = 89.64); the contribution bonus needs a lower boost cap first, and the API's health reports `reward bound` as critical if the settings could exceed it |
 
-The budget is a ceiling, not an amount shared out. While the weights of everyone mining that day add up to no more than E_d, k is 1 and every miner is paid their full weight: a bonus or a plan on one account takes nothing from another, and the rest of the day's budget is not paid to anyone. Above that, every reward is scaled by the same k. With every miner at the base weight of 24:
+The budget is a ceiling, not an amount shared out. While the weights of everyone mining that day add up to no more than E_d, k is 1 and every miner is paid their full weight: a bonus on one account takes nothing from another, and the rest of the day's budget is not paid to anyone. Above that, every reward is scaled by the same k. With every miner at the base weight of 24:
 
 | Miners that day | Paid to each | Paid in total |
 |---|---|---|
@@ -56,24 +56,16 @@ On testnet, mining does not wait for an identity check: T1 earns the full rate, 
 
 The engine also carries a gated parameter set (`VERIFICATION_GATED_PARAMS`: T1 = 0.5, held off-chain until the account verifies). It is not in use.
 
-## Mining capacity plans (paid boosts)
+## Free bonuses
 
-Miners can buy mining capacity: classes C1 to C5, each for an epoch of 7, 30 or 90 days, paid in BNB. In the code and the API a plan is called a boost. A boost multiplies the miner's weight, so it raises their share of the day's fixed budget E_d. It never raises E_d, so boosts cannot create tokens; when demand exceeds the budget, everyone else's share shrinks accordingly.
+Since 27 November 2026 the boost is earned, not bought; a boost bought before then runs to its end within the same cap. Each bonus joins the day's boost like the social tasks' bonus, so the boost cap (+124% in all) bounds them with everything else and no session can exceed the per-user bound.
 
-| Rule | Value |
-|---|---|
-| Plans at launch | 15, set by `BOOST_PLANS`: class C1 1.10×, C2 1.25×, C3 1.50×, C4 1.75×, C5 2.00×, each for 7, 30 or 90 days |
-| Prices at launch (BNB) | Daily rate per class: C1 0.0002, C2 0.0004, C3 0.0007, C4 0.001, C5 0.0013; 10% off for 30 days, 20% off for 90. So C1 for 7 days costs 0.0014 BNB, C3 for 30 days 0.0189, C5 for 90 days 0.0936. |
-| Receipt | The payment transaction on BSC (PaymentRouter emits the order ID, which it derives from the order's reference, the token and the amount), linked from the payment page |
-| Rate estimate | The app's hourly estimate includes today's plan, exactly as settlement counts it |
-| Who can buy | Accounts that earn into their entitlement (T1 and above at launch) and are not banned |
-| Payment | BNB on BSC through PaymentRouter; the boost starts once the payment is final |
-| Start | The mining day the payment was made, or right after the buyer's current boost; boosts never overlap |
-| Held or banned accounts | Earn nothing, boosted or not |
-| Refund | A boost not yet begun is cancelled; a running one ends that day; settled days stay as they were |
-| Limits | At most +100%; at most three unpaid orders per account; boosts can be bought up to a year ahead |
+| Bonus | Rule | Setting |
+|---|---|---|
+| Chain checks | +2% for each chain check the day's session counted, at most +20% (ten checks, about two and a half hours with the app open) | `CHECK_BONUS_BPS`, `CHECK_BONUS_CAP_BPS` |
+| Android app | +10% when the day's session ran on the Android app, a device its hardware attests | `ANDROID_BONUS_BPS` |
 
-Migration to mainnet counts mined tLONG pro rata, so boosted mining earns a larger migration share.
+Checks the session counts after its day is settled do not change that day. The app's estimate counts both exactly as settlement does.
 
 ## Invite bonus
 

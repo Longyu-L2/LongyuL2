@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LONGYU Genesis</title>
+    <meta name="description" content="The first collection on {{L2_NAME}}. Free to mint, one per wallet. It comes with no utility and no promises: just a record that you were here early." />
+    <meta name="theme-color" content="#FFFFFF" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src https: http://localhost:*; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'" />
+    <link rel="preload" href="./Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./Sora-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./app.css" />
+    <style>
+      /* A phone reads down: what it is, the artwork, the mint, the details. A wide screen puts the artwork
+         on the left and the rest beside it. */
+      .genesis { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "piece" "mint" "info"; gap: 16px; max-width: 560px; margin: 0 auto; }
+      @media (min-width: 900px) {
+        .genesis { max-width: none; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); grid-template-areas: "piece head" "piece mint" "piece info"; grid-template-rows: auto auto 1fr; column-gap: 40px; row-gap: 20px; align-items: start; }
+        .piece { position: sticky; top: 88px; }
+      }
+
+      .head { grid-area: head; display: grid; gap: 10px; }
+      .head h1 { font: 600 28px/1.15 var(--display); letter-spacing: -0.025em; }
+      .lede { color: var(--soft); font-size: 15px; line-height: 1.6; }
+      @media (min-width: 900px) { .head { padding-top: 4px; } .head h1 { font-size: 36px; } .lede { font-size: 16px; } }
+
+      .piece { grid-area: piece; margin: 0; }
+      .piece img { width: 100%; height: auto; aspect-ratio: 1; border-radius: 16px; background: #061A38; }
+
+      .mint { grid-area: mint; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+      .facts { display: grid; gap: 4px; }
+      .count { font: 600 22px/1.25 var(--display); letter-spacing: -0.02em; }
+      .when { font-weight: 600; font-size: 14px; }
+      .left { color: var(--soft); font-size: 14px; }
+      .left:empty { display: none; }
+      .captcha { display: flex; justify-content: center; min-height: 65px; }
+      .low { display: grid; gap: 12px; }
+      .hint.center { text-align: center; }
+      .hint:empty { display: none; }
+      .done { display: grid; gap: 12px; }
+      .done h2 { font-weight: 600; font-size: 17px; line-height: 1.4; }
+      .done h2:focus { outline: none; }
+      .done-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+      .done-row .btn { height: 44px; font-size: 15px; }
+
+      .info { grid-area: info; padding-top: 4px; padding-bottom: 4px; }
+      .info .kv a { font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <header class="bar" id="bar">
+      <div class="bar-in">
+        <a class="bar-home" href="{{HOME_HREF}}" aria-label="LONGYU Network"><img src="./lockup.svg" alt="LONGYU" width="127" height="22" /></a>
+        <nav class="bar-nav" id="menu" aria-label="Pages">
+          <a href="{{SWAP_HREF}}" data-page="swap.html">Swap</a>
+          <a href="{{LAUNCH_HREF}}" data-page="launch.html">Launch</a>
+          <a href="{{BRIDGE_HREF}}">Bridge</a>
+          <a href="{{EXPLORER_URL}}/" data-optional="EXPLORER_URL">Explorer<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 8.5 8.5 3.5M4.5 3.5h4v4" /></svg></a>
+        </nav>
+        <div class="bar-end">
+          <button class="wallet" id="wallet" type="button">Connect wallet</button>
+          <button class="toggle" id="menu-button" type="button" aria-label="Open the menu" aria-expanded="false" aria-controls="menu" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="bars" d="M4 7h16M4 12h16M4 17h16" /><path class="cross" d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="page">
+      <div class="genesis">
+        <div class="head">
+          <h1>LONGYU Genesis</h1>
+          <p class="lede" id="lede">The first collection on {{L2_NAME}}. Free to mint, one per wallet, for a short window. It comes with no utility and no promises: just a record that you were here early.</p>
+        </div>
+
+        <figure class="piece"><img src="./genesis.svg" width="1000" height="1000" alt="LONGYU Genesis: a pearl of light turning in two rings, on deep blue" fetchpriority="high" /></figure>
+
+        <section class="card mint" id="mint" aria-label="Mint">
+          <div class="facts" id="facts" hidden>
+            <p class="count num" id="count"></p>
+            <p class="when" id="when"></p>
+            <p class="left num" id="left"></p>
+          </div>
+          <p class="notice" id="closed" hidden></p>
+          <p class="notice warn" id="today" hidden></p>
+          <div class="low" id="low" hidden>
+            <p class="notice warn" id="low-text"></p>
+            <a class="btn" id="bridge" href="{{BRIDGE_HREF}}">Bridge {{NATIVE}} to {{L2_NAME}}</a>
+            <p class="hint center">This page checks again on its own once the {{NATIVE}} arrives.</p>
+          </div>
+          <div class="captcha" id="captcha" hidden></div>
+          <button class="btn" id="action" type="button" disabled>Mint</button>
+          <p class="hint center" id="note"></p>
+          <div class="status" id="status" role="status"></div>
+          <div class="error" id="error" role="alert"></div>
+          <a class="tx" id="tx" hidden target="_blank" rel="noopener noreferrer"></a>
+          <div class="done" id="done" hidden>
+            <h2 id="done-title" tabindex="-1"></h2>
+            <div class="done-row">
+              <a class="btn alt" id="done-tx" target="_blank" rel="noopener noreferrer">View transaction</a>
+              <a class="btn alt" id="done-token" target="_blank" rel="noopener noreferrer">View on explorer</a>
+            </div>
+          </div>
+        </section>
+
+        <section class="card info" aria-label="About the collection">
+          <dl class="kv">
+            <div><dt>Supply</dt><dd class="num" id="max">–</dd></div>
+            <div><dt>Limit</dt><dd>One per wallet</dd></div>
+            <div><dt>Cost</dt><dd>Free: you pay only the network fee</dd></div>
+            <div><dt>Network</dt><dd>{{L2_NAME}}</dd></div>
+            <div><dt>Contract</dt><dd><a class="mono" id="contract" target="_blank" rel="noopener noreferrer"></a></dd></div>
+          </dl>
+        </section>
+      </div>
+
+      <div class="foot" data-network="testnet"><p>Testnet tokens have no monetary value.</p></div>
+    </main>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+    <script type="module" src="./genesis.js"></script>
+  </body>
+</html>

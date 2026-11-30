@@ -28,9 +28,13 @@ export const LoginToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 /** The app's secret for one sign-in, in PKCE's alphabet and length (RFC 7636). */
 export const AppVerifier = z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/);
 /** base64url SHA-256 of the app's verifier. */
-const AppChallenge = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const AppChallenge = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
-export type LoginPurpose = "sign-in" | "wallet-change";
+/**
+ * What a visit to X is for: a sign-in, the fresh sign-in a wallet change needs, or linking a new X
+ * account to a signed-in account (wallet-auth.ts). The last two are bound to the user who started them.
+ */
+export type LoginPurpose = "sign-in" | "wallet-change" | "x-link";
 /** What started a sign-in: the phone app, or the web app in a browser (WEB_MINING). */
 export type LoginClient = "app" | "web";
 
@@ -75,6 +79,50 @@ async function issueRefresh(q: Queryable, deps: Deps, userId: string, deviceId: 
   return token;
 }
 
+/**
+ * Opens a session for the user on this install, whichever way they signed in: the install's device
+ * (one per account and install, kept on every later sign-in) and the first refresh token of a new family.
+ */
+export async function openSession(
+  q: Queryable,
+  deps: Deps,
+  p: { userId: string; platform: "ios" | "android" | "web"; installId: string },
+): Promise<{ deviceId: string; refreshToken: string }> {
+  const now = deps.clock.now();
+  const dev = await q.query<{ id: string }>(
+    `INSERT INTO devices (id, user_id, platform, install_id, created_at, last_seen_at) VALUES ($1,$2,$3,$4,$5,$5)
+     ON CONFLICT (user_id, install_id) DO UPDATE SET last_seen_at = $5 RETURNING id`,
+    [uuid(), p.userId, p.platform, p.installId, now],
+  );
+  const deviceId = dev.rows[0]!.id;
+  return { deviceId, refreshToken: await issueRefresh(q, deps, p.userId, deviceId, uuid()) };
+}
+
+/**
+ * Records a visit to X and returns the X page to send the person to. The app keeps a random verifier
+ * and sends only its hash; the ticket the callback later hands out is useless without that verifier.
+ */
+export async function beginXLogin(
+  deps: Deps,
+  p: { purpose: LoginPurpose; userId: string | null; appChallenge: string; client: LoginClient },
+): Promise<string> {
+  const state = randomToken();
+  const verifier = randomToken();
+  let authorizeUrl: string;
+  try {
+    authorizeUrl = deps.x.authorizeUrl({ state, codeChallenge: pkceChallenge(verifier) });
+  } catch {
+    throw new HttpError(503, "sign_in_unavailable");
+  }
+  const now = deps.clock.now();
+  await deps.db.query(
+    `INSERT INTO x_logins (id, state_hash, purpose, user_id, app_challenge, x_verifier, expires_at, created_at, client)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [uuid(), sha256Hex(state), p.purpose, p.userId, p.appChallenge, verifier, now + LOGIN_TTL, now, p.client],
+  );
+  return authorizeUrl;
+}
+
 export function registerAuth(app: FastifyInstance, deps: Deps): void {
   /**
    * Starts a sign-in with X (or, for a signed-in user, the fresh sign-in a wallet change needs) and
@@ -102,21 +150,7 @@ export function registerAuth(app: FastifyInstance, deps: Deps): void {
       }
       userId = user.id;
     }
-    const state = randomToken();
-    const verifier = randomToken();
-    let authorizeUrl: string;
-    try {
-      authorizeUrl = deps.x.authorizeUrl({ state, codeChallenge: pkceChallenge(verifier) });
-    } catch {
-      throw new HttpError(503, "sign_in_unavailable");
-    }
-    const now = deps.clock.now();
-    await deps.db.query(
-      `INSERT INTO x_logins (id, state_hash, purpose, user_id, app_challenge, x_verifier, expires_at, created_at, client)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [uuid(), sha256Hex(state), body.purpose, userId, body.appChallenge, verifier, now + LOGIN_TTL, now, body.client],
-    );
-    return { authorizeUrl };
+    return { authorizeUrl: await beginXLogin(deps, { purpose: body.purpose, userId, appChallenge: body.appChallenge, client: body.client }) };
   });
 
   /**
@@ -260,13 +294,7 @@ export function registerAuth(app: FastifyInstance, deps: Deps): void {
       }
       // The username and the picture can change at X; the id cannot.
       if (!created) await q.query("UPDATE users SET x_username = $1, avatar_url = $2 WHERE id = $3", [account.username, account.avatar, user.id]);
-      const dev = await q.query<{ id: string }>(
-        `INSERT INTO devices (id, user_id, platform, install_id, created_at, last_seen_at) VALUES ($1,$2,$3,$4,$5,$5)
-         ON CONFLICT (user_id, install_id) DO UPDATE SET last_seen_at = $5 RETURNING id`,
-        [uuid(), user.id, body.platform, body.installId, now],
-      );
-      const deviceId = dev.rows[0]!.id;
-      const refreshToken = await issueRefresh(q, deps, user.id, deviceId, uuid());
+      const { deviceId, refreshToken } = await openSession(q, deps, { userId: user.id, platform: body.platform, installId: body.installId });
       return { userId: user.id, deviceId, created, refreshToken };
     });
     // The transaction commits either way, so a ticket that failed a check stays used.

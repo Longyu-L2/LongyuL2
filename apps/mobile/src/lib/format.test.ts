@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boostPercent, capacityClass, compactNumber, fill, formatDuration, formatToken, formatTokenFixed, multiplier, sessionProgress, shortAddress, tierKey, tierName } from "./format.ts";
+import { boostPercent, compactNumber, fill, formatDuration, formatToken, formatTokenFixed, multiplier, sessionProgress, shortAddress, tierKey, tierName } from "./format.ts";
 
 test("formatToken", () => {
   assert.equal(formatToken("24000000000000000000"), "24");
@@ -66,10 +66,4 @@ test("compactNumber", () => {
   assert.equal(compactNumber("48213"), "48.2K");
   assert.equal(compactNumber("2000000"), "2M");
   assert.equal(compactNumber("950"), "950");
-});
-
-test("capacityClass", () => {
-  assert.equal(capacityClass("c3-30"), "C3");
-  assert.equal(capacityClass("c5-90"), "C5");
-  assert.equal(capacityClass("pro"), "PRO");
 });

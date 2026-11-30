@@ -5,15 +5,18 @@ import { getAddress, isAddress } from "viem";
 import { SESSION_LENGTH, checkSessionStart, weightOf, type Address, type Tier } from "@longyu/reward-engine";
 import { clientAddress, clientIp, assertCountryAllowed, authenticate, consumeChallenge, createChallenge, currentDay, loadUser, type Deps, type UserRow } from "../context.ts";
 import type { Queryable } from "../db/index.ts";
-import { badRequest, conflict, forbidden, notFound, toBig, uuid } from "../lib/util.ts";
+import { HttpError, badRequest, conflict, forbidden, notFound, toBig, uuid } from "../lib/util.ts";
 import { ATTESTATION_MAX_AGE } from "./auth.ts";
 import { assertDeviceNotLocked, assertWebMiningOn, loadDevice, recordAttestationFailure, tokenLooksValid } from "./device-wallet.ts";
 import type { AttestOutcome } from "../services/attestation.ts";
-import { boostOn } from "../boosts.ts";
 import { activeInvitesOf, inviteBonus } from "../invites.ts";
+import { taskBonusBps, tasksDoneOn } from "../tasks.ts";
+import { freeBonus } from "../bonuses.ts";
 import { SETTLE_GRACE_SECONDS } from "../jobs/settlement.ts";
 import type { RootInfo } from "../services/chain.ts";
 import { checkOutput, CounterSchema, PartsSchema, puzzleSolved, workRequired } from "./phone-work.ts";
+import { addressRestricted, isRestricted } from "../restrictions.ts";
+import { nodeBoostOn } from "../nodes.ts";
 
 /** One session in seven needs a human check. */
 const PULSE_ONE_IN = 7n;
@@ -30,11 +33,13 @@ interface LastSession {
   credited_day: bigint;
   chain_checks: number;
   last_checked_output: bigint | string | null;
+  platform: string | null;
 }
 
 async function lastSession(q: Queryable, userId: string): Promise<LastSession | undefined> {
   const { rows } = await q.query<LastSession>(
-    "SELECT started_at, credited_day, chain_checks, last_checked_output FROM mining_sessions WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1",
+    `SELECT m.started_at, m.credited_day, m.chain_checks, m.last_checked_output, d.platform
+     FROM mining_sessions m LEFT JOIN devices d ON d.id = m.device_id WHERE m.user_id = $1 ORDER BY m.started_at DESC LIMIT 1`,
     [userId],
   );
   return rows[0];
@@ -82,16 +87,40 @@ interface LatestStats {
   scaled: boolean;
 }
 
+/**
+ * The bought boost (bps) covering a user's mining day, or 0. Boosts bought before plans were
+ * withdrawn (27 November 2026) run to their end; this read goes once the last one has ended.
+ * Settlement reads the same rows.
+ */
+async function boostOn(q: Queryable, userId: string, day: bigint): Promise<number> {
+  const r = (await q.query<{ bps: number | null }>(
+    "SELECT max(boost_bps) AS bps FROM mining_boosts WHERE user_id = $1 AND cancelled_at IS NULL AND start_day <= $2 AND end_day > $2",
+    [userId, day],
+  )).rows[0];
+  return r?.bps ?? 0;
+}
+
 /** The newest settlement's totals; estimates are scaled the way that day was. */
 async function latestStats(q: Queryable): Promise<LatestStats | undefined> {
   return (await q.query<{ stats: LatestStats }>("SELECT stats FROM settlements ORDER BY day DESC LIMIT 1")).rows[0]?.stats;
 }
 
-/** What one session credited to `day` is expected to earn, counted exactly as settlement will count it. */
-async function estimateFor(deps: Deps, user: UserRow, streakDays: number, day: bigint, latest: LatestStats | undefined) {
-  // That day's paid capacity and invited miners count as settlement will count them.
-  const [boostBps, invites] = await Promise.all([boostOn(deps.db, user.id, day), activeInvitesOf(deps.db, deps, user.id, day)]);
-  const weight = user.banned
+/**
+ * What one session credited to `day` is expected to earn, counted exactly as settlement will count it.
+ * `session` is that day's session, for its free bonuses; null before one has started.
+ */
+async function estimateFor(deps: Deps, user: UserRow, streakDays: number, day: bigint, latest: LatestStats | undefined, session: { checks: number; platform: string | null } | null = null) {
+  // That day's boost, finished tasks and invited miners count as settlement will count them.
+  // A Node's boost: final for a closed day, and for today what its server's slots so far give.
+  const [boostBps, invites, tasksDone, nodeBps] = await Promise.all([
+    boostOn(deps.db, user.id, day),
+    activeInvitesOf(deps.db, deps, user.id, day),
+    tasksDoneOn(deps.db, user.id, day),
+    nodeBoostOn(deps.db, deps, user.id, day),
+  ]);
+  const taskBps = taskBonusBps(deps.config, tasksDone);
+  const free = freeBonus(deps.config, session);
+  const weight = user.banned || isRestricted(deps, user)
     ? 0n
     : weightOf(deps.rewards, {
         account: "0x0000000000000000000000000000000000000000",
@@ -100,10 +129,10 @@ async function estimateFor(deps: Deps, user: UserRow, streakDays: number, day: b
         activeInvites: invites,
         contributionBps: 0,
         held: false,
-        boostBps,
+        boostBps: boostBps + taskBps + free.checkBps + free.androidBps + nodeBps,
       });
   const perDay = latest?.scaled ? (weight * BigInt(latest.budget)) / BigInt(latest.totalWeight) : weight;
-  return { perDay, boostBps, invites };
+  return { perDay, boostBps, taskBps, invites, free, nodeBps };
 }
 
 /**
@@ -135,9 +164,9 @@ export async function rewardsOf(
       ? deps.db.query<{ cumulative: string }>("SELECT cumulative FROM proofs WHERE day = $1 AND address = $2", [roots.pending.day, address])
           .then((r) => (r.rows[0] ? toBig(r.rows[0].cumulative) : 0n))
       : 0n,
-    deps.db.query<{ started_at: bigint; credited_day: bigint }>(
-      `SELECT started_at, credited_day FROM mining_sessions
-       WHERE user_id = $1 AND credited_day > COALESCE((SELECT max(day) FROM settlements), -1) ORDER BY started_at`,
+    deps.db.query<{ started_at: bigint; credited_day: bigint; chain_checks: number; platform: string | null }>(
+      `SELECT m.started_at, m.credited_day, m.chain_checks, d.platform FROM mining_sessions m LEFT JOIN devices d ON d.id = m.device_id
+       WHERE m.user_id = $1 AND m.credited_day > COALESCE((SELECT max(day) FROM settlements), -1) ORDER BY m.started_at`,
       [user.id],
     ),
     outlook ?? Promise.all([streakOf(deps.db, user.id), latestStats(deps.db)]).then(([streak, latest]) => ({ streakDays: streak.streak_days, latest })),
@@ -145,7 +174,7 @@ export async function rewardsOf(
   let mining = 0n;
   let accrual: { perHour: bigint; until: bigint } | null = null;
   for (const session of open.rows) {
-    const { perDay } = await estimateFor(deps, user, view.streakDays, session.credited_day, view.latest);
+    const { perDay } = await estimateFor(deps, user, view.streakDays, session.credited_day, view.latest, { checks: session.chain_checks, platform: session.platform });
     const elapsed = now - session.started_at;
     mining += elapsed >= SESSION_LENGTH ? perDay : (perDay * elapsed) / SESSION_LENGTH;
     accrual = elapsed < SESSION_LENGTH && perDay > 0n ? { perHour: perDay / 24n, until: session.started_at + SESSION_LENGTH } : null;
@@ -157,7 +186,7 @@ export async function rewardsOf(
   if (roots.challengeDelay !== null) {
     const cleared = roots.pending ? roots.pending.postedAt + roots.challengeDelay : 0n;
     if (inPosted > paidOrPayable) unlock = { at: cleared, exact: true };
-    else if (waiting === 0n && open.rows.length > 0 && !user.banned && user.tier >= deps.rewards.entitledFromTier) {
+    else if (waiting === 0n && open.rows.length > 0 && !user.banned && !isRestricted(deps, user) && user.tier >= deps.rewards.entitledFromTier) {
       const day = open.rows.reduce((d, r) => (r.credited_day < d ? r.credited_day : d), open.rows[0]!.credited_day);
       const due = deps.schedule.startTime + (day + 1n) * 86_400n + SETTLE_GRACE_SECONDS + POSTING_ALLOWANCE;
       // A root is posted only once the one before it has cleared its window.
@@ -186,8 +215,15 @@ async function streakOf(q: Queryable, userId: string): Promise<{ streak_days: nu
 }
 
 export function registerMining(app: FastifyInstance, deps: Deps): void {
+  /** With MINING_MOVED_TO set, no session starts here. */
+  const assertMiningHere = () => {
+    const to = deps.config.MINING_MOVED_TO;
+    if (to) throw new HttpError(410, "mining_moved", `Mining has moved to LONGYU mainnet: ${to}`);
+  };
+
   app.post("/v1/mining/challenge", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => {
     const auth = await authenticate(deps, req);
+    assertMiningHere();
     assertCountryAllowed(deps, req);
     const user = await loadUser(deps.db, auth.userId);
     if (user.banned) throw forbidden("account_restricted");
@@ -215,6 +251,7 @@ export function registerMining(app: FastifyInstance, deps: Deps): void {
 
   app.post("/v1/mining/start", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => {
     const auth = await authenticate(deps, req);
+    assertMiningHere();
     assertCountryAllowed(deps, req);
     const body = z
       .object({
@@ -275,14 +312,21 @@ export function registerMining(app: FastifyInstance, deps: Deps): void {
       const index = BigInt(challenge.work_output_index);
       const parts = body.work?.parts;
       if (!parts) {
-        if (required) throw forbidden("work_required");
+        // The device could not finish its chain check: its BSC or LONGYU read failed, often a public
+        // node limiting many phones behind one mobile network's address. That is not the miner's
+        // doing, so the session starts without the check (the puzzle above still holds). A check that
+        // is sent is still held to: a wrong one is refused.
+        req.log.info({ platform: device.platform, required }, "session started without the device's chain check");
       } else {
         // BSC out of reach is our problem, not the miner's: the session starts without the check.
         const outcome = await checkOutput(deps, index, parts).catch((e: unknown) => {
           req.log.warn({ err: e }, "chain check at session start could not be completed");
           return null;
         });
-        if (outcome === "wrong") throw forbidden("chain_check_failed");
+        if (outcome === "wrong") {
+          req.log.warn({ index: String(index) }, "chain check at session start did not match");
+          throw forbidden("chain_check_failed");
+        }
         if (outcome === "match") checked = index;
       }
     }
@@ -350,7 +394,9 @@ export function registerMining(app: FastifyInstance, deps: Deps): void {
       deps.clock.now(),
       deps.schedule.startTime,
     );
-    const { perDay, boostBps, invites } = await estimateFor(deps, user, streak.streak_days, currentDay(deps), latest);
+    const today = currentDay(deps);
+    const own = last && BigInt(last.credited_day) === today ? { checks: last.chain_checks, platform: last.platform } : null;
+    const { perDay, boostBps, taskBps, invites, free, nodeBps } = await estimateFor(deps, user, streak.streak_days, today, latest, own);
     return {
       day: currentDay(deps),
       tier: user.tier,
@@ -369,6 +415,20 @@ export function registerMining(app: FastifyInstance, deps: Deps): void {
       nextAllowedAt: state.ok ? null : state.nextAllowedAt,
       estimatedPerHour: perDay / 24n,
       boostBps,
+      // What today's finished social tasks add (see tasks.ts).
+      taskBps,
+      // What a LONGYU Node adds today (nodes.ts): its server's uptime so far; fixed at settlement.
+      nodeBps,
+      // The free bonuses (bonuses.ts): what today's session has earned, and what is on offer.
+      bonuses: {
+        checks: free.checks,
+        checkBps: free.checkBps,
+        perCheckBps: deps.config.CHECK_BONUS_BPS,
+        checkCapBps: deps.config.CHECK_BONUS_CAP_BPS,
+        androidBps: free.androidBps,
+        androidOfferBps: deps.config.ANDROID_BONUS_BPS,
+        capBps: Number(deps.rewards.boostCapBps),
+      },
       // Invited accounts that count today, and what they add to the rate (see invites.ts).
       invites: inviteBonus(deps, invites),
       estimate: "Based on yesterday's participation; the final amount is fixed at settlement.",
@@ -393,13 +453,14 @@ export function registerMining(app: FastifyInstance, deps: Deps): void {
         [wallet.address],
       ),
     ]);
-    return { address: wallet.address, activeRootDay: roots.active?.day ?? null, ...rewards, claims: claims.rows };
+    return { address: wallet.address, activeRootDay: roots.active?.day ?? null, ...rewards, claims: claims.rows, restricted: isRestricted(deps, user) };
   });
 
   /** Public: the proof anyone needs to claim directly from the contract, even without LONGYU. */
   app.get("/v1/rewards/proof/:address", async (req) => {
     const { address } = z.object({ address: z.string() }).parse(req.params);
     if (!isAddress(address)) throw badRequest("address_invalid");
+    if (await addressRestricted(deps, address)) throw notFound("no_entitlement");
     const day = await activeRootDay(deps);
     if (day === null) throw notFound("no_active_root");
     const row = (await deps.db.query<{ cumulative: string; proof: string[] }>(
@@ -419,7 +480,9 @@ export function registerMining(app: FastifyInstance, deps: Deps): void {
 
   app.post("/v1/rewards/claim", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) => {
     const auth = await authenticate(deps, req);
-    if ((await loadUser(deps.db, auth.userId)).banned) throw forbidden("account_restricted");
+    const user = await loadUser(deps.db, auth.userId);
+    if (user.banned) throw forbidden("account_restricted");
+    if (isRestricted(deps, user)) throw forbidden("restricted_for_behaviour");
     const wallet = (await deps.db.query<{ address: Address }>("SELECT address FROM wallets WHERE user_id = $1", [auth.userId])).rows[0];
     if (!wallet) throw forbidden("wallet_required");
     const activeDay = await activeRootDay(deps);

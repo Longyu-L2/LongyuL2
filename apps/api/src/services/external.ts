@@ -1,8 +1,9 @@
-/** Small adapters for outside services: captcha, X sign-in, ops notices, push, identity verification, file storage. */
+/** Small adapters for outside services: captcha, X sign-in, ops notices, push, web push, identity verification, file storage. */
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize, sep } from "node:path";
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import webpush from "web-push";
 
 // ------------------------------------------------------------------ captcha
 
@@ -241,6 +242,44 @@ export function expoPush(fetchImpl: typeof fetch = fetch): PushSender {
           headers: { "content-type": "application/json", accept: "application/json" },
           body: JSON.stringify(messages.slice(i, i + 100)),
         });
+      }
+    },
+  };
+}
+
+// ----------------------------------------------------------------- web push
+
+/** A browser's push subscription: its push service's address and the keys a message is encrypted to. */
+export interface WebPushTarget {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+}
+
+/** Reminders to browsers (Web Push). Phones are reminded by the app itself (apps/mobile/src/lib/reminders.ts). */
+export interface WebPushSender {
+  /** "gone" when the push service says the subscription is no more (404 or 410): it can be deleted. */
+  send(to: WebPushTarget, payload: string): Promise<"sent" | "gone">;
+}
+
+/** A reminder that has not reached the browser in this long is dropped by its push service. */
+const WEB_PUSH_TTL = 12 * 3600;
+
+/** Web Push signed with the VAPID key pair; the payload is encrypted to the browser (RFC 8291). */
+export function webPushSender(o: { publicKey: string; privateKey: string; subject: string }): WebPushSender {
+  const vapidDetails = { subject: o.subject, publicKey: o.publicKey, privateKey: o.privateKey };
+  return {
+    async send(to, payload) {
+      try {
+        await webpush.sendNotification({ endpoint: to.endpoint, keys: { p256dh: to.p256dh, auth: to.auth } }, payload, {
+          vapidDetails, TTL: WEB_PUSH_TTL, timeout: 10_000,
+        });
+        return "sent";
+      } catch (e) {
+        const status = (e as { statusCode?: unknown }).statusCode;
+        if (status === 404 || status === 410) return "gone";
+        // The error can carry the endpoint and the request's headers: only the status or kind goes on.
+        throw new Error(`web push failed: ${typeof status === "number" ? status : (e as Error).name}`);
       }
     },
   };

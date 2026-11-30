@@ -3,11 +3,13 @@
  * with every root after it, before any withdrawal can be finalized against it. The honest proposer then
  * posts the right root again.
  * - Its own node derives the chain from the batches on BSC and trusts nothing the sequencer says; where
- *   it has reached a root's block, its answer decides.
- * - Where it has not, the root is rebuilt from a LONGYU RPC's data instead (the sequencer's: it catches
- *   a root posted with a stolen proposer key, not a lying sequencer).
- * - A root neither can check by the time it is close to finalizing is deleted too: one for a block that
- *   was never batched could otherwise finalize unchecked, and deleting a right root only costs a re-post.
+ *   it has reached a root's block, its answer decides, and only its "right" is remembered.
+ * - Where it has not, the root is rebuilt from a LONGYU RPC's data (the sequencer's). A mismatch there
+ *   is a root posted with a stolen proposer key, and it is deleted. A match only postpones: the RPC
+ *   could be lying with the proposer (unless FALLBACK_CONFIRMS says otherwise, as on the testnet).
+ * - Anything else (a source that errs, answers two different roots, or has not reached the block) is
+ *   unchecked, and a root still unchecked by its own node close to finalizing is deleted: deleting a
+ *   right root only costs a re-post, a wrong one finalizing costs the bridge.
  */
 import type { Hex } from "viem";
 import type { Check, Log } from "./checks.ts";
@@ -44,6 +46,13 @@ export interface ChallengerDeps {
   checked: Set<string>;
   /** A root still unchecked this close to finalizing is deleted. At most half the wait is used. */
   lateSeconds: bigint;
+  /** A match from the LONGYU RPC counts as checked (testnet only: the RPC is the sequencer's). */
+  fallbackConfirms?: boolean;
+  /**
+   * A root waits this long for this node before that is a warning. A root posted moments ago is
+   * normally ahead of the node until the node reads the batch for it, which takes seconds.
+   */
+  warnAfterSeconds?: bigint;
   log: Log;
 }
 
@@ -51,6 +60,29 @@ export interface ChallengerDeps {
 const MAX_OPEN = 200;
 
 const same = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
+const reason = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+
+type Verdict = { kind: "right" } | { kind: "wrong"; expected: Hex } | { kind: "unsure"; twice: boolean; why: string };
+
+/** One source's verdict on a posted root. An error is no answer; two different answers are no answer either. */
+async function judge(source: VerifierView, block: bigint, posted: Hex): Promise<Verdict> {
+  let first: Hex;
+  try {
+    first = await source.outputAt(block);
+  } catch (e) {
+    return { kind: "unsure", twice: false, why: reason(e) };
+  }
+  if (same(first, posted)) return { kind: "right" };
+  // Asked twice: a source that answers two different roots for one block is not trusted to delete.
+  let again: Hex;
+  try {
+    again = await source.outputAt(block);
+  } catch (e) {
+    return { kind: "unsure", twice: false, why: reason(e) };
+  }
+  if (!same(again, first)) return { kind: "unsure", twice: true, why: "two different roots" };
+  return { kind: "wrong", expected: first };
+}
 
 export async function checkOutputs(d: ChallengerDeps): Promise<Check> {
   const name = "state roots on BSC";
@@ -78,49 +110,96 @@ export async function checkOutputs(d: ChallengerDeps): Promise<Check> {
     return { name, status: "critical", detail: `More than ${MAX_OPEN} state roots are waiting to finalize; the older ones are not checked. Check the proposer.` };
   }
 
-  const own = open.length > 0 ? await d.verifier.safeHead() : 0n;
+  // A source that does not answer counts as not having reached any block.
+  let ownError: string | null = null;
+  const own = open.length > 0 ? await d.verifier.safeHead().catch((e: unknown) => ((ownError = reason(e)), -1n)) : 0n;
+  if (ownError) d.log("node_unanswered", { error: ownError });
   const rpc = open.length > 0 && d.fallback ? await d.fallback.safeHead().catch(() => -1n) : -1n;
+  let right = 0;
+  let rpcOnly = 0;
   let waiting = 0;
+  let twice = false;
   for (const { index, o } of open) {
     const key = `${index}:${o.outputRoot.toLowerCase()}`;
-    if (d.checked.has(key)) continue;
-    const source = o.l2BlockNumber <= own ? d.verifier : d.fallback && o.l2BlockNumber <= rpc ? d.fallback : null;
-    let verdict: string | null = null;
-    if (source) {
-      const expected = await source.outputAt(o.l2BlockNumber);
-      if (same(expected, o.outputRoot)) {
-        d.checked.add(key);
-        continue;
-      }
-      // Asked twice: a source that answers two different roots for one block is not trusted to delete.
-      const again = await source.outputAt(o.l2BlockNumber);
-      if (!same(again, expected)) {
-        return { name, status: "critical", detail: `${source === d.verifier ? "This node" : "The LONGYU RPC"} gave two different roots for L2 block ${o.l2BlockNumber}; state root ${index} was not judged.` };
-      }
-      verdict = `does not match ${source === d.verifier ? "this node" : "the LONGYU RPC"}`;
-      d.log("wrong_state_root", { index: String(index), l2Block: String(o.l2BlockNumber), posted: o.outputRoot, expected });
-    } else if (o.timestamp + period - now <= late) {
-      verdict = `could not be checked before it finalizes (this node is at block ${own})`;
-      d.log("unchecked_state_root", { index: String(index), l2Block: String(o.l2BlockNumber), own: String(own), rpc: String(rpc) });
-    } else {
-      waiting++;
+    if (d.checked.has(key)) {
+      right++;
       continue;
     }
-    if (!d.oracle.deleteL2Outputs) {
-      return { name, status: "critical", detail: `State root ${index} (L2 block ${o.l2BlockNumber}) ${verdict}, and the challenger key is not set: delete it by hand before it finalizes.` };
+    const block = o.l2BlockNumber;
+    let verdict: string | null = null;
+    let matchedRpc = false;
+    if (block <= own) {
+      const v = await judge(d.verifier, block, o.outputRoot);
+      if (v.kind === "right") {
+        d.checked.add(key);
+        right++;
+        continue;
+      }
+      if (v.kind === "wrong") {
+        verdict = "does not match this node";
+        d.log("wrong_state_root", { index: String(index), l2Block: String(block), posted: o.outputRoot, expected: v.expected, source: "node" });
+      } else {
+        twice ||= v.twice;
+        d.log("state_root_unjudged", { index: String(index), l2Block: String(block), source: "node", why: v.why });
+      }
     }
-    const tx = await d.oracle.deleteL2Outputs(index);
+    if (!verdict && d.fallback && block <= rpc) {
+      const v = await judge(d.fallback, block, o.outputRoot);
+      if (v.kind === "right") {
+        if (d.fallbackConfirms) {
+          d.checked.add(key);
+          right++;
+          continue;
+        }
+        matchedRpc = true;
+      } else if (v.kind === "wrong") {
+        verdict = "does not match the LONGYU RPC";
+        d.log("wrong_state_root", { index: String(index), l2Block: String(block), posted: o.outputRoot, expected: v.expected, source: "rpc" });
+      } else {
+        twice ||= v.twice;
+        d.log("state_root_unjudged", { index: String(index), l2Block: String(block), source: "rpc", why: v.why });
+      }
+    }
+    if (!verdict) {
+      if (o.timestamp + period - now > late) {
+        if (matchedRpc) rpcOnly++;
+        else waiting++;
+        continue;
+      }
+      verdict = matchedRpc
+        ? `was confirmed only by the LONGYU RPC, not by this node (at block ${own}), before it finalizes`
+        : `could not be checked before it finalizes (this node is at block ${own})`;
+      d.log("unchecked_state_root", { index: String(index), l2Block: String(block), own: String(own), rpc: String(rpc), rpcMatched: matchedRpc });
+    }
+    const due = new Date(Number(o.timestamp + period) * 1000).toISOString();
+    if (!d.oracle.deleteL2Outputs) {
+      return { name, status: "critical", detail: `State root ${index} (L2 block ${block}) ${verdict}, and the challenger key is not set: delete it by hand before ${due}.` };
+    }
+    let tx: Hex;
+    try {
+      tx = await d.oracle.deleteL2Outputs(index);
+    } catch (e) {
+      d.log("delete_failed", { index: String(index), error: reason(e) });
+      return { name, status: "critical", detail: `State root ${index} (L2 block ${block}) ${verdict}, and deleting it failed: delete it by hand before ${due}.` };
+    }
     d.log("state_roots_deleted", { from: String(index), tx });
     for (const k of [...d.checked]) if (BigInt(k.split(":")[0]!) >= index) d.checked.delete(k);
-    return { name, status: "critical", detail: `State root ${index} (L2 block ${o.l2BlockNumber}) ${verdict}. Deleted it and every later one in ${tx}.` };
+    return { name, status: "critical", detail: `State root ${index} (L2 block ${block}) ${verdict}. Deleted it and every later one in ${tx}.` };
   }
-  const checkedNow = open.length - waiting;
-  // Roots checked from the RPC count as checked, but the own node being behind is itself worth seeing.
+  if (open.length === 0) return { name, status: "ok", detail: "No root waiting to finalize." };
   const ownBehind = open.some((x) => x.o.l2BlockNumber > own);
-  const behind = ownBehind ? `; this node is behind (at block ${own}), so roots past it are checked from the LONGYU RPC` : "";
+  // Only a root this node has kept waiting is worth a warning; a fresh one is checked on a later run.
+  const warnAfter = d.warnAfterSeconds;
+  const kept = warnAfter === undefined || open.some(({ index, o }) => !d.checked.has(`${index}:${o.outputRoot.toLowerCase()}`) && now - o.timestamp >= warnAfter);
+  const parts = [`${right} of ${open.length} waiting roots checked and right`];
+  if (rpcOnly) parts.push(`${rpcOnly} so far confirmed only by the LONGYU RPC`);
+  if (waiting) parts.push(`${waiting} not checked yet`);
+  if (ownError) parts.push("this node did not answer");
+  else if (ownBehind) parts.push(`this node is behind (at block ${own})`);
+  if (twice) parts.push("a source gave two different roots for one block");
   return {
     name,
-    status: ownBehind ? "warning" : "ok",
-    detail: open.length === 0 ? "No root waiting to finalize." : `${checkedNow} of ${open.length} waiting roots checked and right${behind}${waiting ? `; ${waiting} not reachable yet` : ""}.`,
+    status: twice ? "critical" : ownError || ((ownBehind || waiting || rpcOnly) && kept) ? "warning" : "ok",
+    detail: `${parts.join("; ")}.`,
   };
 }

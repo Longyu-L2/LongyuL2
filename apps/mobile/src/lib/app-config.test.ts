@@ -36,6 +36,8 @@ test("variants: development installs beside the store app; testnet and productio
     for (const p of ["READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES"]) assert.ok(RELEASE_BLOCKED_PERMISSIONS.includes(`android.permission.${p}`), p);
     // Android 14 and later refuse the screen-capture package's start-up registration without this one.
     assert.ok(!RELEASE_BLOCKED_PERMISSIONS.includes("android.permission.DETECT_SCREEN_CAPTURE"));
+    // Session reminders: Android 13 and later ask for this one, and a phone that restarts sets its reminder again with the other.
+    for (const p of ["POST_NOTIFICATIONS", "RECEIVE_BOOT_COMPLETED"]) assert.ok(!RELEASE_BLOCKED_PERMISSIONS.includes(`android.permission.${p}`), p);
     assert.equal(c.ios?.entitlements?.["com.apple.developer.devicecheck.appattest-environment"], "production");
     assert.deepEqual(c.extra, { eas: { projectId: "p" }, variant: v });
   }

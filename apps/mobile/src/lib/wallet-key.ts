@@ -2,35 +2,15 @@
  * Which wallet key this device keeps, and for whom. A key is stored under its account's own name,
  * and only when it is that account's wallet (or the account has none yet). Nothing here sends a
  * key anywhere. No native imports, so the unit tests run it.
+ *
+ * The web app reaches this file through load-crypto.ts only; the parts that need no viem are in
+ * wallet-base.ts, for the screens.
  */
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import type { Hex } from "viem";
+import { isWalletOf, readKey, walletKeyName, type KeyStore, type WalletOwner } from "./wallet-base";
 
-/** The account a key is kept for: its id names the stored key, its linked wallet says which key belongs. */
-export interface WalletOwner {
-  id: string;
-  wallet: string | null;
-}
-
-/** Where a device keeps keys. `set` fails when the value was not kept. */
-export interface KeyStore {
-  get(name: string): Promise<string | null>;
-  set(name: string, value: string): Promise<void>;
-  remove(name: string): Promise<void>;
-}
-
-/** A typed or stored private key without the space around it; null when it is not one. */
-export function readKey(text: string | null | undefined): Hex | null {
-  const key = (text ?? "").trim();
-  return /^0x[0-9a-fA-F]{64}$/.test(key) ? (key as Hex) : null;
-}
-
-/** The storage name of an account's key: two accounts on one device never share one. */
-export function walletKeyName(base: string, owner: WalletOwner): string {
-  return `${base}.${owner.id.replace(/[^A-Za-z0-9._-]/g, "_")}`;
-}
-
-export const isWalletOf = (owner: WalletOwner, address: string): boolean => owner.wallet?.toLowerCase() === address.toLowerCase();
+export { clearCopiedKey, isWalletOf, readKey, walletKeyName, type Clipboard, type KeyStore, type WalletOwner } from "./wallet-base";
 
 export type CheckedKey = { key: Hex; account: PrivateKeyAccount } | { error: "invalid_key" | "different_wallet" };
 
@@ -70,19 +50,4 @@ export async function exportableKey(store: KeyStore, base: string, owner: Wallet
   const key = await storedKey(store, base, owner);
   if (!key) return null;
   return owner.wallet === null || isWalletOf(owner, privateKeyToAccount(key).address) ? key : null;
-}
-
-/** A clipboard, as far as taking a copied key out of it again needs one. */
-export interface Clipboard {
-  getStringAsync(): Promise<string>;
-  setStringAsync(text: string): Promise<unknown>;
-}
-
-/** Empties the clipboard when it still holds the key, and leaves anything copied since alone. */
-export async function clearCopiedKey(clipboard: Clipboard, key: string): Promise<void> {
-  try {
-    if ((await clipboard.getStringAsync()) === key) await clipboard.setStringAsync("");
-  } catch {
-    // The clipboard could not be read (a browser may refuse): it is left as it is.
-  }
 }

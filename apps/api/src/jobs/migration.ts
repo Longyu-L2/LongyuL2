@@ -69,7 +69,7 @@ export async function computeMigration(
     id: string; tier: number; banned: boolean; country: string | null; wallet: string | null; days: bigint; on_hold: boolean;
     babt_key: string | null;
   }>(
-    `SELECT u.id, u.tier, u.banned, u.country, w.address AS wallet,
+    `SELECT u.id, u.tier, (u.banned OR u.restricted_at IS NOT NULL) AS banned, u.country, w.address AS wallet,
             (SELECT count(*) FROM mining_sessions m WHERE m.user_id = u.id AND m.credited_day <= $1)::bigint AS days,
             (SELECT v.unique_key FROM verifications v
              WHERE v.user_id = u.id AND v.status = 'approved' AND v.provider = 'babt'

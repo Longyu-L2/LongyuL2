@@ -53,7 +53,7 @@ interface AppState {
 const Ctx = createContext<AppState | null>(null);
 
 /** What the first screens show: asked for as soon as the session is known, not when each screen opens. */
-const FIRST = ["/v1/mining/status", "/v1/rewards", "/v1/boosts", "/v1/stats", "/v1/leaderboard"];
+const FIRST = ["/v1/mining/status", "/v1/rewards", "/v1/stats", "/v1/leaderboard"];
 
 /** A value kept from the last launch, or null when it is missing or no longer reads as one. */
 function kept<T extends object>(text: string | null, has: keyof T & string): T | null {

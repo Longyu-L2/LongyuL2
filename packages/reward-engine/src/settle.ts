@@ -118,6 +118,11 @@ export interface SettleOutput {
   dataHash: `0x${string}`;
   tree: RewardTree | null;
   stats: SettleStats;
+  /**
+   * What each miner earned on the day, as step 4 added it to the ledger (entitled, or held back
+   * until the entitled tier). Not part of the root or the data file.
+   */
+  rewards: { account: Address; amount: bigint }[];
 }
 
 function cloneAccount(a: AccountState): AccountState {
@@ -257,8 +262,10 @@ export function settleDay(prev: LedgerState, input: SettleInput): SettleOutput {
   const result = computeDay(params, dailyBudget(schedule, day), miners);
   let toEntitlement = 0n;
   let toPending = 0n;
+  const earned: { account: Address; amount: bigint }[] = [];
   for (const r of result.rewards) {
     if (r.reward === 0n) continue;
+    earned.push({ account: r.account, amount: r.reward });
     const a = account(accounts, r.account);
     if (r.tier >= params.entitledFromTier) {
       a.cumulative += r.reward;
@@ -378,5 +385,6 @@ export function settleDay(prev: LedgerState, input: SettleInput): SettleOutput {
     dataHash: hashJson(dataJson),
     tree,
     stats,
+    rewards: earned,
   };
 }

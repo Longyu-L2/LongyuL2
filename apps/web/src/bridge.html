@@ -54,6 +54,8 @@
 
       .details { padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--raise); }
 
+      .finish-note { color: var(--soft); font-size: 13px; }
+
       #history { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
       #history .card-head { margin-bottom: 0; }
       .track { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
@@ -145,11 +147,14 @@
             <div class="panel-foot"><span class="num">Balance <span id="balance">–</span></span><span id="quick" hidden><button type="button" class="text-btn" data-share="100">Max</button></span></div>
           </div>
 
+          <p class="finish-note" id="finish" hidden><span id="finish-note"></span></p>
+
           <dl class="details">
             <div><dt>Route</dt><dd id="route">{{L1_NAME}} → LONGYU</dd></div>
             <div id="to-row" hidden><dt>To</dt><dd class="mono" id="to"></dd></div>
             <div id="prove-row" hidden><dt>Ready to prove</dt><dd id="prove-eta">–</dd></div>
             <div id="wait-row" hidden><dt>Then wait</dt><dd id="wait-eta">–</dd></div>
+            <div id="fee-row" hidden><dt>Bridge fee</dt><dd id="fee">–</dd></div>
             <div><dt id="eta-label">Time</dt><dd id="eta">–</dd></div>
             <div><dt>Gas</dt><dd id="gas">On {{L1_SHORT}}</dd></div>
           </dl>

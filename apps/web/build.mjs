@@ -1,6 +1,6 @@
 // Bundles the claim page (src/main.ts), the pay page (src/pay.ts), the bridge page (src/bridge.ts), the swap
-// page (src/swap.ts), the launch page (src/launch.ts) and the Safe page (src/safe.ts) into dist/ with the API
-// URL baked in. Usage: API_URL=https://api.example node build.mjs
+// page (src/swap.ts), the launch page (src/launch.ts), the LONGYU Genesis page (src/genesis.ts) and the Safe
+// page (src/safe.ts) into dist/ with the API URL baked in. Usage: API_URL=https://api.example node build.mjs
 // (node build.mjs --out <folder> writes somewhere other than dist/).
 //
 // NETWORK picks the network the pages are for: testnet (the default) or mainnet. Its profile in
@@ -42,17 +42,30 @@
 // The Safe page reads L2_RPC_URL, L1_RPC_URL and EXPLORER_URL. It holds no contract address: a signer types
 // the Safe's address or opens a link that carries it.
 //
+// The LONGYU Genesis page (the free mint) is built only when GENESIS_ADDRESS is set. It reads the collection
+// at L2_RPC_URL, asks API_URL for each mint pass (after Cloudflare's human check, with the profile's site key)
+// and links EXPLORER_URL and the bridge (BRIDGE_URL). A value that is set and is not an address stops the build.
+//   PAYMENT_ROUTER      The PaymentRouter on BNB Smart Chain: the only contract the pay page pays, whatever the
+//                       API's answer names (unset: the pay page refuses every payment)
+//   GENESIS_ADDRESS     LONGYU Genesis (LongyuGenesis) on LONGYU (optional)
+//   HUMAN_CHECK_OFF     true: the Genesis page asks for passes without Cloudflare's human check; set it
+//                       only together with the API's own HUMAN_CHECK_OFF=true
+//
 // API_URL, L2_RPC_URL and L1_RPC_URL are also written into the pages' Content-Security-Policy: the pay, bridge,
-// swap and Safe pages may send requests to those addresses and to no other. One that is set and is not an
-// https address (http only on localhost) stops the build. The swap and launch pages show token logos
+// swap, Genesis and Safe pages may send requests to those addresses and to no other. One that is set and is
+// not an https address (http only on localhost) stops the build. The swap and launch pages show token logos
 // from API_URL (and the launch page uploads them there), so their policy names it for images too.
 //
-// The swap, launch and bridge pages share a bar that links each other, the explorer (EXPLORER_URL) and
-// the site (SITE_URL). Where they have names of their own, the bar and the landing and developer pages
-// link those: Swap to DEX_URL/, Launch to DEX_URL/launch, Bridge to BRIDGE_URL/ (the server's HOST_PAGES
-// serves them there). Unset, the links stay as they were.
+// The swap, launch, bridge and Genesis pages share a bar that links the first three, the explorer
+// (EXPLORER_URL) and the site (SITE_URL). Where they have names of their own, the bar and the landing and
+// developer pages link those: Swap to DEX_URL/, Launch to DEX_URL/launch, Bridge to BRIDGE_URL/ (the
+// server's HOST_PAGES serves them there). Unset, the links stay as they were.
 //   DEX_URL             https://dex.longyu.network (optional)
 //   BRIDGE_URL          https://bridge.longyu.network (optional)
+//
+// The blog (src/blog/) is built on mainnet with the landing page, when BLOG_URL is set: its index, its posts
+// and their RSS feed, with the build's addresses written in, served on the names in the server's BLOG_HOSTS.
+//   BLOG_URL            The blog's own address, https://blog.longyu.network
 //
 // The landing page (src/landing.html) and the developer page (src/developers.html), served on the names in
 // the server's LANDING_HOSTS, link to everything else, so they are built only when all of these are set:
@@ -60,7 +73,7 @@
 // at L2_RPC_URL and sends requests nowhere else; the developer page sends none.
 //   SITE_URL            The landing page's own address, https://longyu.network
 //   APP_URL             These pages' address, https://testnet.longyu.network
-//   GITHUB_URL, X_URL   Links that show only when they are set (optional)
+//   GITHUB_URL, X_URL, TELEGRAM_URL   Links that show only when they are set (optional)
 // The developer page lists L2_TOKEN, SWAP_ROUTER, SWAP_FACTORY, TOKEN_LAUNCHER, L1_STANDARD_BRIDGE, L1_PORTAL
 // and L1_TOKEN, each only when it is set.
 import { build } from "esbuild";
@@ -78,27 +91,36 @@ export function profileFor(network) {
 }
 
 /** Every page a build can make. */
-const PAGES = ["index.html", "pay.html", "bridge.html", "swap.html", "launch.html", "safe.html"];
+const PAGES = ["index.html", "pay.html", "bridge.html", "swap.html", "launch.html", "safe.html", "faucet.html", "genesis.html"];
 
 /**
  * The pages a network's build makes: the swap page only where it is open, the launch page only when
- * TOKEN_LAUNCHER is set. A TOKEN_LAUNCHER that is not an address throws.
+ * TOKEN_LAUNCHER is set, the Genesis page only when GENESIS_ADDRESS is set. A TOKEN_LAUNCHER or a
+ * GENESIS_ADDRESS that is not an address throws.
  */
 export function pagesFor(profile, settings = {}) {
   const launcher = (settings.TOKEN_LAUNCHER ?? "").trim();
   if (launcher && !/^0x[0-9a-fA-F]{40}$/.test(launcher)) throw new Error("TOKEN_LAUNCHER must be a contract address");
-  return PAGES.filter((page) => (page !== "swap.html" || profile.swap) && (page !== "launch.html" || launcher !== ""));
+  const genesis = (settings.GENESIS_ADDRESS ?? "").trim();
+  if (genesis && !/^0x[0-9a-fA-F]{40}$/.test(genesis)) throw new Error("GENESIS_ADDRESS must be a contract address");
+  return PAGES.filter((page) => (page !== "swap.html" || profile.swap) && (page !== "launch.html" || launcher !== "") && (page !== "faucet.html" || Boolean(profile.faucet)) && (page !== "genesis.html" || genesis !== ""));
 }
 
 /** The BSC testnet node the bridge and Safe pages read when L1_RPC_URL is empty: DEFAULT_L1_RPC in src/bridge-core.ts. */
 export const DEFAULT_L1_RPC = PROFILES.testnet.l1.rpc;
 
 // The settings that hold the addresses each page's script sends requests to. A wallet is reached inside
-// the browser and is not one of them. The claim page (index.html) is not listed: it reads the chain at
-// the RPC address in the API's answer and the reward data at an address recorded on chain, neither
-// known here, so its policy stays as index.html has it.
+// the browser and is not one of them. The claim page (index.html) reads the RPC address in the API's
+// answer, which is the public RPC (L2_RPC_URL), and the reward data from the API's own data files.
 const CONTACTS = {
+  // Claim: the API (its data files are served from it too) and the RPC it names, which is the public one.
+  "index.html": ["API_URL", "L2_RPC_URL"],
   "pay.html": ["API_URL"],
+  // The faucet asks the API; Cloudflare's human check is named in the page's own policy.
+  "faucet.html": ["API_URL"],
+  // The Genesis page reads the collection at the RPC and asks the API for mint passes; like the
+  // faucet's, its human check is named in the page's own policy.
+  "genesis.html": ["L2_RPC_URL", "API_URL"],
   "bridge.html": ["L2_RPC_URL", "L1_RPC_URL"],
   "swap.html": ["L2_RPC_URL", "API_URL"],
   "launch.html": ["L2_RPC_URL", "API_URL"],
@@ -121,6 +143,7 @@ const IMAGES = {
   "swap.html": ["API_URL", "data:"],
   "launch.html": ["API_URL", "blob:", "data:"],
   "bridge.html": ["data:"],
+  "genesis.html": ["data:"],
 };
 
 /**
@@ -186,7 +209,7 @@ export function publishedPage(page, html, settings, profile = PROFILES.testnet) 
 }
 
 // The pages with the shared bar, and the optional names of their own.
-export const SHELL_PAGES = ["swap.html", "launch.html", "bridge.html"];
+export const SHELL_PAGES = ["swap.html", "launch.html", "bridge.html", "genesis.html"];
 const SHELL_SITES = ["DEX_URL", "BRIDGE_URL"];
 
 /**
@@ -240,7 +263,7 @@ export function shellPage(html, settings, page) {
 // The addresses the landing page links to: each is a site's address with nothing after it.
 const LANDING_SITES = ["SITE_URL", "APP_URL", "MINE_URL", "EXPLORER_URL"];
 // Links the landing page shows only when they are set.
-const LANDING_LINKS = ["GITHUB_URL", "X_URL"];
+const LANDING_LINKS = ["GITHUB_URL", "X_URL", "TELEGRAM_URL"];
 // Contract addresses the developer page lists, each only when it is set.
 const LANDING_ADDRESSES = ["L2_TOKEN", "SWAP_ROUTER", "SWAP_FACTORY", "TOKEN_LAUNCHER", "L1_STANDARD_BRIDGE", "L1_PORTAL", "L1_TOKEN"];
 
@@ -340,6 +363,24 @@ export function landingPage(html, settings, page = "landing.html", profile = PRO
   });
 }
 
+/** The blog's sources (src/blog/) and the names they are built as (BLOG_FILES in server.mjs). */
+export const BLOG_PAGES = { "index.html": "blog.html", "mainnet-is-live.html": "blog-mainnet-is-live.html", "building-on-longyu.html": "blog-building-on-longyu.html", "rss.xml": "blog-rss.xml" };
+
+/**
+ * The blog's pages and feed with the build's addresses written in, the landing page's and BLOG_URL,
+ * which must be an https address with no path. Null when the landing page's addresses are not all set.
+ */
+export function blogPages(read, settings, blogUrl, profile = PROFILES.mainnet) {
+  const url = httpsAddress("BLOG_URL", blogUrl.trim(), true);
+  const built = [];
+  for (const [source, name] of Object.entries(BLOG_PAGES)) {
+    const page = landingPage(read(source).replaceAll("{{BLOG_URL}}", url), settings, name, profile);
+    if (page === null) return null;
+    built.push([name, page]);
+  }
+  return built;
+}
+
 /** The settings of one network that cannot be another's: CHAIN_ID, when set, is the profile's LONGYU. */
 export function checkNetwork(settings, profile) {
   const chainId = (settings.CHAIN_ID ?? "").trim();
@@ -352,10 +393,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const outAt = process.argv.indexOf("--out");
   const out = outAt > 0 && process.argv[outAt + 1] ? process.argv[outAt + 1] : "dist";
   const apiUrl = process.env.API_URL ?? "http://localhost:8080";
+  const paymentRouter = env("PAYMENT_ROUTER");
+  if (paymentRouter && !/^0x[0-9a-fA-F]{40}$/.test(paymentRouter)) throw new Error("PAYMENT_ROUTER must be a contract address");
   checkNetwork({ CHAIN_ID: env("CHAIN_ID") }, profile);
   // Before anything is bundled: a bad address stops the build here.
   const settings = { API_URL: apiUrl, L2_RPC_URL: env("L2_RPC_URL"), L1_RPC_URL: env("L1_RPC_URL") };
-  const made = pagesFor(profile, { TOKEN_LAUNCHER: env("TOKEN_LAUNCHER") });
+  const made = pagesFor(profile, { TOKEN_LAUNCHER: env("TOKEN_LAUNCHER"), GENESIS_ADDRESS: env("GENESIS_ADDRESS") });
   const shellSettings = { SITE_URL: env("SITE_URL"), EXPLORER_URL: env("EXPLORER_URL"), DEX_URL: env("DEX_URL"), BRIDGE_URL: env("BRIDGE_URL") };
   const pages = made.map((page) => {
     const source = readFileSync(`src/${page}`, "utf8");
@@ -373,6 +416,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     NATIVE_SYMBOL: env("NATIVE_SYMBOL"),
     GITHUB_URL: env("GITHUB_URL"),
     X_URL: env("X_URL"),
+    TELEGRAM_URL: env("TELEGRAM_URL"),
     L2_TOKEN: env("L2_TOKEN"),
     SWAP_ROUTER: env("SWAP_ROUTER"),
     SWAP_FACTORY: env("SWAP_FACTORY"),
@@ -389,6 +433,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const developers = landingPage(readFileSync("src/developers.html", "utf8"), landingSettings, "developers.html", profile);
     pages.push(["developers.html", publishedPage("developers.html", developers, settings, profile)]);
   }
+  const blog = profile.network === "mainnet" && landing !== null && env("BLOG_URL").trim()
+    ? blogPages((source) => readFileSync(`src/blog/${source}`, "utf8"), landingSettings, env("BLOG_URL"), profile)
+    : null;
+  if (blog) pages.push(...blog);
   mkdirSync(out, { recursive: true });
   await build({
     entryPoints: {
@@ -397,6 +445,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       bridge: "src/bridge.ts",
       ...(made.includes("swap.html") ? { swap: "src/swap.ts" } : {}),
       ...(made.includes("launch.html") ? { launch: "src/launch.ts" } : {}),
+      ...(made.includes("faucet.html") ? { faucet: "src/faucet.ts" } : {}),
+      ...(made.includes("genesis.html") ? { genesis: "src/genesis.ts" } : {}),
       safe: "src/safe.ts",
       ...(landing === null ? {} : { landing: "src/landing.ts", developers: "src/developers.ts" }),
     },
@@ -410,6 +460,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       __NETWORK__: JSON.stringify(profile.network),
       __PROFILE__: JSON.stringify(profile),
       __API_URL__: JSON.stringify(apiUrl),
+      // The only contract the pay page pays (src/pay-core.ts paymentProblem). Unset: the page pays nothing.
+      __PAYMENT_ROUTER__: JSON.stringify(paymentRouter),
       // Baked-in network details so the page still works when the API is down.
       __FALLBACK_NETWORK__: JSON.stringify(process.env.CHAIN_ID ? {
         chainId: process.env.CHAIN_ID,
@@ -456,6 +508,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         // Where token logos are read and set.
         apiUrl,
       }),
+      // Checked by parseGenesisConfig in src/genesis-core.ts.
+      __GENESIS_CONFIG__: JSON.stringify({
+        contract: env("GENESIS_ADDRESS"),
+        rpcUrl: env("L2_RPC_URL"),
+        explorerUrl: env("EXPLORER_URL"),
+        // Where mint passes are asked for.
+        apiUrl,
+        // HUMAN_CHECK_OFF=true, as on the API: passes are given without Cloudflare's check.
+        humanCheck: env("HUMAN_CHECK_OFF") !== "true",
+      }),
       // Checked by parseSafeConfig in src/safe-core.ts.
       __SAFE_CONFIG__: JSON.stringify({
         l1RpcUrl: env("L1_RPC_URL"),
@@ -477,6 +539,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // and the fonts with the licence they are published under.
   for (const name of ["favicon.svg", "mark.svg", "lockup.svg", "app.css", ...WALLET_ICONS]) copyFileSync(`src/${name}`, `${out}/${name}`);
   for (const name of readdirSync("src/fonts")) if (/\.woff2$|^OFL\.txt$/.test(name)) copyFileSync(`src/fonts/${name}`, `${out}/${name}`);
-  if (landing !== null) copyFileSync("src/share.png", `${out}/share.png`);
+  // The collection's artwork, the picture the contract draws (image()), goes with the page that shows it.
+  if (made.includes("genesis.html")) copyFileSync("src/genesis.svg", `${out}/genesis.svg`);
+  if (landing !== null) for (const name of ["share.png", "card-claim.png", "card-bridge.png", "card-swap.png", "card-scan.png", "card-explorer.png", "card-genesis.png"]) copyFileSync(`src/${name}`, `${out}/${name}`);
+  if (blog) {
+    copyFileSync("src/blog/blog.css", `${out}/blog.css`);
+    for (const post of ["mainnet-is-live", "building-on-longyu"]) copyFileSync(`src/blog/cover-${post}.png`, `${out}/blog-cover-${post}.png`);
+  }
   console.log(`built ${out}/ for ${profile.network}${landing === null ? " (without the landing and developer pages: their addresses are not all set)" : ""}`);
 }

@@ -32,7 +32,7 @@ export const METHODS: Readonly<Record<string, number>> = Object.freeze({
   eth_estimateGas: 4,
   eth_createAccessList: 4,
   eth_getLogs: 4,
-  // The bridge proves withdrawals with a storage proof of the message passer.
+  // The bridge proves withdrawals with a storage proof of the message passer, and only of it (see proofAllowed).
   eth_getProof: 4,
   eth_getBlockReceipts: 4,
 });
@@ -117,6 +117,22 @@ export function logRange(params: unknown): LogRange | "hash" | "lagging" | "inva
   return { from, to };
 }
 
+/** The L2ToL1MessagePasser predeploy: withdrawals are proved with its storage. */
+export const MESSAGE_PASSER = "0x4200000000000000000000000000000000000016";
+
+/**
+ * Whether an eth_getProof request asks about the message passer. A proof of any other account is
+ * what a LONGYU Node answers its challenge with (docs/NODES.md): it must come from a node of its own,
+ * never from this endpoint. The node reads the address as hex in either case after "0x" or "0X", so
+ * the check does too; anything it would read as another address, or not as an address, is refused.
+ */
+export function proofAllowed(params: unknown): boolean {
+  if (!Array.isArray(params) || params.length === 0) return false;
+  const address: unknown = params[0];
+  if (typeof address !== "string" || !/^0[xX][0-9a-fA-F]{40}$/.test(address)) return false;
+  return address.slice(2).toLowerCase() === MESSAGE_PASSER.slice(2);
+}
+
 /** Number of blocks a range covers once the newest block is known. */
 export function rangeLength(range: LogRange, head: bigint): bigint {
   const from = range.from ?? head;
@@ -164,6 +180,9 @@ export function classify(req: unknown, opts: { chainId: bigint }): Verdict {
     if (range === "invalid") return reject(INVALID_PARAMS, "eth_getLogs takes one filter with fromBlock and toBlock, or blockHash, and may add address and topics; no other fields", method);
     if (range === "lagging") return reject(INVALID_PARAMS, "eth_getLogs cannot start at safe or finalized on this endpoint; give fromBlock as a block number", method);
     if (range !== "hash") return { kind: "forward", id, idSafe, method, params: r.params, cost, logRange: range };
+  }
+  if (method === "eth_getProof" && !proofAllowed(r.params)) {
+    return reject(INVALID_PARAMS, `eth_getProof is served here only for the message passer ${MESSAGE_PASSER}, which withdrawals need`, method);
   }
   return { kind: "forward", id, idSafe, method, params: r.params, cost };
 }

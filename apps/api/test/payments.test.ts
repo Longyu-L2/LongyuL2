@@ -1,10 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
 import { getAddress, type Address, type Hex } from "viem";
 import { loadConfig } from "../src/config.ts";
-import { watchPayments } from "../src/jobs/payments.ts";
-import { NATIVE, type PaymentChain, type RouterLog } from "../src/services/payments.ts";
-import { ADMIN_KEYS, E18, call, makeEnv, type TestEnv } from "./helpers.ts";
+import { computeHealth } from "../src/jobs/health.ts";
+import { BEHIND_GRACE_SECONDS, watchPayments } from "../src/jobs/payments.ts";
+import { settleNextDay } from "../src/jobs/settlement.ts";
+import { NATIVE, RpcBehind, type PaymentChain, type RouterLog } from "../src/services/payments.ts";
+import { ADMIN_KEYS, E18, auth, call, makeEnv, mine, readyUser, signUp, type TestEnv } from "./helpers.ts";
 
 const ROUTER = getAddress("0x00000000000000000000000000000000000a1b2c");
 const TREASURY = getAddress("0x00000000000000000000000000000000007e5a11");
@@ -50,6 +53,44 @@ async function order(env: TestEnv, token: string, amount: string, extra: Record<
 }
 const orderRow = async (env: TestEnv, id: string) =>
   (await env.deps.db.query<{ status: string; review_reason: string | null }>("SELECT status, review_reason FROM orders WHERE id = $1", [id])).rows[0]!;
+
+/**
+ * A mining plan order as the apps made them before plans were withdrawn (27 November 2026), with
+ * the payment that paid it when `paid`, and the boost it bought over [start, end) when given.
+ */
+async function planOrder(env: TestEnv, user: string, o: { status: string; review?: string; expiresAt?: bigint; paid?: boolean; boost?: [bigint, bigint] }) {
+  const id = randomUUID();
+  const orderId = `0x${randomBytes(32).toString("hex")}`;
+  const userId = (await env.deps.db.query<{ id: string }>("SELECT id FROM users WHERE x_username = $1", [user])).rows[0]!.id;
+  await env.deps.db.query(
+    `INSERT INTO orders (id, order_id, pay_ref, customer, product, description, token, amount, status, review_reason, created_by, created_at, expires_at,
+                         user_id, boost_plan, boost_bps, boost_days)
+     VALUES ($1,$2,$3,$4,'mining_boost','LONGYU Mining Capacity C4: 2.00× for 7 days',$5,$6::numeric,$7,$8,'app',$9,$10,$11,'c4-7',10000,7)`,
+    [id, orderId, `0x${randomBytes(32).toString("hex")}`, user, NATIVE, (E18 / 100n).toString(), o.status, o.review ?? null,
+      env.clock.now(), o.expiresAt ?? env.clock.now() + 86_400n, userId],
+  );
+  if (o.paid) {
+    const paymentId = randomUUID();
+    await env.deps.db.query(
+      `INSERT INTO payments (id, chain_id, router, tx_hash, log_index, block_number, block_time, order_id, order_ref, payer, token, amount, treasury, outcome, created_at)
+       VALUES ($1, 56, $2, $3, 0, 5, 0, $4, $5, $6, $7, $8::numeric, $9, $10, 0)`,
+      [paymentId, ROUTER, `0x${randomBytes(32).toString("hex")}`, orderId, id, PAYER, NATIVE, (E18 / 100n).toString(), TREASURY, o.review ?? "activated"],
+    );
+    await env.deps.db.query("UPDATE orders SET payment_id = $2 WHERE id = $1", [id, paymentId]);
+  }
+  if (o.boost) {
+    await env.deps.db.query(
+      "INSERT INTO mining_boosts (id, user_id, order_id, boost_bps, start_day, end_day, created_at) VALUES ($1,$2,$3,10000,$4,$5,0)",
+      [randomUUID(), userId, id, o.boost[0], o.boost[1]],
+    );
+  }
+  return { id, orderId };
+}
+const boostsOf = async (env: TestEnv, orderRef: string) =>
+  (await env.deps.db.query<{ start_day: bigint; end_day: bigint; cancelled: boolean }>(
+    "SELECT start_day, end_day, cancelled_at IS NOT NULL AS cancelled FROM mining_boosts WHERE order_id = $1",
+    [orderRef],
+  )).rows.map((b) => [b.start_day, b.end_day, b.cancelled]);
 
 test("an order is activated exactly once, and only after its block is final", async () => {
   const pay = new FakePayments();
@@ -197,6 +238,35 @@ test("the watcher catches up in bounded ranges", async () => {
   }
 });
 
+test("an RPC server a few blocks behind the final block is waited for, not a failure, unless it stays behind", async () => {
+  const pay = new FakePayments();
+  const env = await makeEnv({ env: PAY_ENV, payments: pay });
+  try {
+    const o = await order(env, "USDT", "1");
+    pay.treasury(100n);
+    pay.pay(110n, o.orderId, USDT, E18, env.clock.now());
+    pay.safe = 120n;
+    const read = pay.routerLogs.bind(pay);
+    pay.routerLogs = async () => { throw new RpcBehind("behind"); };
+    assert.equal(await watchPayments(env.deps), 0);
+    env.clock.advance(BEHIND_GRACE_SECONDS - 1n);
+    assert.equal(await watchPayments(env.deps), 0, "still within the grace");
+    assert.equal((await orderRow(env, o.id)).status, "open");
+    // Caught up: the same range is read, the payment counts, and the grace starts over next time.
+    pay.routerLogs = read;
+    assert.equal(await watchPayments(env.deps), 1);
+    assert.equal((await orderRow(env, o.id)).status, "paid");
+    pay.safe = 130n;
+    pay.routerLogs = async () => { throw new RpcBehind("behind"); };
+    assert.equal(await watchPayments(env.deps), 0);
+    // Behind for longer than the grace: now it is a failure, and the alerts hear of it.
+    env.clock.advance(BEHIND_GRACE_SECONDS);
+    await assert.rejects(watchPayments(env.deps), RpcBehind);
+  } finally {
+    await env.close();
+  }
+});
+
 test("order creation is admin-only, uses accepted tokens and never sells mining boosts", async () => {
   const env = await makeEnv({ env: PAY_ENV, payments: new FakePayments() });
   try {
@@ -234,4 +304,88 @@ test("payment settings are checked at startup", () => {
   assert.throws(() => loadConfig({ ...ok, PAYMENT_FINALITY: "soon" }), /PAYMENT_FINALITY/);
   assert.throws(() => loadConfig({ ...ok, PAYMENT_RPC_URL: "" }), /eth_getLogs/);
   assert.equal(loadConfig(ok).PAYMENT_CHAIN_ID, 56n);
+});
+
+test("a payment for a mining plan order activates nothing: it waits for a refund, and health says so", async () => {
+  const pay = new FakePayments();
+  const env = await makeEnv({ env: PAY_ENV, payments: pay });
+  try {
+    await signUp(env, "buyer");
+    const t = env.clock.now();
+    const open = await planOrder(env, "buyer", { status: "open" });
+    // The pay page is no longer given a way to pay it.
+    const view = await call<{ status: string; pay: unknown }>(env, "GET", `/v1/orders/${open.orderId}`);
+    assert.deepEqual([view.json.status, view.json.pay], ["open", null]);
+    assert.equal((await computeHealth(env.deps)).checks.find((c) => c.name === "payments review")?.status, "ok");
+
+    // Paid anyway, from a payment link opened before plans were withdrawn.
+    pay.treasury(100n);
+    pay.pay(101n, open.orderId, NATIVE, E18 / 100n, t + 10n);
+    pay.safe = 200n;
+    assert.equal(await watchPayments(env.deps), 1);
+    const p = (await env.deps.db.query<{ id: string; outcome: string; order_ref: string }>("SELECT id, outcome, order_ref FROM payments")).rows[0]!;
+    assert.deepEqual([p.outcome, p.order_ref], ["not_open", open.id]);
+    assert.deepEqual(await orderRow(env, open.id), { status: "open", review_reason: null });
+    assert.deepEqual(await boostsOf(env, open.id), [], "no boost starts");
+    assert.match(env.notices.at(-1)?.subject ?? "", /^Payment needs review \(not_open\)/);
+    assert.match(env.notices.at(-1)?.text ?? "", /mining plan order\. Plans were withdrawn: refund it/);
+    let review = (await computeHealth(env.deps)).checks.find((c) => c.name === "payments review")!;
+    assert.deepEqual([review.status, review.detail], ["warn", "0 orders in review, 1 unmatched payments to refund"]);
+
+    // The admin refunds it from the treasury and records that.
+    const refundTx = `0x${"12".repeat(32)}`;
+    assert.equal((await call(env, "POST", `/v1/admin/payments/${p.id}/refunded`, { refundTx }, adminA)).status, 200);
+    review = (await computeHealth(env.deps)).checks.find((c) => c.name === "payments review")!;
+    assert.equal(review.status, "ok");
+
+    // A plan order already in review from before can only be refunded, never accepted.
+    const late = await planOrder(env, "buyer", { status: "review", review: "late", paid: true });
+    const acc = await call(env, "POST", `/v1/admin/orders/${late.id}/resolve`, { action: "accept", note: "paid a day late" }, adminA);
+    assert.deepEqual([acc.status, acc.json.error], [403, "plans_withdrawn"]);
+    assert.equal((await orderRow(env, late.id)).status, "review");
+    assert.equal((await call(env, "POST", `/v1/admin/orders/${late.id}/resolve`, { action: "refunded", note: "plans withdrawn", refundTx }, adminA)).status, 200);
+    assert.equal((await orderRow(env, late.id)).status, "refunded");
+    assert.deepEqual(await boostsOf(env, late.id), []);
+  } finally {
+    await env.close();
+  }
+});
+
+test("a boost bought before plans were withdrawn counts on the days it covers; a refund stops it from today", async () => {
+  const env = await makeEnv({ env: PAY_ENV, payments: new FakePayments() });
+  const cumulative = async (u: { wallet: { address: string } }) =>
+    BigInt((await env.deps.db.query<{ c: string }>("SELECT cumulative::text AS c FROM ledger_accounts WHERE address = $1", [u.wallet.address])).rows[0]?.c ?? "0");
+  try {
+    const a = await readyUser(env, "a");
+    const b = await readyUser(env, "b");
+    // A +100% boost running from day 0, and one queued after it.
+    const running = await planOrder(env, "a", { status: "paid", paid: true, boost: [0n, 30n] });
+    const queued = await planOrder(env, "a", { status: "paid", paid: true, boost: [30n, 37n] });
+
+    env.clock.at(0n, 1800n);
+    await mine(env, a);
+    await mine(env, b);
+    const status = await call<{ boostBps: number }>(env, "GET", "/v1/mining/status", undefined, auth(a));
+    assert.equal(status.json.boostBps, 10_000);
+    env.clock.at(1n, 16n * 60n);
+    assert.equal(await settleNextDay(env.deps), 0n);
+    assert.deepEqual([await cumulative(a), await cumulative(b)], [48n * E18, 24n * E18], "boosted: 24 x 2");
+
+    // Refunded on day 1: the running boost ends today, the queued one never starts.
+    env.clock.at(1n, 3600n);
+    const refundTx = `0x${"34".repeat(32)}`;
+    for (const o of [running, queued]) {
+      assert.equal((await call(env, "POST", `/v1/admin/orders/${o.id}/resolve`, { action: "refunded", note: "plans withdrawn", refundTx }, adminA)).status, 200);
+    }
+    assert.deepEqual(await boostsOf(env, running.id), [[0n, 1n, false]]);
+    assert.deepEqual((await boostsOf(env, queued.id)).map((r) => r[2]), [true]);
+    await mine(env, a);
+    await mine(env, b);
+    assert.equal((await call<{ boostBps: number }>(env, "GET", "/v1/mining/status", undefined, auth(a))).json.boostBps, 0);
+    env.clock.at(2n, 16n * 60n);
+    assert.equal(await settleNextDay(env.deps), 1n);
+    assert.equal(await cumulative(a) - 48n * E18, await cumulative(b) - 24n * E18, "day 1: no boost");
+  } finally {
+    await env.close();
+  }
 });

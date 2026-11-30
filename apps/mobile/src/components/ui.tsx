@@ -539,6 +539,38 @@ export function Input({ style, ...props }: TextInputProps) {
   );
 }
 
+/** A choice of two or three side by side, the chosen one raised; each may carry a short figure under its name. */
+export function Segmented<K extends string>({ options, value, onChange, label }: {
+  options: { key: K; label: string; hint?: string }[];
+  value: K;
+  onChange: (key: K) => void;
+  label?: string;
+}) {
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.segmented}>
+      {options.map((o) => {
+        const on = o.key === value;
+        return (
+          <Pressable
+            key={o.key}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={o.hint ? `${o.label}, ${o.hint}` : o.label}
+            onPress={() => {
+              tap();
+              onChange(o.key);
+            }}
+            style={(s) => [styles.segment, on ? { backgroundColor: colors.surfaceHigh } : hoveredIn(s) ? { backgroundColor: HOVER } : null]}
+          >
+            <T variant="bodyStrong" color={on ? colors.text : colors.textSoft} numberOfLines={1}>{o.label}</T>
+            {o.hint ? <T variant="small" color={on ? colors.textSoft : colors.textFaint} numberOfLines={1} style={styles.tabular}>{o.hint}</T> : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export function Progress({ value, tone = "primary" }: { value: number; tone?: "positive" | "primary" }) {
   const pct = Math.round(Math.min(1, Math.max(0, value)) * 100);
   return (
@@ -625,5 +657,7 @@ const styles = StyleSheet.create({
   rowDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.lineStrong, marginLeft: space.lg },
   input: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: 14, color: colors.text, backgroundColor: colors.surface, ...type.body, fontSize: 16 },
   track: { height: 4, borderRadius: 2, overflow: "hidden", backgroundColor: colors.surfaceHigh },
+  segmented: { flexDirection: "row", backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, padding: 3 },
+  segment: { flex: 1, minWidth: 0, alignItems: "center", gap: 1, paddingVertical: 9, paddingHorizontal: space.sm, borderRadius: radius.md - 3 },
   notice: { borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10 },
 });

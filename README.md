@@ -24,7 +24,7 @@ LONGYU mainnet has been live since 21 November 2026. The public testnet keeps ru
 | Settles on | BNB Smart Chain (chain 56) |
 | Gas token | BNB, bridged from BSC |
 | RPC | https://rpc.longyu.network |
-| Explorer | https://scan.longyu.network |
+| Explorer | https://explorer.longyu.network |
 | Bridge | https://bridge.longyu.network |
 | Swap | https://dex.longyu.network |
 | LONGYU MINE | https://mine.longyu.network |
@@ -71,8 +71,9 @@ Every address, the launch record and what differs from the testnet: [chain/mainn
 | Explorer | https://scan-testnet.longyu.network |
 | Bridge | https://testnet.longyu.network/bridge.html |
 | Swap | https://testnet.longyu.network/swap.html |
-| LONGYU MINE | https://mine-testnet.longyu.network |
 | Developers | https://longyu.network/developers |
+
+Mining runs on mainnet only: https://mine-testnet.longyu.network now opens https://mine.longyu.network.
 
 Contracts on LONGYU testnet:
 
@@ -123,7 +124,7 @@ flowchart LR
   explorer[LONGYU Scan] --> seq
 ```
 
-**Chain.** LONGYU runs the rollup stack BNB Chain publishes for L2s on BSC ([bnb-chain/opbnb](https://github.com/bnb-chain/opbnb), an OP Stack fork), with its own chain ID, sequencer and bridge contracts. Transaction data and state roots are posted to BSC. A withdrawal to BSC takes under 30 minutes on testnet: up to 17 for the state root that contains it to reach BSC, then a 10-minute wait.
+**Chain.** LONGYU runs the rollup stack BNB Chain publishes for L2s on BSC ([bnb-chain/opbnb](https://github.com/bnb-chain/opbnb), an OP Stack fork), with its own chain ID, sequencer and bridge contracts. Transaction data and state roots are posted to BSC. A withdrawal to BSC takes about 75 minutes on mainnet: up to 15 for the state root that contains it to reach BSC, then a one-hour wait (10 minutes on testnet).
 
 **Mining.** A session in the app lasts 24 hours and counts for the UTC day it starts in. After each day closes, the reward engine computes every account's reward from the published rules, builds a Merkle tree of cumulative entitlements and posts its root on chain. The root waits out a challenge delay, during which a guardian can veto it, and then pays claims. The vault releases tokens to the distributor only as they become claimable, and never more than the emission schedule allows. The exact rules are in [docs/MINING_SPEC.md](docs/MINING_SPEC.md).
 
@@ -139,6 +140,7 @@ flowchart LR
 | [packages/abis/](packages/abis/) | Contract ABIs as TypeScript |
 | [apps/api/](apps/api/) | Backend: sessions, settlement, publishing, claims, faucet, admin console |
 | [apps/signer/](apps/signer/) | The signing service |
+| [apps/tgbot/](apps/tgbot/) | The Telegram bot for LONGYU chat: human check, link and flood control, answers |
 | [apps/explorer/](apps/explorer/) | LONGYU Scan: indexer, pages and JSON API in one service |
 | [apps/web/](apps/web/) | Bridge, swap and claim pages |
 | [apps/mobile/](apps/mobile/) | LONGYU MINE for Android and browsers (Expo, React Native) |

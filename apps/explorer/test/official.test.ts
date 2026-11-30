@@ -25,6 +25,15 @@ test("names that pass for LONG or LONGYU, in any case, spacing or look-alike let
   }
 });
 
+test("look-alikes found in review read as LONG or LONGYU", () => {
+  const names = ["Iongyu", "Iong", "LÖNG", "ŁONG", "lon9yu", "LON6", "LONGYV", "!ongyu", "xLONG", "LONGX", "sLONG", "LONG Token", "LONG Coin", "ꓡꓳꓠꓖ", "Ⲟ".replace("Ⲟ", "LⲞNG"), "ᏞᎾNᏀ".replace("Ꮎ", "O")];
+  for (const n of names) assert.ok(passesForLongyu({ name: n, symbol: "X" }), n);
+  // LONGYU Swap's own pool token is not an imitation; a stranger's "LONGYU" token still is.
+  const s = site();
+  assert.equal(standing(s, row(FAKE, "LONGYU Swap LP", "LONGYU-LP")), null);
+  assert.equal(standing(s, row(FAKE, "LONGYU Swap", "LONG")), "imitation");
+});
+
 test("the official token is marked; an imitation gets a warning naming the real address; others get nothing", () => {
   assert.equal(standing(site(), row(LONG, "LONGYU", "LONG")), "official");
   assert.equal(standing(site(), row(FAKE, "LONGYU", "LONG")), "imitation");
@@ -79,6 +88,22 @@ test("OFFICIAL_NOTE shows on the official token's pages and ends every imitation
   assert.ok(String(addressPage(noted, LONG.toLowerCase(), { ...base, token: null })).includes(NOTE));
   assert.ok(String(addressPage(noted, FAKE, { ...base, token: row(FAKE, "LONG", "LONG") })).includes(NOTE));
   assert.ok(!page(row(LONG, "LONGYU", "LONG")).includes(NOTE));
+
+  // Another of LONGYU's own tokens (the Genesis collection) is marked official, gets no warning, and
+  // does not carry LONG's note; imitation warnings still name LONG.
+  const GENESIS = "0xeAfd490DA1a0e7970f9869D3ae3df4CA63CA1e9F";
+  const both = siteOf(ConfigSchema.parse({ RPC_URL: "http://node.invalid", CHAIN_ID: "668800", OFFICIAL_TOKENS: `${LONG},${GENESIS}`, OFFICIAL_NOTE: NOTE }));
+  const genesisPage = String(tokenPage(both, { ...row(GENESIS, "LONGYU Genesis", "GENESIS"), kind: "erc721" }, { supply: 1n, tab: "transfers", page: 1, transfers: [], holders: [] }));
+  assert.ok(genesisPage.includes("Official LONGYU Genesis NFT"));
+  assert.ok(!genesisPage.includes("Official LONGYU token"));
+  assert.ok(String(tokenPage(both, row(LONG, "LONGYU", "LONG"), { supply: 0n, tab: "transfers", page: 1, transfers: [], holders: [] })).includes("Official LONGYU token"));
+  assert.ok(!genesisPage.includes("did not create it"));
+  assert.ok(!genesisPage.includes(NOTE));
+  assert.ok(!String(addressPage(both, GENESIS.toLowerCase(), { ...base, token: null })).includes(NOTE));
+  assert.ok(String(tokenPage(both, row(LONG, "LONGYU", "LONG"), { supply: 0n, tab: "transfers", page: 1, transfers: [], holders: [] })).includes(NOTE));
+  const fakePage = String(tokenPage(both, row(FAKE, "LONG", "LONG"), { supply: 0n, tab: "transfers", page: 1, transfers: [], holders: [] }));
+  assert.ok(fakePage.includes(`The only official LONG is <a class="mono break" href="/token/${LONG.toLowerCase()}`) || fakePage.includes(LONG.toLowerCase()));
+  assert.ok(!fakePage.includes(GENESIS.toLowerCase()));
 });
 
 test("a token made with LONGYU Launch says so; others and imitations do not", () => {
@@ -86,4 +111,40 @@ test("a token made with LONGYU Launch says so; others and imitations do not", ()
   assert.ok(tp(row(FAKE, "Pearl", "PEARL"), true).includes("Made with LONGYU Launch"));
   assert.ok(!tp(row(FAKE, "Pearl", "PEARL"), false).includes("Made with LONGYU Launch"));
   assert.ok(!tp(row(FAKE, "LONG", "LONG"), true).includes("Made with LONGYU Launch"));
+});
+
+test("LONGYU's own working tokens carry a plain tick: WBNB, and pools the swap's factory made, never a name alone", async () => {
+  const { madeByFactory, decodeAddressResult } = await import("../src/tokens.ts");
+  const WBNB = "0x4200000000000000000000000000000000000006";
+  const POOL = "0x57ae40c1e343442b9cffc1bc992c5eb5d27b2bfd";
+  const FAKE_POOL = "0x9999999999999999999999999999999999999999";
+  const FACTORY = "0xbcb5dfd7f8fbcb63ef4438e62f3b8456f08ee693";
+  const T0 = "0x1111111111111111111111111111111111111111";
+  const s = site();
+  const list = (rows: TokenRow[]) => String(tokensPage(s, rows, 1));
+  // WBNB from the start: the tick, without the official words.
+  const wbnb = list([row(WBNB, "Wrapped BNB", "WBNB")]);
+  assert.match(wbnb, /class="verified" title="Verified: part of LONGYU"/);
+  assert.doesNotMatch(wbnb, /verified official/);
+  // A token named like a pool gets nothing until the factory says it made it.
+  assert.doesNotMatch(list([row(FAKE_POOL, "LONGYU Swap LP", "LONGYU-LP")]), /class="verified"/);
+
+  const word = (a: string) => `0x${a.slice(2).padStart(64, "0")}`;
+  const rpc = (pairs: Record<string, string>) => ({
+    batchSettled: async (calls: { params: unknown[] }[]) => calls.map((c) => {
+      const { to, data } = c.params[0] as { to: string; data: string };
+      if (data === "0x0dfe1681") return { ok: true as const, value: word(T0) };
+      if (data === "0xd21220a7") return { ok: true as const, value: word(WBNB) };
+      if (to === FACTORY && data.startsWith("0xe6a43905")) return { ok: true as const, value: word(pairs[`${T0}${WBNB}`] ?? "0x0000000000000000000000000000000000000000") };
+      return { ok: false as const, error: new Error("no") };
+    }),
+  });
+  const fake = rpc({ [`${T0}${WBNB}`]: POOL }) as never;
+  assert.equal(await madeByFactory(fake, FACTORY, POOL), true);
+  assert.equal(await madeByFactory(fake, FACTORY, FAKE_POOL), false);
+  assert.equal(decodeAddressResult(`0x${"ff".repeat(32)}`), null);
+  s.verified?.add(POOL);
+  const page = String(tokenPage(s, row(POOL, "LONGYU Swap LP", "LONGYU-LP"), { supply: 1n, tab: "transfers", page: 1, transfers: [], holders: [] }));
+  assert.match(page, /class="verified" title="Verified: part of LONGYU"/);
+  assert.doesNotMatch(page, /Official LONGYU/);
 });

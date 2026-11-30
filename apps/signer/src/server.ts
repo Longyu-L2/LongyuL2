@@ -17,6 +17,10 @@ server.listen(config.PORT, config.HOST, () => {
       chainId: config.CHAIN_ID,
       distributor: config.DISTRIBUTOR_ADDRESS ?? null,
       faucet: config.FAUCET_ADDRESS ?? null,
+      genesis: config.GENESIS_ADDRESS ?? null,
+      nodeSale: config.NODE_SALE_ADDRESS ?? null,
+      nodeSaleChainId: config.NODE_SALE_CHAIN_ID,
+      nodeMirror: config.NODE_MIRROR_ADDRESS ?? null,
       ...addresses(config),
     }),
   );

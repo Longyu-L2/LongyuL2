@@ -2,13 +2,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getAddress } from "viem";
-import { DEFAULT_L1_RPC, L1_CHAIN_ID, L1_EXPLORER, L2_CHAIN_ID, describeWithdrawal, errorMessage, l1TxUrl, longyuChainParams, parseConfig, wiringProblems } from "./bridge-core.ts";
+import { DEFAULT_L1_RPC, L1_CHAIN_ID, L1_EXPLORER, L2_CHAIN_ID, WITHDRAW_FEE, describeWithdrawal, errorMessage, l1TxUrl, longyuChainParams, parseConfig, wiringProblems } from "./bridge-core.ts";
 import { CALLS, CHAIN_NAMES } from "./safe-core.ts";
 import { explorerTxUrl } from "./pay-core.ts";
 import { rewardSymbol } from "./chain.ts";
 import { L1_CHAIN, PROFILE } from "./profile.ts";
 import { MINING_PHASE, WBNB, rateText, standing, tokenFrom } from "./swap-core.ts";
 import { launchErrorMessage } from "./launch-core.ts";
+import { LOW_BALANCE, PASS_MESSAGES, ledeText, mintErrorMessage } from "./genesis-core.ts";
 
 const address = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`);
 const live = {
@@ -16,7 +17,7 @@ const live = {
   l1OutputOracle: address(2),
   l1StandardBridge: address(3),
   l2RpcUrl: "https://rpc.longyu.network",
-  explorerUrl: "https://scan.longyu.network",
+  explorerUrl: "https://explorer.longyu.network",
 };
 
 test("mainnet: the pages see BNB Smart Chain and LONGYU 668800", () => {
@@ -70,7 +71,7 @@ test("mainnet: names, symbols and links", () => {
     chainName: "LONGYU",
     nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 },
     rpcUrls: ["https://rpc.longyu.network"],
-    blockExplorerUrls: ["https://scan.longyu.network"],
+    blockExplorerUrls: ["https://explorer.longyu.network"],
   });
   assert.equal(l1TxUrl("0xab"), "https://bscscan.com/tx/0xab");
   assert.equal(explorerTxUrl(56, "0xab"), "https://bscscan.com/tx/0xab");
@@ -96,4 +97,17 @@ test("mainnet: the swap page lists LONG as not tradable yet, refuses look-alikes
   assert.equal(rateText({ bnb: 10n ** 18n, token: 2500n * 10n ** 18n }, 18, "MOON"), "1 BNB = 2500 MOON");
   assert.deepEqual(tokenFrom(WBNB, { name: { status: "success", result: "Wrapped BNB" }, symbol: { status: "success", result: "WBNB" }, decimals: { status: "success", result: 18 } }), { ok: false, error: "That is wrapped BNB. Choose the token to trade against BNB." });
   assert.equal(launchErrorMessage(new Error("insufficient funds for gas * price + value")), "Not enough BNB for gas.");
+});
+
+test("mainnet: the Genesis page speaks of BNB on LONGYU, with the human check's key", () => {
+  assert.equal(LOW_BALANCE, "You need at least 0.001 BNB on LONGYU in this wallet. It's not a price: the mint is free, the BNB stays in your wallet, and you pay only a tiny network fee.");
+  assert.equal(PASS_MESSAGES.genesis_low_balance, LOW_BALANCE);
+  assert.match(ledeText(null, null), /^The first collection on LONGYU\. Free to mint, one per wallet/);
+  assert.match(mintErrorMessage(new Error("insufficient funds for gas * price + value")), /bridge a little more BNB/);
+  assert.equal(PROFILE.genesis?.siteKey, "0x4AAAAAAGIOJPdO99oNB7bQ");
+});
+
+test("mainnet: LONGYU finishes BNB withdrawals for the API's bridge fee, paid to the Safe on LONGYU", () => {
+  // The address and amount the API's withdrawals job accepts (WITHDRAW_FEE_TO, WITHDRAW_FEE_WEI) and the app pays.
+  assert.deepEqual(WITHDRAW_FEE, { to: "0x8C0a6E6827BA2bd65D35366ee734cD69f02bF463", wei: 100_000_000_000_000n });
 });

@@ -1,5 +1,5 @@
 /** Reads PaymentRouter events on BNB Smart Chain, only from blocks that can no longer change. */
-import { createPublicClient, getAddress, http, type Address, type Hex } from "viem";
+import { createPublicClient, encodeAbiParameters, getAddress, http, keccak256, type Address, type Hex } from "viem";
 import { paymentRouterAbi } from "@longyu/abis";
 import type { Config } from "../config.ts";
 
@@ -83,6 +83,25 @@ export function paymentConfig(config: Config): PaymentConfig | null {
   };
 }
 
+
+/** PaymentRouter.orderIdOf on the router's chain: keccak256(abi.encode(chainid, router, ref, token, amount)). */
+export function orderIdOf(cfg: Pick<PaymentConfig, "chainId" | "router">, ref: Hex, token: Address, amount: bigint): Hex {
+  return keccak256(
+    encodeAbiParameters(
+      [{ type: "uint256" }, { type: "address" }, { type: "bytes32" }, { type: "address" }, { type: "uint256" }],
+      [cfg.chainId, cfg.router, ref, token, amount],
+    ),
+  );
+}
+
+/**
+ * The RPC server that answered has not reached the block asked for yet. Public providers spread
+ * requests over servers a few blocks apart, so a final block read from one can be ahead of another.
+ */
+export class RpcBehind extends Error {}
+
+const BEHIND = /beyond current head|block not found|header not found|unknown block|after last accepted block/i;
+
 export function createPaymentChain(o: { rpcUrl: string; chainId: bigint; finality: "finalized" | number }): PaymentChain {
   const client = createPublicClient({ transport: http(o.rpcUrl, { timeout: 20_000, retryCount: 3 }) });
   let checked = false;
@@ -104,34 +123,44 @@ export function createPaymentChain(o: { rpcUrl: string; chainId: bigint; finalit
       return latest - BigInt(o.finality);
     },
     async routerLogs(router, from, to) {
-      await ensureChain();
-      const logs = await client.getContractEvents({ address: router, abi: paymentRouterAbi, fromBlock: from, toBlock: to, strict: true });
-      const times = new Map<bigint, bigint>();
-      const out: RouterLog[] = [];
-      for (const l of logs) {
-        if (l.removed || getAddress(l.address) !== getAddress(router) || l.blockNumber === null || l.logIndex === null || !l.transactionHash) continue;
-        if (l.eventName === "TreasurySet") {
-          out.push({ kind: "treasury", treasury: getAddress(l.args.treasury), block: l.blockNumber, logIndex: l.logIndex, txHash: l.transactionHash });
-        } else if (l.eventName === "OrderPaid") {
-          let t = times.get(l.blockNumber);
-          if (t === undefined) {
-            t = (await client.getBlock({ blockNumber: l.blockNumber })).timestamp;
-            times.set(l.blockNumber, t);
-          }
-          out.push({
-            kind: "paid",
-            orderId: l.args.orderId.toLowerCase() as Hex,
-            payer: getAddress(l.args.payer),
-            token: getAddress(l.args.token),
-            amount: l.args.amount,
-            block: l.blockNumber,
-            blockTime: t,
-            logIndex: l.logIndex,
-            txHash: l.transactionHash,
-          });
-        }
+      try {
+        return await readRouterLogs(router, from, to);
+      } catch (e) {
+        const text = `${(e as Error).message} ${(e as { details?: string }).details ?? ""}`;
+        if (BEHIND.test(text) || (e as Error).name === "BlockNotFoundError") throw new RpcBehind(`payment RPC is behind block ${to}`);
+        throw e;
       }
-      return out.sort((a, b) => (a.block === b.block ? a.logIndex - b.logIndex : a.block < b.block ? -1 : 1));
     },
   };
+
+  async function readRouterLogs(router: Address, from: bigint, to: bigint): Promise<RouterLog[]> {
+    await ensureChain();
+    const logs = await client.getContractEvents({ address: router, abi: paymentRouterAbi, fromBlock: from, toBlock: to, strict: true });
+    const times = new Map<bigint, bigint>();
+    const out: RouterLog[] = [];
+    for (const l of logs) {
+      if (l.removed || getAddress(l.address) !== getAddress(router) || l.blockNumber === null || l.logIndex === null || !l.transactionHash) continue;
+      if (l.eventName === "TreasurySet") {
+        out.push({ kind: "treasury", treasury: getAddress(l.args.treasury), block: l.blockNumber, logIndex: l.logIndex, txHash: l.transactionHash });
+      } else if (l.eventName === "OrderPaid") {
+        let t = times.get(l.blockNumber);
+        if (t === undefined) {
+          t = (await client.getBlock({ blockNumber: l.blockNumber })).timestamp;
+          times.set(l.blockNumber, t);
+        }
+        out.push({
+          kind: "paid",
+          orderId: l.args.orderId.toLowerCase() as Hex,
+          payer: getAddress(l.args.payer),
+          token: getAddress(l.args.token),
+          amount: l.args.amount,
+          block: l.blockNumber,
+          blockTime: t,
+          logIndex: l.logIndex,
+          txHash: l.transactionHash,
+        });
+      }
+    }
+    return out.sort((a, b) => (a.block === b.block ? a.logIndex - b.logIndex : a.block < b.block ? -1 : 1));
+  }
 }

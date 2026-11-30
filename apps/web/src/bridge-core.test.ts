@@ -39,6 +39,11 @@ import {
   type Observed,
   type RawConfig,
   WITHDRAWAL_STEPS,
+  WITHDRAW_FEE,
+  BY_LONGYU_GRACE_SECONDS,
+  feeProblem,
+  feeTag,
+  finishedByLongyu,
   stepsDone,
 } from "./bridge-core.ts";
 
@@ -365,8 +370,8 @@ test("build: a page may send requests to the addresses it was built with and to 
   assert.deepEqual(connectSources("swap.html", live), ["https://rpc-testnet.longyu.network", "https://api-testnet.longyu.network"]);
   assert.deepEqual(connectSources("launch.html", live), ["https://rpc-testnet.longyu.network", "https://api-testnet.longyu.network"]);
   assert.deepEqual(connectSources("safe.html", live), ["https://rpc-testnet.longyu.network", "https://bsc-testnet.rpc.example"]);
-  // The claim page reads addresses the build does not know: its policy is left as it is.
-  assert.equal(connectSources("index.html", live), null);
+  // The claim page: the API (which serves the data files too) and the public RPC.
+  assert.deepEqual(connectSources("index.html", live), ["https://api-testnet.longyu.network", "https://rpc-testnet.longyu.network"]);
   assert.equal(connectSources("toString", live), null);
 
   // Only the origin is written: no path, key or anything else a setting carries after it.
@@ -390,6 +395,7 @@ test("build: a page may send requests to the addresses it was built with and to 
 
   // In the published page nothing but the connections changes.
   const connect: Record<string, string> = {
+    "index.html": "https://api-testnet.longyu.network https://rpc-testnet.longyu.network",
     "pay.html": "https://api-testnet.longyu.network",
     "bridge.html": "https://rpc-testnet.longyu.network https://bsc-testnet.rpc.example",
     "swap.html": "https://rpc-testnet.longyu.network https://api-testnet.longyu.network",
@@ -460,4 +466,45 @@ test("withdrawals: the steps done for each status", () => {
   assert.equal(stepsDone("ready-to-finalize"), 2);
   assert.equal(stepsDone("finalized"), 3);
   for (const off of ["reverted", "not-withdrawal", "error", "loading", "constructor"]) assert.equal(stepsDone(off), null, off);
+});
+
+test("finished by LONGYU: testnet has no bridge fee, so every withdrawal is the visitor's to finish", () => {
+  assert.equal(WITHDRAW_FEE, null);
+  assert.equal(feeProblem({ from: "0x1", to: "0x2", value: 1n, block: 1n, ok: true }, { from: "0x1", block: 1n }), "no bridge fee on this network");
+});
+
+test("finished by LONGYU: a fee tag is a 32-byte hash, nothing else", () => {
+  const hash = `0x${"Ab".repeat(32)}` as const;
+  assert.equal(feeTag(hash), hash.toLowerCase());
+  assert.equal(feeTag("0x"), null);
+  assert.equal(feeTag(`0x${"ab".repeat(31)}`), null);
+  assert.equal(feeTag(`0x${"ab".repeat(33)}`), null);
+  assert.equal(feeTag(`0x${"zz".repeat(32)}` as `0x${string}`), null);
+});
+
+test("finished by LONGYU: the fee check is the API's own", () => {
+  const charge = { to: "0x8C0a6E6827BA2bd65D35366ee734cD69f02bF463", wei: 10n ** 14n } as const;
+  const user = "0x1111111111111111111111111111111111111111";
+  const good = { from: user, to: charge.to.toLowerCase(), value: 10n ** 14n, block: 100n, ok: true };
+  const w = { from: user.toUpperCase().replace("0X", "0x"), block: 100n };
+  assert.equal(feeProblem(good, w, charge), null);
+  assert.equal(feeProblem({ ...good, value: 2n * 10n ** 14n, block: 99n }, w, charge), null);
+  assert.equal(feeProblem(null, w, charge), "fee transaction not found");
+  assert.equal(feeProblem({ ...good, ok: false }, w, charge), "fee transaction failed");
+  assert.equal(feeProblem({ ...good, to: null }, w, charge), "fee paid to another address");
+  assert.equal(feeProblem({ ...good, to: user }, w, charge), "fee paid to another address");
+  assert.equal(feeProblem({ ...good, from: charge.to }, w, charge), "fee paid by another address");
+  assert.equal(feeProblem({ ...good, value: 10n ** 14n - 1n }, w, charge), "fee too small");
+  assert.equal(feeProblem({ ...good, block: 101n }, w, charge), "fee paid after the withdrawal");
+});
+
+test("finished by LONGYU: no button while LONGYU finishes it, the button back once it is late", () => {
+  assert.deepEqual(statusView("ready-to-prove", { byLongyu: true }), { label: "Proving", action: null, tone: "wait" });
+  assert.deepEqual(statusView("ready-to-finalize", { byLongyu: true }), { label: "Finalizing", action: null, tone: "wait" });
+  assert.deepEqual(statusView("waiting-to-finalize", { byLongyu: true }), { label: "Waiting to finalize", action: null, tone: "wait" });
+  assert.deepEqual(statusView("finalized", { byLongyu: true }), { label: "Finalized", action: null, tone: "done" });
+  assert.deepEqual(statusView("ready-to-prove", { byLongyu: true, paused: true }), { label: "Paused on BSC", action: null, tone: "wait" });
+  assert.equal(finishedByLongyu(true, 1000, 1000 + BY_LONGYU_GRACE_SECONDS - 1), true);
+  assert.equal(finishedByLongyu(true, 1000, 1000 + BY_LONGYU_GRACE_SECONDS), false);
+  assert.equal(finishedByLongyu(false, 1000, 1001), false);
 });

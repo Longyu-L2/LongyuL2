@@ -27,6 +27,10 @@
  *   only serves storage proofs for recently proposed blocks, and its proof keeper answers only
  *   queries without storage keys. The portal accepts any output that contains the withdrawal.
  * - Finalize: finalizeWithdrawal on the BSC wallet once getWithdrawalStatus says ready-to-finalize.
+ * - Finished by LONGYU (mainnet): a BNB withdrawal first pays the bridge fee (WITHDRAW_FEE) to LONGYU's
+ *   Safe on LONGYU, then withdrawTo names that payment's hash as its extraData, as the LONGYU MINE app
+ *   does. The API proves and finalizes every withdrawal itself (WITHDRAW_FINISH_ALL, paid ones first),
+ *   so the list shows no buttons for one unless it is still unfinished after BY_LONGYU_GRACE_SECONDS.
  */
 import {
   createPublicClient,
@@ -68,6 +72,10 @@ import {
   addTracked,
   describeWithdrawal,
   errorMessage,
+  FEE_SIZED,
+  feeProblem,
+  feeTag,
+  finishedByLongyu,
   formatAmount,
   formatDuration,
   gasReserve,
@@ -97,7 +105,9 @@ import {
   type RawConfig,
   type StatusView,
   WITHDRAWAL_STEPS,
+  WITHDRAW_FEE,
   stepsDone,
+  type FeeFacts,
 } from "./bridge-core.ts";
 import { formatDisplay } from "./swap-core.ts";
 import { appShell } from "./app-shell.ts";
@@ -147,6 +157,10 @@ interface Entry {
   note?: string;
   error?: string;
   link?: Link;
+  /** LONGYU finishes it (mainnet). */
+  longyuFinishes?: boolean;
+  /** LONGYU proves and finalizes it and it is not late: the list shows no button for it. */
+  byLongyu?: boolean;
 }
 
 const MISMATCH = "Bridge contracts do not match LONGYU.";
@@ -201,6 +215,8 @@ function start(cfg: BridgeConfig): void {
 
   let dir: Direction = "deposit";
   let asset: Asset = NATIVE;
+  /** The withdrawal on the form pays the bridge fee (BNB on mainnet). */
+  const autoFinish = () => WITHDRAW_FEE !== null && dir === "withdraw" && asset === NATIVE;
   let account: Address | null = null;
   let balance: bigint | null = null;
   /** What a share of the balance leaves behind for gas; nothing for the mined token. */
@@ -236,6 +252,23 @@ function start(cfg: BridgeConfig): void {
       // private mode or blocked storage: the list lasts for this visit only
     }
     renderList();
+  }
+  // A bridge fee paid that no withdrawal has named yet, per address: the next withdrawal uses it.
+  const feeKey = (from: Address) => `longyu.bridge.fee.v1.${L2_CHAIN_ID}.${from.toLowerCase()}`;
+  function readFee(from: Address): Hex | null {
+    try {
+      return feeTag((localStorage.getItem(feeKey(from)) ?? "") as Hex);
+    } catch {
+      return null;
+    }
+  }
+  function keepFee(from: Address, hash: Hex | null): void {
+    try {
+      if (hash) localStorage.setItem(feeKey(from), hash);
+      else localStorage.removeItem(feeKey(from));
+    } catch {
+      // as above: a fee not kept is paid again next time
+    }
   }
   function untrack(hash: Hex): void {
     tracked = removeTracked(tracked, hash);
@@ -451,7 +484,7 @@ function start(cfg: BridgeConfig): void {
 
   // ---------------------------------------------------------------- withdrawals
 
-  async function withdraw(kind: Asset, amount: bigint, from: Address, w: Wiring): Promise<void> {
+  async function withdraw(kind: Asset, amount: bigint, from: Address, w: Wiring, charge: { to: Address; wei: bigint } | null): Promise<void> {
     const shown = `${formatAmount(amount)} ${kind}`;
     const native = await l2.getBalance({ address: from });
     if (kind === NATIVE && native < amount) throw new Error(`Not enough ${NATIVE} on LONGYU: ${formatAmount(native)}.`);
@@ -460,22 +493,91 @@ function start(cfg: BridgeConfig): void {
       if (held < amount) throw new Error(`Not enough ${TOKEN} on LONGYU: ${formatAmount(held)}.`);
     }
     const value = kind === NATIVE ? amount : 0n;
-    const args = [kind === NATIVE ? LEGACY_ERC20_ETH : tokens().l2Token, from, amount, MIN_GAS_LIMIT, "0x"] as const;
-    const call = { account: from, address: L2_STANDARD_BRIDGE, abi: l2BridgeAbi, functionName: "withdrawTo", args, value } as const;
-    const gas = await l2.estimateContractGas(call);
-    const fee = await l2Fee(gas, { account: from, to: L2_STANDARD_BRIDGE, data: encodeFunctionData({ abi: l2BridgeAbi, functionName: "withdrawTo", args }), value });
-    if (native < value + fee) throw new Error(kind === NATIVE ? `Not enough ${NATIVE} on LONGYU for ${shown} plus gas.` : `Not enough ${NATIVE} on LONGYU for gas.`);
+    const callWith = (extraData: Hex) => {
+      const args = [kind === NATIVE ? LEGACY_ERC20_ETH : tokens().l2Token, from, amount, MIN_GAS_LIMIT, extraData] as const;
+      return { account: from, address: L2_STANDARD_BRIDGE, abi: l2BridgeAbi, functionName: "withdrawTo", args, value } as const;
+    };
+    // Priced with the extraData it will carry: the fee's 32-byte hash when LONGYU finishes it.
+    const priced = callWith(charge ? FEE_SIZED : "0x");
+    const gas = await l2.estimateContractGas(priced);
+    const fee = await l2Fee(gas, { account: from, to: L2_STANDARD_BRIDGE, data: encodeFunctionData({ abi: l2BridgeAbi, functionName: "withdrawTo", args: priced.args }), value });
+    // A bridge fee paid before and not named yet pays for this one; otherwise it is paid now, with its own gas.
+    const kept = charge ? await keptFee(from) : null;
+    // The fee goes to a Safe, whose receive costs a little more than a plain transfer.
+    const feeGas = charge && !kept ? await l2.estimateGas({ account: from, to: charge.to, value: charge.wei }).catch(() => 60_000n) : 0n;
+    const feeCost = charge && !kept ? charge.wei + (await l2Fee(feeGas, { account: from, to: charge.to, data: "0x", value: charge.wei })) : 0n;
+    if (native < value + fee + feeCost) {
+      throw new Error(kind !== NATIVE ? `Not enough ${NATIVE} on LONGYU for gas.` : feeCost ? `Not enough ${NATIVE} on LONGYU for ${shown}, the bridge fee and gas.` : `Not enough ${NATIVE} on LONGYU for ${shown} plus gas.`);
+    }
     await ensureChain("l2", setStatus);
-    setStatus(`Confirm the withdrawal of ${shown}`);
-    const hash = await l2Wallet().writeContract(call);
+    const extra: Hex = charge ? (kept ?? (await payFee(from, charge))) : "0x";
+    setStatus(charge ? `2/2 · Confirm the withdrawal of ${shown}` : `Confirm the withdrawal of ${shown}`);
+    const hash = await l2Wallet().writeContract(callWith(extra));
+    // The fee is named now: the next withdrawal pays its own (unless this one fails below).
+    if (charge) keepFee(from, null);
     track(hash); // kept before anything else can fail, so the withdrawal is never lost from the list
     void refreshOne(hash);
     setLink("tx", l2TxUrl(cfg.explorerUrl, hash), cfg.explorerUrl ? "Withdrawal on LONGYU" : `LONGYU ${shortHex(hash)}`);
     setStatus("Confirming on LONGYU…");
     const receipt = await l2.waitForTransactionReceipt({ hash });
-    if (receipt.status !== "success") throw new Error("The withdrawal failed on LONGYU. Only gas was spent.");
-    setStatus(`Started. Prove on BSC in ≈ ${formatDuration(Number(w.interval))}, then wait ${formatDuration(Number(w.period))}.`);
+    if (receipt.status !== "success") {
+      // A failed withdrawal named nothing: its fee pays for the next try.
+      if (charge) keepFee(from, extra);
+      throw new Error("The withdrawal failed on LONGYU. Only gas was spent.");
+    }
+    setStatus(
+      charge
+        ? `Started. LONGYU proves and finalizes it on BSC: the ${NATIVE} arrives in ≈ ${formatDuration(Number(w.interval + w.period))}, nothing else to do.`
+        : `Started. Prove on BSC in ≈ ${formatDuration(Number(w.interval))}, then wait ${formatDuration(Number(w.period))}.`,
+    );
     void refreshOne(hash);
+  }
+
+  /** Pays the bridge fee to LONGYU's Safe on LONGYU and returns the payment's hash, kept until a withdrawal names it. */
+  async function payFee(from: Address, charge: { to: Address; wei: bigint }): Promise<Hex> {
+    setStatus(`1/2 · Confirm the ${formatAmount(charge.wei)} ${NATIVE} bridge fee`);
+    const hash = await l2Wallet().sendTransaction({ account: from, to: charge.to, value: charge.wei });
+    keepFee(from, hash); // kept at once: if the withdrawal is not sent now, the next one uses it
+    setStatus("Confirming the bridge fee on LONGYU…");
+    const receipt = await l2.waitForTransactionReceipt({ hash });
+    if (receipt.status !== "success") {
+      keepFee(from, null);
+      throw new Error("The bridge fee failed on LONGYU. Only gas was spent.");
+    }
+    return hash;
+  }
+
+  /** A LONGYU transaction's sender, recipient, value, block and outcome; null when the chain does not have it. */
+  async function feeFacts(hash: Hex): Promise<FeeFacts | null> {
+    let tx;
+    try {
+      tx = await l2.getTransaction({ hash });
+    } catch (e) {
+      if ((e as { name?: string }).name === "TransactionNotFoundError") return null;
+      throw e;
+    }
+    const receipt = await l2.waitForTransactionReceipt({ hash, timeout: 120_000 });
+    return { from: tx.from, to: tx.to, value: tx.value, block: receipt.blockNumber, ok: receipt.status === "success" };
+  }
+
+  /** The bridge fee this address paid before that no withdrawal has named, when it still pays for one. */
+  async function keptFee(from: Address): Promise<Hex | null> {
+    const hash = readFee(from);
+    if (!hash) return null;
+    const facts = await feeFacts(hash);
+    if (facts && feeProblem(facts, { from, block: facts.block }) === null) return hash;
+    keepFee(from, null);
+    return null;
+  }
+
+  /** When a withdrawal started on LONGYU, in seconds. Kept once known. */
+  const startedAt = new Map<Hex, number>();
+  async function startOf(hash: Hex, receipt: TransactionReceipt): Promise<number> {
+    const known = startedAt.get(hash);
+    if (known !== undefined) return known;
+    const at = Number((await l2.getBlock({ blockNumber: receipt.blockNumber })).timestamp);
+    startedAt.set(hash, at);
+    return at;
   }
 
   async function withdrawalReceipt(hash: Hex) {
@@ -486,7 +588,7 @@ function start(cfg: BridgeConfig): void {
     }
     // Only the message passer's events are withdrawals; a contract could emit a look-alike event.
     const logs = receipt.logs.filter((l) => same(l.address, L2_TO_L1_MESSAGE_PASSER));
-    return { receipt: { ...receipt, logs }, withdrawals: getWithdrawals({ logs }) };
+    return { receipt: { ...receipt, logs }, full: receipt, withdrawals: getWithdrawals({ logs }) };
   }
 
   /** Builds the proof against the latest output, falling back to the first output after the withdrawal. */
@@ -574,6 +676,10 @@ function start(cfg: BridgeConfig): void {
     }
     if (data.receipt.status !== "success") return [{ index: 0, status: "reverted" }];
     if (!data.withdrawals.length) return [{ index: 0, status: "not-withdrawal" }];
+    // On mainnet LONGYU finishes every withdrawal; one it has not finished in time is offered here again.
+    const longyuFinishes = WITHDRAW_FEE !== null;
+    const started = longyuFinishes ? await startOf(hash, data.full).catch(() => 0) : 0;
+    const byLongyu = finishedByLongyu(longyuFinishes, started, Date.now() / 1000);
     return Promise.all(
       data.withdrawals.map(async (wd, index): Promise<Entry> => {
         const info = describeWithdrawal(wd, cfg);
@@ -582,7 +688,7 @@ function start(cfg: BridgeConfig): void {
           let seconds: number | undefined;
           if (status === "waiting-to-finalize") seconds = (await l1.getTimeToFinalize({ withdrawalHash: wd.withdrawalHash, targetChain: longyu })).seconds;
           if (status === "waiting-to-prove") seconds = await timeToProve(data.receipt.blockNumber).catch(() => undefined);
-          return { index, status, seconds, asset: info.asset, amount: info.amount };
+          return { index, status, seconds, asset: info.asset, amount: info.amount, longyuFinishes, byLongyu };
         } catch (e) {
           console.warn(`Withdrawal status for ${hash}:`, e);
           return { index, status: "error", asset: info.asset, amount: info.amount };
@@ -646,7 +752,7 @@ function start(cfg: BridgeConfig): void {
 
   /** One withdrawal: its amount and state, the three steps with the ones done, its links and its next action. */
   function itemNode(hash: Hex, entry: Entry, numbered: boolean): HTMLElement {
-    const view: StatusView = entry.status === "loading" ? { label: "Checking…", action: null, tone: "wait" } : statusView(entry.status, { paused });
+    const view: StatusView = entry.status === "loading" ? { label: "Checking…", action: null, tone: "wait" } : statusView(entry.status, { paused, byLongyu: entry.byLongyu });
     const item = el("div", "wd");
 
     const top = el("div", "wd-top");
@@ -681,6 +787,7 @@ function start(cfg: BridgeConfig): void {
       if (entry.link.href) Object.assign(a, { href: entry.link.href, target: "_blank", rel: "noopener noreferrer" });
       meta.append(a);
     }
+    if (entry.byLongyu && entry.status !== "finalized") meta.append(el("span", "", "Finished by LONGYU"));
     if (entry.seconds && entry.seconds > 0) meta.append(el("span", "left", entry.status === "waiting-to-finalize" ? `${formatDuration(entry.seconds)} left` : `≈ ${formatDuration(entry.seconds)}`));
     if (view.action) {
       const act = el("button", "btn small", view.action === "prove" ? `Prove on ${PROFILE.l1.short}` : `Finalize on ${PROFILE.l1.short}`);
@@ -692,7 +799,9 @@ function start(cfg: BridgeConfig): void {
       meta.append(act);
     }
     item.append(meta);
-    item.append(el("div", "note", entry.note ?? ""), el("div", "error", entry.error ?? ""));
+    // LONGYU has not finished it in time: the visitor can, from any BSC wallet.
+    const late = entry.longyuFinishes && !entry.byLongyu && view.action ? "LONGYU has not finished this yet. You can finish it yourself." : "";
+    item.append(el("div", "note", entry.note || late), el("div", "error", entry.error ?? ""));
     return item;
   }
 
@@ -760,11 +869,17 @@ function start(cfg: BridgeConfig): void {
     // A deposit lands in a minute or so; a withdrawal waits for its state root, is proved, waits again and is finalized.
     $("eta-label").textContent = dir === "deposit" ? "Time" : "In all";
     $("eta").textContent = dir === "deposit" ? "1–3 min" : wiring ? `≈ ${formatDuration(Number(wiring.interval + wiring.period))}` : "–";
-    show("prove-row", dir === "withdraw");
-    show("wait-row", dir === "withdraw");
+    // LONGYU proves and finalizes a BNB withdrawal on BSC for the bridge fee: nothing left to do there.
+    const auto = autoFinish();
+    show("finish", auto);
+    $("finish-note").textContent = `LONGYU proves and finalizes it on ${PROFILE.l1.short}. The ${NATIVE} arrives by itself.`;
+    show("fee-row", auto);
+    $("fee").textContent = WITHDRAW_FEE ? `${formatAmount(WITHDRAW_FEE.wei)} ${NATIVE}` : "–";
+    show("prove-row", dir === "withdraw" && !auto);
+    show("wait-row", dir === "withdraw" && !auto);
     $("prove-eta").textContent = wiring ? `≈ ${formatDuration(Number(wiring.interval))}` : "–";
     $("wait-eta").textContent = wiring ? formatDuration(Number(wiring.period)) : "–";
-    $("gas").textContent = dir === "deposit" ? `On ${PROFILE.l1.short}` : `On LONGYU, then ${PROFILE.l1.short}`;
+    $("gas").textContent = dir === "deposit" ? `On ${PROFILE.l1.short}` : auto ? "On LONGYU" : `On LONGYU, then ${PROFILE.l1.short}`;
     show("quick", account !== null);
     show("connect", account === null);
     show("send", account !== null);
@@ -832,7 +947,9 @@ function start(cfg: BridgeConfig): void {
   document.querySelectorAll<HTMLButtonElement>("#quick button").forEach((node) => {
     node.onclick = () => {
       if (balance === null) return;
-      const amount = shareAmount(balance, Number(node.dataset.share), reserve);
+      // With LONGYU finishing it, the bridge fee and its gas stay behind too.
+      const keep = autoFinish() && WITHDRAW_FEE ? reserve * 2n + WITHDRAW_FEE.wei : reserve;
+      const amount = shareAmount(balance, Number(node.dataset.share), keep);
       amountInput.value = amount > 0n ? formatAmount(amount) : "";
       setStatus("");
       $("error").textContent = amount > 0n ? "" : balance > 0n ? `Not enough ${NATIVE} to leave for gas.` : `No ${asset} here yet.`;
@@ -847,10 +964,10 @@ function start(cfg: BridgeConfig): void {
       if (!text) throw new Error("Enter an amount.");
       if (amount === null) throw new Error("Use digits and at most 18 decimals.");
       if (amount === 0n) throw new Error("Enter an amount above 0.");
-      const [d, a] = [dir, asset];
+      const [d, a, charge] = [dir, asset, autoFinish() ? WITHDRAW_FEE : null];
       const from = await connect();
       const w = await checkWiring();
-      if (d === "withdraw") await withdraw(a, amount, from, w);
+      if (d === "withdraw") await withdraw(a, amount, from, w, charge);
       else if (a === NATIVE) await depositBnb(amount, from);
       else await depositLong(amount, from);
     });
@@ -871,6 +988,13 @@ function start(cfg: BridgeConfig): void {
     renderForm();
     void refreshBalance();
   });
+
+  // A withdrawal started in the LONGYU MINE app arrives as ?withdrawal=0x…, to be proven and finalized here.
+  const handed = parseTxHash(new URLSearchParams(location.search).get("withdrawal") ?? "");
+  if (handed) {
+    track(handed);
+    history.replaceState(null, "", location.pathname);
+  }
 
   renderForm();
   renderList();

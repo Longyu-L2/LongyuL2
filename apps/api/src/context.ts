@@ -1,15 +1,20 @@
 import { isIP } from "node:net";
 import type { FastifyRequest } from "fastify";
 import { jwtVerify, SignJWT } from "jose";
+import type { LocalAccount } from "viem";
 import { dayOf, type RewardParams, type ScheduleParams } from "@longyu/reward-engine";
 import type { Config } from "./config.ts";
 import type { Db, Queryable } from "./db/index.ts";
 import type { AttestationVerifier } from "./services/attestation.ts";
 import type { ChainGateway } from "./services/chain.ts";
-import type { Captcha, FileStore, Notifier, PushSender, XProvider } from "./services/external.ts";
+import type { Captcha, FileStore, Notifier, PushSender, WebPushSender, XProvider } from "./services/external.ts";
 import type { L1Watch } from "./services/l1.ts";
+import type { ChainMonitor } from "./services/monitor.ts";
 import type { ChainChecker } from "./services/chain-check.ts";
 import type { PaymentChain } from "./services/payments.ts";
+import type { FollowChecker } from "./services/x-follows.ts";
+import type { WithdrawalChain } from "./services/withdrawals.ts";
+import type { NodeChain, NodeProof } from "./services/node-chain.ts";
 import { forbidden, sha256Hex, unauthorized, uuid, type Clock } from "./lib/util.ts";
 
 export interface Deps {
@@ -25,13 +30,27 @@ export interface Deps {
   x: XProvider;
   notifier: Notifier;
   push: PushSender;
+  /** Session reminders to browsers; absent without the WEB_PUSH_ settings. */
+  webPush?: WebPushSender;
   files: FileStore;
   /** BSC reader for the payment watcher; absent when payments are not configured. */
   payments?: PaymentChain;
   /** Reader of the batcher's and proposer's gas on the L1; absent when L1_WATCH is not set. */
   l1?: L1Watch;
+  /** The chain monitor (CHAIN_MONITOR), when on. */
+  monitor?: ChainMonitor | null;
   /** Reads the state roots posted on the L1 for the phones' chain checks; absent without L1_OUTPUT_ORACLE. */
   chainCheck?: ChainChecker;
+  /** Reads whether an account follows LONGYU on X, for the follow task; absent without TWITTERAPI_KEY. */
+  xFollows?: FollowChecker;
+  /** Finishes paid withdrawals from LONGYU on BSC; absent unless WITHDRAW_FINISH is on and the signer has a finisher. */
+  withdrawals?: WithdrawalChain;
+  /** LONGYU Nodes: the sale on BSC, the blocks proofs are checked against, the mirror; absent unless NODES_ENABLED. */
+  nodes?: NodeChain;
+  /** The servers' account-proof check and their messages' hash (@longyu/node-proof). */
+  nodeProof?: NodeProof;
+  /** Signs Node passes; absent without a pass key. */
+  nodePassSigner?: LocalAccount;
 }
 
 export interface AuthContext {
@@ -51,6 +70,9 @@ export interface UserRow {
   tier: number;
   referral_code: string;
   banned: boolean;
+  /** When the account was restricted for bad behaviour (restrictions.ts), and the day; null if not. */
+  restricted_at: bigint | null;
+  restricted_day: bigint | null;
   created_at: bigint;
 }
 

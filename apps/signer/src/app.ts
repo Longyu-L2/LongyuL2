@@ -3,7 +3,11 @@
  *   GET  /health               liveness, no token
  *   GET  /v1/accounts          the keys' addresses and the chain and contracts the policy is bound to
  *   POST /v1/sign/transaction  { role, transaction } -> { signedTransaction, hash }
+ *                              (the finisher's transactions are for the L1, FINISHER_CHAIN_ID)
  *   POST /v1/sign/voucher      { recipient, amount, nonce, deadline } -> { signature }
+ *   POST /v1/sign/pass         { wallet, deadline } -> { signature }  (a LONGYU Genesis mint pass)
+ *   POST /v1/sign/node-pass    { wallet, kind, discountBps, quantity, nonce, deadline } -> { signature }
+ *                              (a LONGYU Node sale pass, for the sale on NODE_SALE_CHAIN_ID)
  * Keys are read once at start and never leave the process. Nothing here signs a bare hash or a message.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -12,17 +16,37 @@ import { keccak256, type Address, type Hex } from "viem";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { z } from "zod";
 import type { Config } from "./config.ts";
-import { checkTransaction, checkVoucher, DailyBudget, PolicyError, TransactionSchema, VoucherSchema, type Limits, type TxRole } from "./policy.ts";
+import {
+  checkNodePass, checkPass, checkTransaction, checkVoucher, DailyBudget, NodePassSchema, PassSchema, PolicyError, TransactionSchema, VoucherSchema, type Limits, type TxRole,
+} from "./policy.ts";
 
 /** Twice the largest call data in hex, with room for the other fields. */
 const MAX_BODY_BYTES = 300_000;
 
-const SignTransactionSchema = z.strictObject({ role: z.enum(["publisher", "relayer", "watch"]), transaction: TransactionSchema });
+const SignTransactionSchema = z.strictObject({ role: z.enum(["publisher", "relayer", "watch", "finisher", "mirror"]), transaction: TransactionSchema });
 
 export const VOUCHER_TYPES = {
   Voucher: [
     { name: "recipient", type: "address" },
     { name: "amount", type: "uint256" },
+    { name: "nonce", type: "uint256" },
+    { name: "deadline", type: "uint256" },
+  ],
+} as const;
+
+export const PASS_TYPES = {
+  Pass: [
+    { name: "wallet", type: "address" },
+    { name: "deadline", type: "uint256" },
+  ],
+} as const;
+
+export const NODE_PASS_TYPES = {
+  Pass: [
+    { name: "wallet", type: "address" },
+    { name: "kind", type: "uint8" },
+    { name: "discountBps", type: "uint16" },
+    { name: "quantity", type: "uint16" },
     { name: "nonce", type: "uint256" },
     { name: "deadline", type: "uint256" },
   ],
@@ -55,17 +79,34 @@ export function createApp(config: Config, options: AppOptions = {}) {
   const now = options.now ?? Date.now;
   const log = options.log ?? ((entry) => console.log(JSON.stringify(entry)));
   const account = (key: string | undefined): PrivateKeyAccount | undefined => (key ? privateKeyToAccount(key as Hex) : undefined);
-  const tx: Record<TxRole, { account?: PrivateKeyAccount; budget: DailyBudget | null }> = {
+  // budget: the fees a key may commit in a UTC day; count: the transactions it may sign in one.
+  const tx: Record<TxRole, { account?: PrivateKeyAccount; budget: DailyBudget | null; count?: DailyBudget }> = {
     publisher: { account: account(config.PUBLISHER_KEY), budget: new DailyBudget(config.MAX_DAILY_FEE_WEI) },
     relayer: { account: account(config.RELAYER_KEY), budget: new DailyBudget(config.MAX_DAILY_FEE_WEI) },
     watch: { account: account(config.WATCH_KEY), budget: null },
+    finisher: { account: account(config.FINISHER_KEY), budget: new DailyBudget(config.FINISHER_MAX_DAILY_FEE_WEI) },
+    mirror: {
+      account: account(config.NODE_MIRROR_KEY),
+      budget: new DailyBudget(config.MAX_DAILY_FEE_WEI),
+      count: new DailyBudget(BigInt(config.NODE_MIRROR_MAX_DAILY_TXS)),
+    },
   };
   const faucetSigner = account(config.FAUCET_SIGNER_KEY);
   const faucetBudget = new DailyBudget(config.FAUCET_MAX_DAILY_WEI);
+  const genesisSigner = account(config.GENESIS_SIGNER_KEY);
+  const passBudget = new DailyBudget(BigInt(config.GENESIS_MAX_DAILY_PASSES));
+  const nodePassSigner = account(config.NODE_PASS_SIGNER_KEY);
+  const nodePassBudget = new DailyBudget(BigInt(config.NODE_PASS_MAX_DAILY));
+  const nodeDiscountBudget = new DailyBudget(BigInt(config.NODE_PASS_MAX_DAILY_DISCOUNTED));
   const limits: Limits = {
     chainId: config.CHAIN_ID,
     distributor: config.DISTRIBUTOR_ADDRESS as Address | undefined,
     faucet: config.FAUCET_ADDRESS as Address | undefined,
+    genesis: config.GENESIS_ADDRESS as Address | undefined,
+    nodeSale: config.NODE_SALE_ADDRESS as Address | undefined,
+    nodeMirror: config.NODE_MIRROR_ADDRESS as Address | undefined,
+    nodePassMaxTtl: BigInt(config.NODE_PASS_MAX_TTL_SECONDS),
+    nodePassMaxQuantity: config.NODE_PASS_MAX_QUANTITY,
     maxGas: BigInt(config.MAX_GAS),
     maxFeePerGas: config.MAX_FEE_PER_GAS_WEI,
     maxDataBytes: config.MAX_DATA_BYTES,
@@ -73,6 +114,13 @@ export function createApp(config: Config, options: AppOptions = {}) {
     voucherMaxTtl: BigInt(config.VOUCHER_MAX_TTL_SECONDS),
   };
   const watchLimits: Limits = { ...limits, maxGas: BigInt(config.WATCH_MAX_GAS), maxFeePerGas: config.WATCH_MAX_FEE_PER_GAS_WEI };
+  const finisherLimits: Limits = {
+    ...limits,
+    chainId: config.FINISHER_CHAIN_ID,
+    portal: config.PORTAL_ADDRESS as Address | undefined,
+    maxGas: BigInt(config.FINISHER_MAX_GAS),
+    maxFeePerGas: config.FINISHER_MAX_FEE_PER_GAS_WEI,
+  };
   const expected = digest(config.SIGNER_TOKEN);
 
   const authorised = (req: IncomingMessage): boolean => {
@@ -90,7 +138,8 @@ export function createApp(config: Config, options: AppOptions = {}) {
     const { role, transaction } = parse(SignTransactionSchema, body);
     const signer = tx[role];
     if (!signer.account) throw new PolicyError("not_configured", 503);
-    const { call, maxFee } = checkTransaction(role, transaction, role === "watch" ? watchLimits : limits);
+    const { call, maxFee } = checkTransaction(role, transaction, role === "watch" ? watchLimits : role === "finisher" ? finisherLimits : limits);
+    signer.count?.spend(1n, now());
     signer.budget?.spend(maxFee, now());
     const common = {
       chainId: transaction.chainId,
@@ -129,6 +178,40 @@ export function createApp(config: Config, options: AppOptions = {}) {
     return { signature };
   }
 
+  async function signPass(body: unknown) {
+    const pass = parse(PassSchema, body);
+    if (!genesisSigner) throw new PolicyError("not_configured", 503);
+    checkPass(pass, limits, BigInt(Math.floor(now() / 1000)));
+    passBudget.spend(1n, now());
+    const signature = await genesisSigner.signTypedData({
+      domain: { name: "LONGYU Genesis", version: "1", chainId: limits.chainId, verifyingContract: limits.genesis! },
+      types: PASS_TYPES,
+      primaryType: "Pass",
+      message: { wallet: pass.wallet as Address, deadline: pass.deadline },
+    });
+    log({ event: "signed_pass", wallet: pass.wallet, deadline: pass.deadline.toString() });
+    return { signature };
+  }
+
+  async function signNodePass(body: unknown) {
+    const pass = parse(NodePassSchema, body);
+    if (!nodePassSigner) throw new PolicyError("not_configured", 503);
+    checkNodePass(pass, limits, BigInt(Math.floor(now() / 1000)));
+    if (pass.discountBps > 0) nodeDiscountBudget.spend(1n, now());
+    nodePassBudget.spend(1n, now());
+    const signature = await nodePassSigner.signTypedData({
+      domain: { name: "LONGYU Node Sale", version: "1", chainId: config.NODE_SALE_CHAIN_ID, verifyingContract: limits.nodeSale! },
+      types: NODE_PASS_TYPES,
+      primaryType: "Pass",
+      message: { wallet: pass.wallet as Address, kind: pass.kind, discountBps: pass.discountBps, quantity: pass.quantity, nonce: pass.nonce, deadline: pass.deadline },
+    });
+    log({
+      event: "signed_node_pass", wallet: pass.wallet, kind: pass.kind, discountBps: pass.discountBps, quantity: pass.quantity,
+      nonce: pass.nonce.toString(), deadline: pass.deadline.toString(),
+    });
+    return { signature };
+  }
+
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const reply = (status: number, body: unknown) => {
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
@@ -143,14 +226,26 @@ export function createApp(config: Config, options: AppOptions = {}) {
           chainId: limits.chainId,
           distributor: limits.distributor ?? null,
           faucet: limits.faucet ?? null,
+          genesis: limits.genesis ?? null,
+          genesisSigner: genesisSigner?.address ?? null,
           publisher: tx.publisher.account?.address ?? null,
           relayer: tx.relayer.account?.address ?? null,
           faucetSigner: faucetSigner?.address ?? null,
           watch: tx.watch.account?.address ?? null,
+          finisher: tx.finisher.account?.address ?? null,
+          finisherChainId: finisherLimits.chainId,
+          portal: finisherLimits.portal ?? null,
+          nodeSale: limits.nodeSale ?? null,
+          nodeSaleChainId: config.NODE_SALE_CHAIN_ID,
+          nodePassSigner: nodePassSigner?.address ?? null,
+          nodeMirror: limits.nodeMirror ?? null,
+          mirrorMinter: tx.mirror.account?.address ?? null,
         });
       }
       if (req.method === "POST" && path === "/v1/sign/transaction") return reply(200, await signTransaction(await readJson(req)));
       if (req.method === "POST" && path === "/v1/sign/voucher") return reply(200, await signVoucher(await readJson(req)));
+      if (req.method === "POST" && path === "/v1/sign/pass") return reply(200, await signPass(await readJson(req)));
+      if (req.method === "POST" && path === "/v1/sign/node-pass") return reply(200, await signNodePass(await readJson(req)));
       return reply(404, { error: "not_found" });
     } catch (error) {
       if (error instanceof PolicyError) {

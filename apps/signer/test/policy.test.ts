@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadConfig } from "../src/config.ts";
-import { checkTransaction, checkVoucher, DailyBudget, PolicyError, TransactionSchema } from "../src/policy.ts";
-import { claimMany, DISTRIBUTOR, drip, FAUCET, limits, OTHER, pause, proposeRoot, tx, unpause, veto } from "./fixtures.ts";
+import { checkNodePass, checkTransaction, checkVoucher, DailyBudget, NodePassSchema, PolicyError, TransactionSchema } from "../src/policy.ts";
+import {
+  claimMany, DISTRIBUTOR, drip, FAUCET, finalize, finisherLimits, limits, mirror, NODE_MIRROR, NODE_SALE, nodeLimits, OTHER, pause, PORTAL, proposeRoot, prove, tx, unpause, veto,
+} from "./fixtures.ts";
 
 const refused = (fn: () => unknown, code: string, status = 403) =>
   assert.throws(fn, (e) => e instanceof PolicyError && e.code === code && e.status === status, `expected ${code}`);
@@ -124,4 +126,96 @@ test("configuration refuses shared keys, a key used as the token and a short tok
   assert.throws(() => loadConfig({ ...env, DISTRIBUTOR_ADDRESS: DISTRIBUTOR, FAUCET_ADDRESS: DISTRIBUTOR }), /must differ/);
   // A blank value is "not set".
   assert.equal(loadConfig({ ...env, FAUCET_SIGNER_KEY: " " }).FAUCET_SIGNER_KEY, undefined);
+});
+
+test("the finisher may only prove and finalize standard-bridge withdrawals on the portal, on its own chain", () => {
+  const onL1 = (over: Parameters<typeof tx>[0] = {}) => tx({ chainId: 56, to: PORTAL, data: prove(), gas: 400_000n, ...over });
+  assert.deepEqual(checkTransaction("finisher", onL1(), finisherLimits), { call: "proveWithdrawalTransaction", maxFee: 800_000_000_000n });
+  assert.equal(checkTransaction("finisher", onL1({ data: finalize() }), finisherLimits).call, "finalizeWithdrawalTransaction");
+  // A withdrawal not sent by LONGYU's messenger (a bare message-passer withdrawal) is not finished.
+  refused(() => checkTransaction("finisher", onL1({ data: prove(OTHER) }), finisherLimits), "withdrawal_not_allowed");
+  refused(() => checkTransaction("finisher", onL1({ data: finalize(OTHER) }), finisherLimits), "withdrawal_not_allowed");
+  for (const data of [pause, proposeRoot, "0x", `${finalize()}00`]) {
+    refused(() => checkTransaction("finisher", onL1({ data: data as `0x${string}` }), finisherLimits), "call_not_allowed");
+  }
+  refused(() => checkTransaction("finisher", onL1({ to: OTHER }), finisherLimits), "target_not_allowed");
+  refused(() => checkTransaction("finisher", onL1({ to: DISTRIBUTOR, data: veto }), finisherLimits), "target_not_allowed");
+  refused(() => checkTransaction("finisher", onL1({ value: 1n }), finisherLimits), "value_not_allowed");
+  refused(() => checkTransaction("finisher", onL1({ chainId: 668801 }), finisherLimits), "wrong_chain");
+  refused(() => checkTransaction("finisher", onL1({ gas: 1_000_001n }), finisherLimits), "gas_out_of_range");
+  refused(() => checkTransaction("finisher", onL1(), { ...finisherLimits, portal: undefined }), "not_configured", 503);
+  // The other keys cannot touch the portal.
+  refused(() => checkTransaction("relayer", tx({ to: PORTAL, data: prove() }), limits), "target_not_allowed");
+  refused(() => checkTransaction("watch", tx({ to: PORTAL, data: finalize() }), limits), "target_not_allowed");
+});
+
+test("the finisher needs the portal's address and a key of its own", () => {
+  const base = { SIGNER_TOKEN: "signer-test-token-0123456789abcdef", CHAIN_ID: "668801" };
+  assert.throws(() => loadConfig({ ...base, FINISHER_KEY: `0x${"5".repeat(64)}` }), /PORTAL_ADDRESS/);
+  assert.throws(() => loadConfig({ ...base, PORTAL_ADDRESS: PORTAL, WATCH_KEY: `0x${"5".repeat(64)}`, FINISHER_KEY: `0x${"5".repeat(64)}` }), /own key/);
+  const c = loadConfig({ ...base, PORTAL_ADDRESS: PORTAL, FINISHER_KEY: `0x${"5".repeat(64)}` });
+  assert.equal(c.FINISHER_CHAIN_ID, 56);
+});
+
+test("the mirror minter may only mirror a Node on the mirror contract, on this chain", () => {
+  const onMirror = (over: Parameters<typeof tx>[0] = {}) => tx({ to: NODE_MIRROR, data: mirror(), gas: 200_000n, ...over });
+  assert.deepEqual(checkTransaction("mirror", onMirror(), nodeLimits), { call: "mirror", maxFee: 400_000_000_000n });
+  // Moving a mirror to a new holder is the same call.
+  assert.equal(checkTransaction("mirror", onMirror({ data: mirror(DISTRIBUTOR, 6_200n, 4) }), nodeLimits).call, "mirror");
+  for (const data of [proposeRoot, claimMany, pause, drip, "0x", `${mirror()}00`, mirror().slice(0, -64)]) {
+    refused(() => checkTransaction("mirror", onMirror({ data: data as `0x${string}` }), nodeLimits), "call_not_allowed");
+  }
+  refused(() => checkTransaction("mirror", onMirror({ data: mirror(`0x${"0".repeat(40)}`) }), nodeLimits), "mirror_not_allowed");
+  refused(() => checkTransaction("mirror", onMirror({ data: mirror(OTHER, 0n) }), nodeLimits), "mirror_not_allowed");
+  for (const to of [DISTRIBUTOR, FAUCET, NODE_SALE, OTHER]) refused(() => checkTransaction("mirror", onMirror({ to }), nodeLimits), "target_not_allowed");
+  refused(() => checkTransaction("mirror", onMirror({ value: 1n }), nodeLimits), "value_not_allowed");
+  refused(() => checkTransaction("mirror", onMirror({ chainId: 56 }), nodeLimits), "wrong_chain");
+  refused(() => checkTransaction("mirror", onMirror({ gas: 5_000_001n }), nodeLimits), "gas_out_of_range");
+  refused(() => checkTransaction("mirror", onMirror({ maxFeePerGas: 1_000_000_001n }), nodeLimits), "fee_too_high");
+  // Without the mirror's address it signs nothing, even with the distributor set.
+  refused(() => checkTransaction("mirror", onMirror(), limits), "not_configured", 503);
+  // The other keys cannot mirror.
+  for (const role of ["publisher", "relayer", "watch"] as const) refused(() => checkTransaction(role, onMirror(), nodeLimits), "target_not_allowed");
+  refused(() => checkTransaction("finisher", onMirror({ chainId: 56 }), { ...finisherLimits, nodeMirror: NODE_MIRROR }), "target_not_allowed");
+});
+
+test("Node pass limits: kind, discount, quantity, lifetime and wallet", () => {
+  const pass = { wallet: OTHER, kind: 0 as const, discountBps: 0, quantity: 3, nonce: 2n ** 255n, deadline: 1_900n };
+  checkNodePass(pass, nodeLimits, 1_000n);
+  checkNodePass({ ...pass, quantity: 10, deadline: 2_200n }, nodeLimits, 1_000n);
+  // A discount (up to the sale's 30%) is for one Node; a free Node is one Node at no discount.
+  checkNodePass({ ...pass, quantity: 1, discountBps: 3_000 }, nodeLimits, 1_000n);
+  checkNodePass({ ...pass, kind: 1, quantity: 1 }, nodeLimits, 1_000n);
+  refused(() => checkNodePass({ ...pass, quantity: 1, discountBps: 3_001 }, nodeLimits, 1_000n), "discount_out_of_range");
+  refused(() => checkNodePass({ ...pass, quantity: 2, discountBps: 3_000 }, nodeLimits, 1_000n), "discount_out_of_range");
+  refused(() => checkNodePass({ ...pass, kind: 1, quantity: 1, discountBps: 1 }, nodeLimits, 1_000n), "discount_out_of_range");
+  refused(() => checkNodePass({ ...pass, kind: 1, quantity: 2 }, nodeLimits, 1_000n), "quantity_out_of_range");
+  refused(() => checkNodePass({ ...pass, quantity: 0 }, nodeLimits, 1_000n), "quantity_out_of_range");
+  refused(() => checkNodePass({ ...pass, quantity: 11 }, nodeLimits, 1_000n), "quantity_out_of_range");
+  refused(() => checkNodePass({ ...pass, deadline: 2_201n }, nodeLimits, 1_000n), "deadline_out_of_range");
+  refused(() => checkNodePass({ ...pass, deadline: 1_000n }, nodeLimits, 1_000n), "deadline_out_of_range");
+  refused(() => checkNodePass({ ...pass, wallet: `0x${"0".repeat(40)}` }, nodeLimits, 1_000n), "wallet_not_allowed");
+  refused(() => checkNodePass({ ...pass, nonce: 2n ** 256n }, nodeLimits, 1_000n), "invalid_request", 400);
+  refused(() => checkNodePass(pass, limits, 1_000n), "not_configured", 503);
+  // The request carries the pass's fields and nothing else: no domain, no other kind.
+  const wire = { wallet: OTHER, kind: 0, discountBps: 0, quantity: 1, nonce: "5", deadline: "1600" };
+  assert.equal(NodePassSchema.safeParse(wire).success, true);
+  for (const bad of [{ kind: 2 }, { kind: "0" }, { quantity: 1.5 }, { quantity: 70_000 }, { discountBps: -1 }, { nonce: 5 }, { nonce: "0x5" }, { verifyingContract: NODE_SALE }, { chainId: 56 }]) {
+    assert.equal(NodePassSchema.safeParse({ ...wire, ...bad }).success, false, JSON.stringify(bad));
+  }
+});
+
+test("configuration: the Node keys are keys of their own, and the mirror is a contract of its own", () => {
+  const key = (n: string) => `0x${n.repeat(64)}`;
+  const env = { SIGNER_TOKEN: "t".repeat(32), CHAIN_ID: "668800", PUBLISHER_KEY: key("1"), RELAYER_KEY: key("2") };
+  const c = loadConfig({ ...env, NODE_SALE_ADDRESS: NODE_SALE, NODE_PASS_SIGNER_KEY: key("7"), NODE_MIRROR_ADDRESS: NODE_MIRROR, NODE_MIRROR_KEY: key("8") });
+  assert.deepEqual([c.NODE_SALE_CHAIN_ID, c.NODE_PASS_MAX_TTL_SECONDS, c.NODE_PASS_MAX_QUANTITY, c.NODE_PASS_MAX_DAILY, c.NODE_PASS_MAX_DAILY_DISCOUNTED, c.NODE_MIRROR_MAX_DAILY_TXS], [56, 1200, 10, 50_000, 5_000, 10_000]);
+  for (const k of ["NODE_PASS_SIGNER_KEY", "NODE_MIRROR_KEY"]) {
+    assert.throws(() => loadConfig({ ...env, [k]: key("1") }), /its own key/, k);
+  }
+  assert.throws(() => loadConfig({ ...env, NODE_PASS_SIGNER_KEY: key("7"), NODE_MIRROR_KEY: key("7") }), /its own key/);
+  assert.throws(() => loadConfig({ ...env, SIGNER_TOKEN: "7".repeat(64), NODE_MIRROR_KEY: key("7") }), /must not be a signing key/);
+  assert.throws(() => loadConfig({ ...env, DISTRIBUTOR_ADDRESS: DISTRIBUTOR, NODE_MIRROR_ADDRESS: DISTRIBUTOR }), /must differ/);
+  assert.throws(() => loadConfig({ ...env, NODE_PASS_MAX_TTL_SECONDS: "3601" }));
+  assert.throws(() => loadConfig({ ...env, NODE_PASS_MAX_QUANTITY: "0" }));
 });

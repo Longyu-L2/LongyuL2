@@ -17,8 +17,12 @@ import {
 import { currentDay, setTier, type Deps } from "../context.ts";
 import type { Queryable } from "../db/index.ts";
 import { activeInvites } from "../invites.ts";
+import { taskBonusBps } from "../tasks.ts";
+import { freeBonus } from "../bonuses.ts";
 import { toBig } from "../lib/util.ts";
 import { runRiskRules } from "./risk.ts";
+import { applyRestrictions } from "../restrictions.ts";
+import { nodeDaysOn, recordNodeDays } from "../nodes.ts";
 
 /** Wait this long after midnight so late requests and risk checks finish first. */
 export const SETTLE_GRACE_SECONDS = 15n * 60n;
@@ -82,6 +86,7 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
   if (now < dayEnd + SETTLE_GRACE_SECONDS || day >= currentDay(deps)) return null;
 
   await runRiskRules(deps, day);
+  await applyRestrictions(deps);
 
   const [config, roots] = await Promise.all([deps.chain.readDistributorConfig(), deps.chain.readRoots()]);
   const reference = roots.pending ?? roots.active;
@@ -100,30 +105,41 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
   };
 
   // Each session pays the wallet linked when it started; a wallet changed later that day pays forward.
-  const sessions = (await deps.db.query<{ user_id: string; tier: number; address: string; streak_days: number | null; held: boolean; boost_bps: number }>(
-    `SELECT m.user_id, u.tier, COALESCE(m.wallet_address, w.address) AS address, s.streak_days,
-            EXISTS (SELECT 1 FROM flags f WHERE f.user_id = m.user_id AND f.status = 'open' AND f.severity = 'hold') AS held,
-            -- A paid boost covering this mining day (see boosts.ts); boosts never overlap.
+  const sessions = (await deps.db.query<{ user_id: string; tier: number; address: string; streak_days: number | null; held: boolean; boost_bps: number; tasks_done: number; chain_checks: number; platform: string | null }>(
+    `SELECT m.user_id, u.tier, COALESCE(m.wallet_address, w.address) AS address, s.streak_days, m.chain_checks, d.platform,
+            -- An open hold, or a restriction for bad behaviour (restrictions.ts): the session weighs nothing.
+            (u.restricted_at IS NOT NULL OR EXISTS (SELECT 1 FROM flags f WHERE f.user_id = m.user_id AND f.status = 'open' AND f.severity = 'hold')) AS held,
+            -- The highest bought boost covering this mining day. Boosts bought before plans were withdrawn
+            -- (27 November 2026) run to their end; this read goes once the last one has ended.
             COALESCE((SELECT max(b.boost_bps) FROM mining_boosts b WHERE b.user_id = m.user_id AND b.cancelled_at IS NULL
-                      AND b.start_day <= $1 AND b.end_day > $1), 0)::int AS boost_bps
+                      AND b.start_day <= $1 AND b.end_day > $1), 0)::int AS boost_bps,
+            -- Social tasks finished on this mining day (see tasks.ts).
+            (SELECT count(*) FROM social_tasks t WHERE t.user_id = m.user_id AND t.day = $1 AND t.done_at IS NOT NULL)::int AS tasks_done
      FROM mining_sessions m
      JOIN users u ON u.id = m.user_id
      JOIN wallets w ON w.user_id = m.user_id
      LEFT JOIN streaks s ON s.user_id = m.user_id
+     LEFT JOIN devices d ON d.id = m.device_id
      WHERE m.credited_day = $1 AND NOT u.banned`,
     [day],
   )).rows;
   // Counted after the risk rules, so an invited account they hold today adds nothing.
   const invites = await activeInvites(deps.db, deps, day);
-  const miners: MinerInput[] = sessions.map((s) => ({
-    account: payee(s.address),
-    tier: Math.min(Math.max(s.tier, 0), 3) as Tier,
-    streakDays: s.streak_days ?? 0,
-    activeInvites: invites.get(s.user_id) ?? 0,
-    contributionBps: 0,
-    held: s.held,
-    boostBps: s.boost_bps,
-  }));
+  // Each Node's uptime that day: its holder's boost, and its own reward (nodes.ts).
+  const nodeDays = await nodeDaysOn(deps.db, deps, day);
+  const miners: MinerInput[] = sessions.map((s) => {
+    const free = freeBonus(deps.config, { checks: s.chain_checks, platform: s.platform });
+    return {
+      account: payee(s.address),
+      tier: Math.min(Math.max(s.tier, 0), 3) as Tier,
+      streakDays: s.streak_days ?? 0,
+      activeInvites: invites.get(s.user_id) ?? 0,
+      contributionBps: 0,
+      held: s.held,
+      // A bought boost still running, the tasks' bonus, the free bonuses and a Node's boost; the reward rules cap the sum.
+      boostBps: s.boost_bps + taskBonusBps(deps.config, s.tasks_done) + free.checkBps + free.androidBps + (nodeDays.boostOf.get(s.user_id) ?? 0),
+    };
+  });
 
   const verifiedToday = (await deps.db.query<{ address: string }>(
     `SELECT DISTINCT w.address FROM tier_events t JOIN wallets w ON w.user_id = t.user_id
@@ -131,11 +147,11 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
     [day],
   )).rows.map((r) => getAddress(r.address) as Address);
 
-  // A ban covers every address the user has ever had.
+  // A ban, or a restriction for bad behaviour, covers every address the user has ever had.
   const forfeit = (await deps.db.query<{ address: string }>(
-    `SELECT w.address FROM users u JOIN wallets w ON w.user_id = u.id WHERE u.banned_day = $1
-     UNION SELECT c.from_address FROM users u JOIN wallet_changes c ON c.user_id = u.id WHERE u.banned_day = $1
-     UNION SELECT c.to_address FROM users u JOIN wallet_changes c ON c.user_id = u.id WHERE u.banned_day = $1`,
+    `SELECT w.address FROM users u JOIN wallets w ON w.user_id = u.id WHERE u.banned_day = $1 OR u.restricted_day = $1
+     UNION SELECT c.from_address FROM users u JOIN wallet_changes c ON c.user_id = u.id WHERE u.banned_day = $1 OR u.restricted_day = $1
+     UNION SELECT c.to_address FROM users u JOIN wallet_changes c ON c.user_id = u.id WHERE u.banned_day = $1 OR u.restricted_day = $1`,
     [day],
   )).rows.map((r) => getAddress(r.address) as Address);
 
@@ -202,6 +218,22 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
       });
       await q.query(`INSERT INTO proofs (day, address, cumulative, proof) VALUES ${values.join(",")}`, params);
     }
+    // What each session earned, for the miner's activity list. A payee is one user's wallet.
+    const userOf = new Map(sessions.map((s) => [payee(s.address), s.user_id]));
+    const earned = out.rewards.flatMap((r) => {
+      const user = userOf.get(getAddress(r.account) as Address);
+      return user ? [{ user, amount: r.amount }] : [];
+    });
+    for (let i = 0; i < earned.length; i += 500) {
+      const params: unknown[] = [];
+      const values = earned.slice(i, i + 500).map((e, j) => {
+        params.push(e.user, day, e.amount.toString());
+        return `($${j * 3 + 1},$${j * 3 + 2},$${j * 3 + 3}::numeric)`;
+      });
+      await q.query(`INSERT INTO mining_rewards (user_id, day, amount) VALUES ${values.join(",")} ON CONFLICT DO NOTHING`, params);
+    }
+    // What each Node earned that day. Its reward is accounted here only: it is in no mining root.
+    await recordNodeDays(q, day, nodeDays.licences, minedUsers);
     // Keep proofs for every root that is or may become claimable; drop older ones.
     const keepFrom = liveDays.length ? liveDays.reduce((a, b) => (a < b ? a : b)) : day;
     await q.query("DELETE FROM proofs WHERE day < $1", [keepFrom]);

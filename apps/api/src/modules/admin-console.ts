@@ -1,8 +1,8 @@
 /**
  * Serves the admin console (apps/api/admin) from the API's own origin, so the console needs no
  * CORS and its admin key never goes to another host. The page is static; every action goes
- * through the /v1/admin endpoints, which check the key. Put Cloudflare Access in front of
- * /admin and /v1/admin as a second lock.
+ * through the /v1/admin endpoints, which check the key. With ADMIN_GATE set, the page and the
+ * endpoints answer 404 until a browser has opened the unlock link (admin-gate.ts).
  */
 import { readFileSync } from "node:fs";
 import type { FastifyInstance } from "fastify";

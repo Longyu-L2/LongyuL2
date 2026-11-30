@@ -84,8 +84,3 @@ export function compactNumber(value: string): string {
   }
   return String(n);
 }
-
-/** A capacity plan's class: "c3-30" -> "C3". Plans without a class suffix keep their own name. */
-export function capacityClass(planId: string): string {
-  return (planId.split("-")[0] ?? planId).toUpperCase();
-}

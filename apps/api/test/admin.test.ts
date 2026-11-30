@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadConfig } from "../src/config.ts";
 import { safeEqualHex, sha256PlainHex } from "../src/lib/util.ts";
-import { ADMIN_KEYS, call, makeEnv, readyUser } from "./helpers.ts";
+import { ADMIN_KEYS, call, makeEnv, mine, readyUser, signUp } from "./helpers.ts";
 
 const alice = { "x-admin-key": ADMIN_KEYS.alice };
 const bob = { "x-admin-key": ADMIN_KEYS.bob };
@@ -156,4 +156,49 @@ test("admin keys: a malformed stored hash matches nothing and breaks nothing", (
     assert.equal(safeEqualHex(stored, stored), false, stored);
   }
   assert.equal(safeEqualHex(hash, hash.slice(1)), false);
+});
+
+test("admin stats: accounts, miners and sessions, with sign-ups and sessions by date, for admins only", async () => {
+  const env = await makeEnv();
+  try {
+    assert.equal((await call(env, "GET", "/v1/admin/stats")).status, 401);
+    const a = await readyUser(env, "a");
+    await readyUser(env, "b");
+    await signUp(env, "c");
+    assert.equal((await mine(env, a)).status, 200);
+    const s = await call<Record<string, unknown> & { daily: { date: string; signups: string; sessions: string }[] }>(env, "GET", "/v1/admin/stats", undefined, alice);
+    assert.equal(s.status, 200);
+    assert.deepEqual(
+      [s.json.accounts, s.json.accounts24h, s.json.wallets, s.json.miners, s.json.everMined, s.json.sessionsToday, s.json.sessions24h],
+      ["3", "3", "2", "2", "1", "1", "1"],
+    );
+    assert.deepEqual(s.json.platforms24h, { android: "1" });
+    assert.deepEqual(s.json.installs, { android: { total: "3", new24h: "3", seen24h: "3" } });
+    const today = new Date(Number(env.clock.now()) * 1000).toISOString().slice(0, 10);
+    assert.deepEqual(s.json.daily, [{ date: today, signups: "3", sessions: "1" }]);
+  } finally {
+    await env.close();
+  }
+});
+
+test("an X account is looked up by its username, any case, with membership facts only", async () => {
+  const env = await makeEnv();
+  try {
+    const inviter = await readyUser(env, "Kithe");
+    await mine(env, inviter);
+    const found = await call<Record<string, unknown>>(env, "GET", "/v1/admin/lookup/x/@kithe", undefined, alice);
+    assert.equal(found.status, 200);
+    assert.equal(found.json.found, true);
+    assert.equal(String(found.json.mining_days), "1");
+    for (const hidden of ["wallet", "address", "country", "id", "x_id", "flags"]) assert.equal(hidden in found.json, false, hidden);
+    assert.deepEqual((await call(env, "GET", "/v1/admin/lookup/x/someone_else", undefined, alice)).json, { found: false });
+    // The console's search: the account's id, for its page and a ban request.
+    const byX = await call<{ id: string }>(env, "GET", "/v1/admin/users/by-x/@Kithe", undefined, alice);
+    assert.equal(byX.json.id, (await env.deps.db.query<{ id: string }>("SELECT id FROM users WHERE x_username = $1", ["Kithe"])).rows[0]!.id);
+    assert.equal((await call(env, "GET", "/v1/admin/users/by-x/someone_else", undefined, alice)).status, 404);
+    assert.equal((await call(env, "GET", "/v1/admin/users/by-x/kithe")).status, 401);
+    assert.equal((await call(env, "GET", "/v1/admin/lookup/x/bad name!", undefined, alice)).status, 400);
+  } finally {
+    await env.close();
+  }
 });

@@ -668,3 +668,37 @@ test("the wallet link and BABT routes take ten requests a minute from one addres
     await env.close();
   }
 });
+
+test("mining moved: no new session starts, the rest still answers, and a plain address is refused", async () => {
+  const to = "https://mine.example.org";
+  const env = await makeEnv({ env: { MINING_MOVED_TO: to } });
+  try {
+    const u = await readyUser(env, "a");
+    const started = await mine(env, u);
+    assert.deepEqual([started.status, started.json.error], [410, "mining_moved"]);
+    assert.ok(String(started.json.message).includes(to));
+    const start = await call(env, "POST", "/v1/mining/start", { challengeId: randomUUID() }, auth(u));
+    assert.deepEqual([start.status, start.json.error], [410, "mining_moved"]);
+    assert.equal((await call(env, "GET", "/v1/mining/status", undefined, auth(u))).status, 200);
+    assert.equal((await call(env, "GET", "/v1/me", undefined, auth(u))).status, 200);
+  } finally {
+    await env.close();
+  }
+  await assert.rejects(makeEnv({ env: { MINING_MOVED_TO: "http://mine.example.org" } }));
+});
+
+test("admin routes take thirty requests a minute from one address, and short keys are refused", async () => {
+  const env = await makeEnv();
+  const limited = await buildApp(env.deps);
+  try {
+    const statuses: number[] = [];
+    for (let i = 0; i < 31; i++) statuses.push((await limited.inject({ method: "GET", url: "/v1/admin/stats", headers: { "x-admin-key": "x".repeat(40) } })).statusCode);
+    assert.deepEqual(statuses, [...Array<number>(30).fill(401), 429]);
+    assert.equal((await limited.inject({ method: "GET", url: "/v1/network" })).statusCode, 200);
+    const short = await limited.inject({ method: "GET", url: "/v1/admin/me", headers: { "x-admin-key": "y".repeat(31) } });
+    assert.equal(short.json().error, "admin_key_required");
+  } finally {
+    await limited.close();
+    await env.close();
+  }
+});

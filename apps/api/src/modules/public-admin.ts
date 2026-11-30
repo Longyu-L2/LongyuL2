@@ -3,19 +3,24 @@ import { z } from "zod";
 import { getAddress, isAddress } from "viem";
 import { clientAddress, clientIp, assertCountryAllowed, authenticate, currentDay, setTier, type Deps } from "../context.ts";
 import { nativeCurrency, type RewardToken } from "../services/chain.ts";
-import { badRequest, conflict, forbidden, isUniqueViolation, notFound, safeEqualHex, sha256PlainHex, tooMany, unauthorized, uuid } from "../lib/util.ts";
+import { badRequest, conflict, forbidden, isUniqueViolation, notFound, tooMany, unauthorized, uuid } from "../lib/util.ts";
+import { keyAdmin, secondFactorOn } from "./admin-auth.ts";
 
 const FAUCET_PER_IP_PER_DAY = 3n;
 
-export function adminName(deps: Deps, req: FastifyRequest): string {
+/**
+ * The admin making a request: from the session admin-auth.ts checked, or from the key. With the
+ * second factor on (ADMIN_TOTP), the key alone is enough only where keyOk says so: read-only routes
+ * for monitors and scripts.
+ */
+export function adminName(deps: Deps, req: FastifyRequest, opts: { keyOk?: boolean } = {}): string {
+  if (req.adminSession) return req.adminSession.admin;
   const key = req.headers["x-admin-key"];
-  if (typeof key !== "string" || key.length < 16) throw unauthorized("admin_key_required");
-  const hash = sha256PlainHex(key);
-  for (const entry of deps.config.ADMIN_KEYS.split(",").filter(Boolean)) {
-    const [name, expected] = entry.split(":");
-    if (name && expected && expected.length === hash.length && safeEqualHex(expected, hash)) return name;
-  }
-  throw unauthorized("admin_key_invalid");
+  if (typeof key !== "string" || key.length < 32) throw unauthorized("admin_key_required");
+  const name = keyAdmin(deps, key);
+  if (!name) throw unauthorized("admin_key_invalid");
+  if (secondFactorOn(deps) && !opts.keyOk) throw unauthorized("admin_session_required");
+  return name;
 }
 
 /** Public, unauthenticated reads are cached for a minute so they cannot be used to load the database. */
@@ -36,6 +41,17 @@ export function registerPublicAndAdmin(app: FastifyInstance, deps: Deps): void {
   // The reward token never changes (the distributor's asset is immutable), so one good read is kept.
   let rewardToken: Promise<RewardToken | null> | undefined;
   const readRewardToken = () => (rewardToken ??= deps.chain.rewardToken().catch((e) => { rewardToken = undefined; throw e; }));
+
+  /** The Android app's latest release: apps from 1.1.2 on offer the update, or ask for it below the minimum. */
+  app.get("/v1/app/android", async (_req, reply) => {
+    reply.header("cache-control", "public, max-age=300");
+    return {
+      version: deps.config.ANDROID_LATEST_VERSION || null,
+      code: deps.config.ANDROID_LATEST_CODE,
+      minCode: deps.config.ANDROID_MIN_CODE,
+      url: deps.config.ANDROID_DOWNLOAD_URL,
+    };
+  });
 
   app.get("/v1/network", async () => ({
     chainId: deps.config.CHAIN_ID,
@@ -248,6 +264,33 @@ export function registerPublicAndAdmin(app: FastifyInstance, deps: Deps): void {
     return { user: u, flags, appeals, walletChanges };
   });
 
+  // The account an X username signed in with, for the console's search: its id opens the account's page
+  // (and a ban request). A full admin session, unlike the key-only lookup below.
+  app.get("/v1/admin/users/by-x/:username", async (req) => {
+    adminName(deps, req);
+    const { username } = z.object({ username: z.string().regex(/^@?[A-Za-z0-9_]{1,15}$/) }).parse(req.params);
+    const u = (await deps.db.query<{ id: string }>("SELECT id FROM users WHERE lower(x_username) = lower($1)", [username.replace(/^@/, "")])).rows[0];
+    if (!u) throw notFound("user_not_found");
+    return { id: u.id };
+  });
+
+  // Whether an X account has a LONGYU account, and how it has mined: membership facts only, never its
+  // wallet, address, country or flags. Read-only, so the key alone opens it, like the stats.
+  app.get("/v1/admin/lookup/x/:username", async (req) => {
+    adminName(deps, req, { keyOk: true });
+    const { username } = z.object({ username: z.string().regex(/^@?[A-Za-z0-9_]{1,15}$/) }).parse(req.params);
+    const u = (await deps.db.query<Record<string, unknown>>(
+      `SELECT u.handle, u.tier, u.banned, u.restricted_at IS NOT NULL AS restricted, u.created_at, u.referred_by IS NOT NULL AS invited,
+
+              (SELECT count(*) FROM mining_sessions m WHERE m.user_id = u.id)::bigint AS mining_days,
+              (SELECT max(credited_day) FROM mining_sessions m WHERE m.user_id = u.id) AS last_mined_day,
+              (SELECT count(*) FROM users r WHERE r.referred_by = u.id)::bigint AS invites
+       FROM users u WHERE lower(u.x_username) = lower($1)`,
+      [username.replace(/^@/, "")],
+    )).rows[0];
+    return u ? { found: true, ...u } : { found: false };
+  });
+
   app.get("/v1/admin/appeals", async (req) => {
     adminName(deps, req);
     const { rows } = await deps.db.query(
@@ -282,6 +325,81 @@ export function registerPublicAndAdmin(app: FastifyInstance, deps: Deps): void {
       "SELECT day, root, total_entitled, data_hash, status, tx_hash, stats FROM settlements ORDER BY day DESC LIMIT 60",
     );
     return { settlements: rows };
+  });
+
+  // Growth for the founders: accounts, miners and sessions, with sign-ups and sessions by UTC date.
+  /**
+   * A one-off notice to every phone that allowed notifications (Expo push), e.g. a new app version. An admin
+   * session (not the key alone) sends it; the text is short and plain.
+   */
+  app.post("/v1/admin/announce", { config: { rateLimit: { max: 3, timeWindow: "1 hour" } } }, async (req) => {
+    const admin = adminName(deps, req);
+    const body = z.object({ title: z.string().trim().min(3).max(60), body: z.string().trim().min(5).max(178) }).parse(req.body);
+    const tokens = (await deps.db.query<{ token: string }>("SELECT DISTINCT token FROM push_tokens")).rows.map((r) => r.token);
+    await deps.push.send(tokens.map((to) => ({ to, title: body.title, body: body.body })));
+    req.log.info({ admin, phones: tokens.length }, "announcement sent");
+    return { phones: tokens.length };
+  });
+
+  app.get("/v1/admin/stats", async (req) => {
+    adminName(deps, req, { keyOk: true });
+    const now = deps.clock.now();
+    const dayAgo = now - 86_400n;
+    const totals = (await deps.db.query<Record<string, bigint>>(
+      `SELECT (SELECT count(*) FROM users)::bigint AS accounts,
+              (SELECT count(*) FROM users WHERE created_at > $1)::bigint AS accounts_24h,
+              (SELECT count(*) FROM users WHERE referred_by IS NOT NULL)::bigint AS invited,
+              (SELECT count(*) FROM wallets)::bigint AS wallets,
+              (SELECT count(*) FROM users WHERE tier >= $2 AND NOT banned)::bigint AS miners,
+              (SELECT count(DISTINCT user_id) FROM mining_sessions)::bigint AS ever_mined,
+              (SELECT count(DISTINCT user_id) FROM mining_sessions WHERE started_at > $3)::bigint AS mined_7d,
+              (SELECT count(*) FROM mining_sessions WHERE credited_day = $4)::bigint AS sessions_today,
+              (SELECT count(*) FROM mining_sessions WHERE started_at > $1)::bigint AS sessions_24h`,
+      [dayAgo, deps.rewards.entitledFromTier, now - 7n * 86_400n, currentDay(deps)],
+    )).rows[0]!;
+    const platforms = (await deps.db.query<{ platform: string; n: bigint }>(
+      `SELECT d.platform, count(DISTINCT s.user_id)::bigint AS n FROM mining_sessions s JOIN devices d ON d.id = s.device_id
+       WHERE s.started_at > $1 GROUP BY d.platform ORDER BY d.platform`,
+      [dayAgo],
+    )).rows;
+    // App installs that signed in, each counted once however many accounts used it: all of them, new
+    // in the last 24 hours, and seen in the last 24 hours. The browser has no install to count.
+    const installs = (await deps.db.query<{ platform: string; total: bigint; new_24h: bigint; seen_24h: bigint }>(
+      `SELECT platform, count(*)::bigint AS total, count(*) FILTER (WHERE first_at > $1)::bigint AS new_24h,
+              count(*) FILTER (WHERE last_at > $1)::bigint AS seen_24h
+       FROM (SELECT platform, install_id, min(created_at) AS first_at, max(last_seen_at) AS last_at
+             FROM devices WHERE platform <> 'web' GROUP BY platform, install_id) i
+       GROUP BY platform ORDER BY platform`,
+      [dayAgo],
+    )).rows;
+    const since = now / 86_400n - 30n;
+    const byDate = async (table: "users" | "mining_sessions", column: "created_at" | "started_at") =>
+      (await deps.db.query<{ d: bigint; n: bigint }>(
+        `SELECT (${column} / 86400)::bigint AS d, count(*)::bigint AS n FROM ${table} WHERE ${column} / 86400 >= $1 GROUP BY 1 ORDER BY 1`,
+        [since],
+      )).rows;
+    const [signups, sessions] = await Promise.all([byDate("users", "created_at"), byDate("mining_sessions", "started_at")]);
+    const dates = [...new Set([...signups, ...sessions].map((r) => r.d))].sort((a, b) => (a < b ? -1 : 1));
+    const date = (d: bigint) => new Date(Number(d) * 86_400_000).toISOString().slice(0, 10);
+    return {
+      at: now,
+      accounts: totals.accounts,
+      accounts24h: totals.accounts_24h,
+      invited: totals.invited,
+      wallets: totals.wallets,
+      miners: totals.miners,
+      everMined: totals.ever_mined,
+      mined7d: totals.mined_7d,
+      sessionsToday: totals.sessions_today,
+      sessions24h: totals.sessions_24h,
+      platforms24h: Object.fromEntries(platforms.map((p) => [p.platform, p.n])),
+      installs: Object.fromEntries(installs.map((i) => [i.platform, { total: i.total, new24h: i.new_24h, seen24h: i.seen_24h }])),
+      daily: dates.map((d) => ({
+        date: date(d),
+        signups: signups.find((r) => r.d === d)?.n ?? 0n,
+        sessions: sessions.find((r) => r.d === d)?.n ?? 0n,
+      })),
+    };
   });
 
   app.get("/v1/admin/me", async (req) => ({ admin: adminName(deps, req) }));

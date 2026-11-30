@@ -7,6 +7,9 @@
 # - No peers (--nodiscover, --maxpeers 0): this node is the only one, and Railway has no public UDP.
 # ROLE=verifier runs it for the watchtower's own node instead: it builds no blocks, only those its
 # op-node derives from BSC, and keeps the same proofs so that node can rebuild every state root.
+# ROLE=archive runs it as the public RPC's archive node: it follows like a verifier and keeps every
+# past state (the hash scheme with no pruning, the only way this version keeps one), serving eth, net
+# and web3 over HTTP only, with a gas cap and a time limit on calls.
 set -eu
 
 DATA_DIR="${DATA_DIR:-/db}"
@@ -19,9 +22,11 @@ case "$L2_CHAIN_ID" in *[!0-9]*) fail "L2_CHAIN_ID must be a number" ;; esac
 ROLE="${ROLE:-sequencer}"
 case "$ROLE" in
   sequencer) printf '%s' "${GS_SEQUENCER_ADDRESS:-}" | grep -Eq '^0x[0-9a-fA-F]{40}$' || fail "GS_SEQUENCER_ADDRESS must be an address" ;;
-  verifier) ;;
-  *) fail "ROLE must be sequencer or verifier" ;;
+  verifier | archive) ;;
+  *) fail "ROLE must be sequencer, verifier or archive" ;;
 esac
+SCHEME=path
+[ "$ROLE" != archive ] || SCHEME=hash
 is_hex "${ENGINE_JWT_SECRET:-}" 64 || fail "ENGINE_JWT_SECRET must be 32 bytes of hex (openssl rand -hex 32)"
 CACHE_MB="${GETH_CACHE_MB:-4096}"
 case "$CACHE_MB" in "" | *[!0-9]*) fail "GETH_CACHE_MB must be a number" ;; esac
@@ -58,7 +63,7 @@ fi
 
 if [ ! -d "$DATA_DIR/datadir/geth/chaindata" ]; then
   echo "op-geth: initialising chain $L2_CHAIN_ID from genesis $GENESIS_SHA"
-  $RUN geth init --datadir="$DATA_DIR/datadir" --state.scheme path --db.engine pebble "$CHAIN_DIR/genesis.json"
+  $RUN geth init --datadir="$DATA_DIR/datadir" --state.scheme "$SCHEME" --db.engine pebble "$CHAIN_DIR/genesis.json"
   printf '%s' "$GENESIS_SHA" > "$MARK"
 fi
 
@@ -68,12 +73,17 @@ if [ "$ROLE" = sequencer ]; then
 else
   set --
 fi
+if [ "$ROLE" = archive ]; then
+  set -- "$@" --gcmode=archive --state.scheme=hash --rpc.gascap=50000000 --rpc.evmtimeout=5s
+else
+  set -- "$@" --ws --ws.addr=0.0.0.0 --ws.port=8546 --ws.origins="*" --ws.api=eth,net,web3,debug,txpool \
+    --gcmode=full --journalfile --pathdb.nodebuffer=list --pathdb.proposeblock=3600 --pathdb.enableproofkeeper
+fi
 
 exec $RUN geth \
   --datadir "$DATA_DIR/datadir" \
   --http --http.addr=0.0.0.0 --http.port=8545 --http.vhosts="*" --http.corsdomain="*" --http.api=eth,net,web3 \
-  --ws --ws.addr=0.0.0.0 --ws.port=8546 --ws.origins="*" --ws.api=eth,net,web3,debug,txpool \
-  --syncmode=full --gcmode=full \
+  --syncmode=full \
   "$@" \
   --nodiscover --maxpeers=0 \
   --networkid="$L2_CHAIN_ID" \
@@ -83,7 +93,5 @@ exec $RUN geth \
   --cache="$CACHE_MB" --cache.preimages \
   --rollup.disabletxpoolgossip=false \
   --history.transactions=0 \
-  --journalfile \
-  --pathdb.nodebuffer=list --pathdb.proposeblock=3600 --pathdb.enableproofkeeper \
   --metrics --metrics.addr=0.0.0.0 --metrics.port=6060 \
   --verbosity=3

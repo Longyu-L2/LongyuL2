@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 
 const contracts = [
   "EmissionSchedule", "MiningVault", "MiningDistributor", "Faucet",
-  "MigrationDistributor", "PaymentRouter", "LongToken",
+  "MigrationDistributor", "PaymentRouter", "LongToken", "LongyuGenesis",
+  "LongyuNode", "NodeSale", "LiquidityVault", "LongyuNodeMirror",
 ];
 const out = (name) => fileURLToPath(new URL(`../../../contracts/out/${name}.sol/${name}.json`, import.meta.url));
 const lower = (s) => s[0].toLowerCase() + s.slice(1);

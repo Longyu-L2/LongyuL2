@@ -1,7 +1,7 @@
+import { createECDH } from "node:crypto";
 import { z } from "zod";
 import { parseL1Watch } from "./services/l1.ts";
 import { paymentConfig } from "./services/payments.ts";
-import { parseBoostPlans } from "./boosts.ts";
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "must be a 0x address");
 const privateKey = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "must be a 32-byte hex key");
@@ -25,6 +25,64 @@ export const ConfigSchema = z.object({
   CHAIN_ID: z.coerce.bigint(),
   DISTRIBUTOR_ADDRESS: address,
   FAUCET_ADDRESS: address.optional(),
+  /** The LONGYU Genesis collection. Unset: no mint passes. */
+  GENESIS_ADDRESS: address.optional(),
+  /** A wallet needs at least this much BNB on LONGYU for a pass (default 0.001 BNB). It is a balance, not a price: nothing is paid. */
+  GENESIS_MIN_BALANCE_WEI: z.coerce.bigint().refine((v) => v >= 0n && v <= 10n ** 18n, "between 0 and 1 BNB").default(1_000_000_000_000_000n),
+  /** Different wallets one network may get passes for in a day. */
+  GENESIS_PER_IP_PER_DAY: z.coerce.number().int().positive().max(100).default(3),
+  /** true: no new passes (the fast stop; the collection's owner can also stop it on-chain). */
+  GENESIS_PAUSED: bool,
+  /**
+   * LONGYU Nodes (docs/NODES.md): the sale on BNB Smart Chain, the servers' proofs and the mining
+   * boost a Node earns. Off by default; on, it needs the sale and Node contracts, the sale's first
+   * block and L1_RPC_URL (BSC, with eth_getLogs).
+   */
+  NODES_ENABLED: bool,
+  NODE_SALE_ADDRESS: address.optional(),
+  NODE_LICENCE_ADDRESS: address.optional(),
+  /** The chain the sale is on: BNB Smart Chain (56), the only one allowed in production; another id points at a local chain. */
+  NODE_SALE_CHAIN_ID: z.coerce.number().int().positive().default(56),
+  /** The Liquidity Vault and the ops address, as shown on the public page; read from the sale when unset. */
+  NODE_VAULT_ADDRESS: address.optional(),
+  NODE_OPS_ADDRESS: address.optional(),
+  /** Signs Node passes (development only; refused in production like the other raw keys). With SIGNER_URL it is the signer's. */
+  NODE_PASS_SIGNER_KEY: privateKey.optional(),
+  /**
+   * The boost a Node adds to its holder's mining on a day, in bps: all of it at NODE_FULL_UPTIME_BPS
+   * uptime or more, in proportion down to NODE_MIN_UPTIME_BPS, nothing below. The reward rules' boost
+   * cap still applies.
+   */
+  NODE_BOOST_BPS: z.coerce.number().int().min(0).max(10_000).default(10_000),
+  NODE_FULL_UPTIME_BPS: z.coerce.number().int().min(1).max(10_000).default(9_000),
+  NODE_MIN_UPTIME_BPS: z.coerce.number().int().min(0).max(10_000).default(5_000),
+  /** One proof slot, in seconds; a day holds a whole number of them. */
+  NODE_SLOT_SECONDS: z.coerce.number().int().min(60).max(3_600).refine((v) => 86_400 % v === 0, "a number of seconds that divides a day").default(300),
+  /** How far behind LONGYU's safe head a proof's block may be (2,400 blocks: 10 minutes). */
+  NODE_MAX_LAG_BLOCKS: z.coerce.number().int().min(1).max(1_000_000).default(2_400),
+  /** The free list holds at most NODE_FREE_COUNT accounts in all, the discount list NODE_DISCOUNT_COUNT, at NODE_DISCOUNT_BPS off one Node. */
+  NODE_FREE_COUNT: z.coerce.number().int().min(0).max(6_200).default(200),
+  NODE_DISCOUNT_COUNT: z.coerce.number().int().min(0).max(10_000).default(1_000),
+  NODE_DISCOUNT_BPS: z.coerce.number().int().min(0).max(3_000).default(3_000),
+  /**
+   * Node rewards (docs/NODES.md, "Node rewards"): the most LONG one Node earns in a day (at full
+   * uptime; less below it, by the same rule as the boost), counted at settlement until NODE_REWARD_POOL
+   * is used up. Accounted only (paid at the TGE): they are not in the mining roots. In wei of LONG.
+   */
+  NODE_DAILY_REWARD: z.coerce.bigint().refine((v) => v >= 0n && v <= 10n ** 24n, "between 0 and 1,000,000 LONG").default(500n * 10n ** 18n),
+  NODE_REWARD_POOL: z.coerce.bigint().refine((v) => v >= 0n && v <= 10n ** 28n, "between 0 and 10,000,000,000 LONG").default(1_000_000_000n * 10n ** 18n),
+  /**
+   * Community operators: an approved server with hosting on runs at most NODE_OPERATOR_MAX Nodes, and
+   * keeps NODE_OPERATOR_FEE_BPS of the Node reward of each one it runs for someone else.
+   */
+  NODE_OPERATOR_MAX: z.coerce.number().int().min(1).max(1_000).default(100),
+  NODE_OPERATOR_FEE_BPS: z.coerce.number().int().min(0).max(5_000).default(1_000),
+  /** LongyuNodeMirror on LONGYU: every Node recorded is mirrored there, in the same wallet, by the mirror key. */
+  NODE_MIRROR_ADDRESS: address.optional(),
+  /** The mirror's minter key (development only; refused in production like the other raw keys). With SIGNER_URL it is the signer's. */
+  NODE_MIRROR_KEY: privateKey.optional(),
+  /** The BSC block the sale was deployed in: the indexer starts there. */
+  NODE_SALE_START_BLOCK: z.coerce.bigint().refine((v) => v >= 0n, "a block number").optional(),
   EXPLORER_URL: z.string().default("https://scan-testnet.longyu.network"),
   PUBLIC_RPC_URL: z.string().optional(),
   CHAIN_NAME: z.string().min(1).max(64).default("LONGYU Testnet"),
@@ -43,6 +101,8 @@ export const ConfigSchema = z.object({
   PUBLISHER_KEY: privateKey.optional(),
   RELAYER_KEY: privateKey.optional(),
   FAUCET_SIGNER_KEY: privateKey.optional(),
+  /** Signs Genesis mint passes (development only; production uses the signer service). */
+  GENESIS_SIGNER_KEY: privateKey.optional(),
   /** Outside production only: the guardian-only key of the automatic watch. With SIGNER_URL it is the signer's. */
   WATCH_KEY: privateKey.optional(),
   KMS_REGION: z.string().optional(),
@@ -67,16 +127,72 @@ export const ConfigSchema = z.object({
   /** "finalized" (BSC fast finality) or a number of confirmations. */
   PAYMENT_FINALITY: z.string().default("finalized"),
   /**
-   * Mining capacity plans, as id:bps:days:TOKEN:price, comma-separated (empty: none offered). An id
-   * is "<class>-<days>": the app groups plans into classes (C1 to C5) and epochs (7, 30 or 90 days).
-   * Default: five classes from 1.10x to 2.00x, each a daily rate in BNB with 10% off for 30 days and
-   * 20% off for 90. Changing a plan never alters ones already paid for.
+   * Set when mining has moved to another network, as the address of its miner: no new sessions start
+   * here, and the apps are told where to go. Sessions already running finish and are paid.
    */
-  BOOST_PLANS: z.string().default(
-    "c1-1:1000:1:BNB:0.0014,c1-3:1000:3:BNB:0.0054,c1-7:1000:7:BNB:0.0144,c2-1:2500:1:BNB:0.0028,c2-3:2500:3:BNB:0.0108,c2-7:2500:7:BNB:0.0288,c3-1:5000:1:BNB:0.0049,c3-3:5000:3:BNB:0.0189,c3-7:5000:7:BNB:0.0504,c4-1:7500:1:BNB:0.007,c4-3:7500:3:BNB:0.027,c4-7:7500:7:BNB:0.072,c5-1:10000:1:BNB:0.0091,c5-3:10000:3:BNB:0.0351,c5-7:10000:7:BNB:0.0936",
-  ),
-  /** Web page where a payer completes an order with their own wallet (?order=<order id>). */
-  PAY_PAGE_URL: z.string().url().default("https://testnet.longyu.network/pay.html"),
+  MINING_MOVED_TO: z.string().url().refine((v) => v.startsWith("https://"), "an https address").optional(),
+  /**
+   * true: social tasks in the apps (follow LONGYU on X, repost and like its posts, post an invite).
+   * Each finished task adds TASK_BOOST_BPS to mining for TASK_BOOST_HOURS, counted on the mining day
+   * it was finished on, within the boost cap of the reward rules.
+   */
+  SOCIAL_TASKS: bool,
+  /** twitterapi.io API key: reads LONGYU's followers on X to check the follow task. Unset: no follow task. */
+  TWITTERAPI_KEY: z.string().regex(/^[A-Za-z0-9_-]{16,200}$/, "a twitterapi.io API key").optional(),
+  /** LONGYU's X account, without the @. */
+  X_ACCOUNT: z.string().regex(/^[A-Za-z0-9_]{1,15}$/, "an X username without @").default("LongyuNetwork"),
+  /** LONGYU's posts to repost and like, as X post ids, comma-separated, newest first (empty: none). */
+  X_TASK_POSTS: z.string().regex(/^(\d{1,20}(,\d{1,20})*)?$/, "X post ids, comma-separated").default(""),
+  /**
+   * LONGYU's Telegram group and channel: a join task each, for apps that ask for them. Empty: no task.
+   * The channel only by default: the group is linked from the landing page instead.
+   */
+  TELEGRAM_GROUP_URL: z.string().regex(/^(https:\/\/t\.me\/[A-Za-z0-9_]{5,32})?$/, "a t.me link").default(""),
+  TELEGRAM_CHANNEL_URL: z.string().regex(/^(https:\/\/t\.me\/[A-Za-z0-9_]{5,32})?$/, "a t.me link").default("https://t.me/LongyuNetwork_BNB"),
+  TASK_BOOST_BPS: z.coerce.number().int().min(1).max(2_500).default(500),
+  /**
+   * Free bonuses on a mining day (bonuses.ts), in the boost like the tasks', within the reward rules'
+   * boost cap: CHECK_BONUS_BPS for each chain check the day's session counted, at most
+   * CHECK_BONUS_CAP_BPS, and ANDROID_BONUS_BPS when the session ran on the Android app. 0: off.
+   */
+  CHECK_BONUS_BPS: z.coerce.number().int().min(0).max(1_000).default(0),
+  CHECK_BONUS_CAP_BPS: z.coerce.number().int().min(0).max(5_000).default(0),
+  ANDROID_BONUS_BPS: z.coerce.number().int().min(0).max(2_500).default(0),
+  /**
+   * The Android app's latest release, which apps from 1.1.2 on compare themselves with: newer than theirs
+   * shows "Update available", below ANDROID_MIN_CODE shows "Update needed". Code 0: nothing announced.
+   */
+  ANDROID_LATEST_VERSION: z.string().regex(/^(\d{1,3}\.\d{1,3}\.\d{1,3})?$/, "a version like 1.1.2").default(""),
+  ANDROID_LATEST_CODE: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  ANDROID_MIN_CODE: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  ANDROID_DOWNLOAD_URL: z.string().url().refine((v) => v.startsWith("https://"), "https").default("https://mine.longyu.network/download/android"),
+  TASK_BOOST_HOURS: z.coerce.number().int().min(1).max(24).default(6),
+  /** X usernames of accounts restricted for bad behaviour (restrictions.ts), comma-separated (empty: none). */
+  RESTRICTED_X_USERNAMES: z.string().regex(/^(@?[A-Za-z0-9_]{1,15}(,@?[A-Za-z0-9_]{1,15})*)?$/, "X usernames, comma-separated").default(""),
+  /**
+   * The invite post's wordings, as a JSON array of strings, each holding {x} (the account) and
+   * {link} (the invite) once. Unset: the plain ones in tasks.ts.
+   */
+  X_SHARE_TEXTS: z
+    .string()
+    .max(50_000)
+    .optional()
+    .transform((v, ctx) => {
+      if (v === undefined) return undefined;
+      let list: unknown;
+      try {
+        list = JSON.parse(v);
+      } catch {
+        list = null;
+      }
+      const ok = Array.isArray(list) && list.length >= 1 && list.length <= 200 &&
+        list.every((t) => typeof t === "string" && t.length <= 220 && t.split("{x}").length === 2 && t.split("{link}").length === 2);
+      if (!ok) {
+        ctx.addIssue({ code: "custom", message: "a JSON array of up to 200 texts, each with {x} and {link} once" });
+        return z.NEVER;
+      }
+      return list as string[];
+    }),
   /** Telegram bot and chat that receive order and payment notices (both or neither; otherwise they are logged). */
   TELEGRAM_BOT_TOKEN: z.string().regex(/^[0-9]{5,20}:[A-Za-z0-9_-]{20,100}$/, "a bot token from @BotFather").optional(),
   TELEGRAM_CHAT_ID: z.string().regex(/^(-?[0-9]{1,20}|@[A-Za-z0-9_]{5,32})$/, "a numeric chat id or @channel").optional(),
@@ -117,6 +233,14 @@ export const ConfigSchema = z.object({
    */
   WEB_AUTH_REDIRECT: z.string().max(200).optional(),
   /**
+   * Session reminders in a browser (Web Push): the VAPID key pair, in base64url as
+   * `npx web-push generate-vapid-keys` prints it, and the contact the push services are given (a
+   * mailto: or https address). All three or none; without them browsers are offered no reminders.
+   */
+  WEB_PUSH_PUBLIC_KEY: z.string().regex(/^[A-Za-z0-9_-]{87}$/, "a VAPID public key (65 bytes, base64url)").optional(),
+  WEB_PUSH_PRIVATE_KEY: z.string().regex(/^[A-Za-z0-9_-]{43}$/, "a VAPID private key (32 bytes, base64url)").optional(),
+  WEB_PUSH_SUBJECT: z.string().max(200).regex(/^(mailto:[^\s@:/]+@[^\s@/]+|https:\/\/[^\s/]+(\/\S*)?)$/, "a mailto: or https address").optional(),
+  /**
    * The invite bonus: each invited account that mines on a day raises its inviter's weight that
    * day (see invites.ts). Off by default; turning it off again ends the bonus from the next
    * settlement on, and days already settled stay as they were.
@@ -126,8 +250,41 @@ export const ConfigSchema = z.object({
 
   /** Comma-separated "name:sha256(key)" pairs for admin API access. */
   ADMIN_KEYS: z.string().default(""),
+  /**
+   * The second factor for admins: comma-separated "name:secret" pairs, the secret in base32 as an
+   * authenticator app holds it. With it set, an admin signs in with key and code (POST
+   * /v1/admin/login) and acts with the session that gives; the key alone then opens only the
+   * read-only stats and health.
+   */
+  ADMIN_TOTP: z.string().max(2000).regex(/^([^:,]+:[A-Z2-7]{16,64})?(,[^:,]+:[A-Z2-7]{16,64})*$/, "name:BASE32SECRET pairs").default(""),
+  /**
+   * The admin gate: with it set, /admin and /v1/admin answer 404 to anyone without it. A browser
+   * opens /admin/open/<ADMIN_GATE> once (it leaves a cookie for 30 days); a script sends x-admin-gate.
+   */
+  ADMIN_GATE: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/, "32 to 128 letters, digits, _ or -").optional(),
+  /** How long an admin session lasts, in seconds (at most 12 hours). */
+  ADMIN_SESSION_SECONDS: z.coerce.number().int().min(300).max(43_200).default(14_400),
   /** sha256 of a read-only key for uptime monitors; it opens /v1/admin/health and nothing else. */
   MONITOR_KEY_SHA256: z.string().regex(/^[0-9a-f]{64}$/, "lower-case hex sha256").optional(),
+  /**
+   * The chain monitor (services/monitor.ts), shown in the admin console and sent as alerts. Each part
+   * is checked only when its setting is there. CHAIN_MONITOR=mainnet turns on the bridge, governance
+   * and public-site checks with mainnet's addresses.
+   */
+  CHAIN_MONITOR: z.enum(["off", "mainnet"]).default("off"),
+  /** The watchtower's health page. */
+  WATCHTOWER_URL: z.string().url().optional(),
+  /** op-geth's Prometheus metrics (http://op-geth.railway.internal:6060/debug/metrics/prometheus) and its volume's size. */
+  NODE_METRICS_URL: z.string().url().optional(),
+  NODE_VOLUME_GB: z.coerce.number().int().min(1).max(100_000).default(250),
+  /** Bytes a block adds to the node's disk, for the disk estimate (measured on mainnet: about 5,100). */
+  NODE_BYTES_PER_BLOCK: z.coerce.number().int().min(100).max(1_000_000).default(5_100),
+  /** The archive node's JSON-RPC, to see how far behind it is. */
+  ARCHIVE_RPC_URL: z.string().url().optional(),
+  /** The watchtower's NEW_ACCOUNTS_PER_DAY: a day's sign-ups near it are an alert, since the watchtower would stop that root. */
+  NEW_ACCOUNTS_LIMIT: z.coerce.number().int().min(1).default(50_000),
+  /** Sign-ups in one hour above this are reported (a farm, or a post going far). */
+  SIGNUP_ALERT_PER_HOUR: z.coerce.number().int().min(1).default(1_500),
   /** Publisher and relayer gas balances below this (in the chain's native token) raise a warning. */
   ALERT_MIN_GAS_BALANCE: z.string().regex(/^\d{1,9}(\.\d{1,18})?$/).default("0.002"),
   /**
@@ -136,11 +293,33 @@ export const ConfigSchema = z.object({
    * comma-separated "name:address" pairs such as "batcher:0x…,proposer:0x…".
    */
   L1_RPC_URL: z.string().url().optional(),
+  /** A second L1 endpoint, from another provider: reads and sends go there when L1_RPC_URL fails. */
+  L1_RPC_FALLBACK_URL: z.string().url().optional(),
   /**
    * The rollup's L2OutputOracle on the L1. With L1_RPC_URL, phones rebuild a state root posted there
    * to start a session, and report the newer ones they check while it runs (modules/phone-work.ts).
    */
   L1_OUTPUT_ORACLE: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
+  /**
+   * Withdrawals from the app's wallets to BSC, finished by LONGYU (jobs/withdrawals.ts): the signer's
+   * finisher key proves and finalizes each one that paid its bridge fee, so nothing is left to do on
+   * the bridge page. WITHDRAW_FEE_TO is where the fee goes on LONGYU (the Safe there), WITHDRAW_FEE_WEI
+   * the least it must be, WITHDRAW_START_BLOCK the LONGYU block the watcher starts from. Needs
+   * L1_RPC_URL, L1_OUTPUT_ORACLE, L1_PORTAL and the signer service with a finisher key.
+   */
+  WITHDRAW_FINISH: bool,
+  L1_PORTAL: address.optional(),
+  WITHDRAW_START_BLOCK: z.coerce.bigint().refine((v) => v >= 0n, "a block number").optional(),
+  WITHDRAW_FEE_TO: address.optional(),
+  WITHDRAW_FEE_WEI: z.coerce.bigint().refine((v) => v > 0n, "wei above zero").default(100_000_000_000_000n),
+  /**
+   * LONGYU finishes every BNB withdrawal, paid or not, so none waits on its owner: those from before
+   * WITHDRAW_START_BLOCK too. An unpaid one must be at least WITHDRAW_FREE_MIN_WEI (dust is not worth
+   * BSC gas), and at most WITHDRAW_FREE_PER_DAY unpaid ones are taken on per UTC day; paid ones first.
+   */
+  WITHDRAW_FINISH_ALL: bool,
+  WITHDRAW_FREE_MIN_WEI: z.coerce.bigint().refine((v) => v >= 0n, "wei").default(10_000_000_000_000n),
+  WITHDRAW_FREE_PER_DAY: z.coerce.number().int().min(0).default(300),
   /** Zero bits the session puzzle asks for; 0 turns the puzzle off. Each bit doubles the average work. */
   WORK_BITS: z.coerce.number().int().min(0).max(24).default(15),
   /** Devices that must do the phone work to start a session (android, ios, web, or none); others may. */
@@ -265,6 +444,20 @@ function checkWebRedirect(value: string, origins: string, production: boolean): 
   }
 }
 
+/** The two VAPID keys must be one P-256 pair, or every push service refuses what is sent. The message names neither key. */
+function checkVapidKeys(publicKey: string, privateKey: string): void {
+  const expected = Buffer.from(publicKey, "base64url");
+  let derived: Buffer | null = null;
+  try {
+    const ecdh = createECDH("prime256v1");
+    ecdh.setPrivateKey(Buffer.from(privateKey, "base64url"));
+    derived = ecdh.getPublicKey();
+  } catch {
+    derived = null;
+  }
+  if (!derived || !derived.equals(expected)) throw new Error("WEB_PUSH_PUBLIC_KEY and WEB_PUSH_PRIVATE_KEY must be one VAPID key pair");
+}
+
 /** The signer's token crosses this link on every request: plain http only where nobody else can listen. */
 function checkSignerUrl(value: string): void {
   const url = new URL(value);
@@ -290,11 +483,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       throw new Error(`ADMIN_KEYS: entry ${i + 1} must be name:sha256, the hash as 64 lower-case hex characters`);
     }
   });
-  const plans = parseBoostPlans(config.BOOST_PLANS);
-  const payments = paymentConfig(config);
-  for (const p of payments ? plans : []) {
-    if (!payments!.tokens.some((t) => t.symbol === p.token)) throw new Error(`BOOST_PLANS: ${p.id} is priced in ${p.token}, which is not in PAYMENT_TOKENS`);
+  const admins = new Set(config.ADMIN_KEYS.split(",").filter(Boolean).map((e) => e.split(":")[0]));
+  for (const entry of config.ADMIN_TOTP.split(",").filter(Boolean)) {
+    if (!admins.has(entry.split(":")[0])) throw new Error("ADMIN_TOTP: every name must also be in ADMIN_KEYS");
   }
+  const payments = paymentConfig(config);
   if (payments) {
     // Checked 2026-11-17: BNB's public dataseed endpoints answer eth_getLogs with "limit exceeded".
     if (new URL(config.PAYMENT_RPC_URL ?? config.BSC_RPC_URL).hostname.includes("bsc-dataseed")) {
@@ -307,8 +500,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!config.TELEGRAM_BOT_TOKEN !== !config.TELEGRAM_CHAT_ID) throw new Error("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set together");
   if (!config.L1_RPC_URL !== !config.L1_WATCH) throw new Error("L1_RPC_URL and L1_WATCH are set together");
   if (config.L1_OUTPUT_ORACLE && !config.L1_RPC_URL) throw new Error("L1_OUTPUT_ORACLE needs L1_RPC_URL");
+  if (config.WITHDRAW_FINISH) {
+    const missing = (["L1_RPC_URL", "L1_OUTPUT_ORACLE", "L1_PORTAL", "WITHDRAW_START_BLOCK", "WITHDRAW_FEE_TO", "SIGNER_URL"] as const).filter((k) => config[k] === undefined);
+    if (missing.length) throw new Error(`WITHDRAW_FINISH needs ${missing.join(", ")}`);
+  }
   parseL1Watch(config.L1_WATCH);
-  const rawKeys = [config.PUBLISHER_KEY, config.RELAYER_KEY, config.FAUCET_SIGNER_KEY, config.WATCH_KEY].some(Boolean);
+  if (config.NODE_MIN_UPTIME_BPS > config.NODE_FULL_UPTIME_BPS) throw new Error("NODE_MIN_UPTIME_BPS must not be above NODE_FULL_UPTIME_BPS");
+  if (config.NODES_ENABLED) {
+    const missing = (["NODE_SALE_ADDRESS", "NODE_LICENCE_ADDRESS", "NODE_SALE_START_BLOCK", "L1_RPC_URL"] as const).filter((k) => config[k] === undefined);
+    if (missing.length) throw new Error(`NODES_ENABLED needs ${missing.join(", ")}`);
+    // The sale's events are read with eth_getLogs, which BNB's public dataseed endpoints refuse.
+    for (const url of [config.L1_RPC_URL!, config.L1_RPC_FALLBACK_URL].filter((u): u is string => !!u)) {
+      if (new URL(url).hostname.includes("bsc-dataseed")) throw new Error("NODES_ENABLED needs an L1_RPC_URL that serves eth_getLogs (BNB's public dataseed endpoints refuse it)");
+    }
+  }
+  const rawKeys = [config.PUBLISHER_KEY, config.RELAYER_KEY, config.FAUCET_SIGNER_KEY, config.WATCH_KEY, config.GENESIS_SIGNER_KEY, config.NODE_PASS_SIGNER_KEY, config.NODE_MIRROR_KEY].some(Boolean);
   const kmsKeys = [config.KMS_PUBLISHER_KEY_ID, config.KMS_RELAYER_KEY_ID, config.KMS_FAUCET_SIGNER_KEY_ID].some(Boolean);
   if (!config.SIGNER_URL !== !config.SIGNER_TOKEN) throw new Error("SIGNER_URL and SIGNER_TOKEN are set together");
   if (config.SIGNER_URL) {
@@ -328,6 +534,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   checkAppRedirect(config.APP_AUTH_REDIRECT);
   if (config.WEB_MINING && !config.WEB_AUTH_REDIRECT) throw new Error("WEB_AUTH_REDIRECT is required with WEB_MINING");
   if (config.WEB_AUTH_REDIRECT) checkWebRedirect(config.WEB_AUTH_REDIRECT, config.WEB_ORIGINS, config.NODE_ENV === "production");
+  const webPush = [config.WEB_PUSH_PUBLIC_KEY, config.WEB_PUSH_PRIVATE_KEY, config.WEB_PUSH_SUBJECT];
+  if (webPush.some(Boolean) && !webPush.every(Boolean)) throw new Error("WEB_PUSH_PUBLIC_KEY, WEB_PUSH_PRIVATE_KEY and WEB_PUSH_SUBJECT are set together");
+  if (config.WEB_PUSH_PUBLIC_KEY && config.WEB_PUSH_PRIVATE_KEY) checkVapidKeys(config.WEB_PUSH_PUBLIC_KEY, config.WEB_PUSH_PRIVATE_KEY);
   if (config.NODE_ENV === "production") {
     if (config.ALLOW_DEV_ATTESTATION || config.ALLOW_DEV_VERIFICATION) {
       throw new Error("development attestation and verification are not allowed in production");
@@ -342,7 +551,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     }
     if (new URL(config.X_REDIRECT_URI).protocol !== "https:") throw new Error("X_REDIRECT_URI must be https in production");
     if (!config.DATABASE_URL) throw new Error("DATABASE_URL is required in production");
+    // Passes are signed for the sale on BNB Smart Chain, and the Nodes counted are the ones bought there.
+    if (config.NODE_SALE_CHAIN_ID !== 56) throw new Error("NODE_SALE_CHAIN_ID must be 56 (BNB Smart Chain) in production");
     if (!config.TURNSTILE_SECRET && !config.HUMAN_CHECK_OFF) throw new Error("TURNSTILE_SECRET is required in production (or HUMAN_CHECK_OFF=true)");
+    // The faucet always asks for the human check.
+    if (config.FAUCET_ADDRESS && !config.TURNSTILE_SECRET) throw new Error("TURNSTILE_SECRET is required in production with FAUCET_ADDRESS");
+    // So is every Genesis pass, unless the human check is off everywhere.
+    if (config.GENESIS_ADDRESS && !config.TURNSTILE_SECRET && !config.HUMAN_CHECK_OFF) throw new Error("TURNSTILE_SECRET is required in production with GENESIS_ADDRESS");
     // Data files must outlive any one server: their URLs are written on-chain.
     if (!config.STORAGE_BUCKET) throw new Error("STORAGE_BUCKET is required in production");
     const base = new URL(config.PUBLIC_DATA_BASE_URL);

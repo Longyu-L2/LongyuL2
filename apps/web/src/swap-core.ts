@@ -260,17 +260,23 @@ export function linkParams(search: string): { token: Address | null; badToken: b
 // ------------------------------------------------------------------ official tokens
 
 /**
- * Letters that look like those of LONG and LONGYU: digits, Cyrillic and Greek capitals, small capitals.
- * The explorer's own list (apps/explorer/src/web/pages.ts), so both pages name the same tokens.
+ * Characters that look like those of LONG and LONGYU: digits and signs, capital I (an l in most
+ * fonts), and Cyrillic, Greek, Coptic, Cherokee, Lisu and small-capital forms. The explorer's own
+ * list (apps/explorer/src/web/pages.ts), so both pages name the same tokens.
  */
 const LOOKALIKE: Record<string, string> = {
-  "0": "O", "О": "O", "Ο": "O", "Օ": "O", "1": "L", "|": "L", "Ӏ": "L", "Ꮮ": "L", "ʟ": "L",
-  "Ν": "N", "ɴ": "N", "Ԍ": "G", "ɢ": "G", "У": "Y", "Ү": "Y", "Υ": "Y", "ʏ": "Y", "Ʋ": "U", "Џ": "U", "ᴜ": "U",
+  "0": "O", "О": "O", "Ο": "O", "Օ": "O", "Ⲟ": "O", "ꓳ": "O", "ᴏ": "O", "Ø": "O",
+  "1": "L", "|": "L", "!": "L", "I": "L", "Ӏ": "L", "Ꮮ": "L", "ʟ": "L", "ꓡ": "L", "Ł": "L", "Ι": "L", "І": "L",
+  "Ν": "N", "ɴ": "N", "ꓠ": "N", "Ⲛ": "N",
+  "6": "G", "9": "G", "Ԍ": "G", "ɢ": "G", "Ꮐ": "G", "ꓖ": "G", "ɡ": "G",
+  "У": "Y", "Ү": "Y", "Υ": "Y", "ʏ": "Y", "ꓬ": "Y", "Ꭹ": "Y",
+  "V": "U", "Ʋ": "U", "Џ": "U", "ᴜ": "U", "ꓴ": "U",
 };
 
-/** A name as it reads: compatibility forms folded, capitals, look-alikes replaced, only A to Z kept. */
+/** A name as it reads: compatibility forms folded, accents taken off, capitals, look-alikes replaced, only A to Z kept. */
 export function readsAs(s: string | null): string {
-  return [...(s ?? "").normalize("NFKC").toUpperCase()].map((c) => LOOKALIKE[c] ?? c).join("").replace(/[^A-Z]/g, "");
+  const plain = (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toUpperCase();
+  return [...plain].map((c) => LOOKALIKE[c] ?? c).join("").replace(/[^A-Z]/g, "");
 }
 
 /**

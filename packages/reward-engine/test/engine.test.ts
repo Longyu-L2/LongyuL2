@@ -84,24 +84,25 @@ test("weight follows the formula and the launch caps", () => {
   assert.equal(weightOf({ ...p, referralBpsPerInvite: 0n }, miner(1, { activeInvites: 5 })), 24n * E18);
   // T3 with a full streak = 24 x 1.15 x 1.2 = 33.12.
   assert.equal(weightOf(p, miner(1, { tier: 3, streakDays: 10 })), 3312n * E18 / 100n);
-  // Highest launch reward without a plan: T3, a full streak and five invites = 24 x 1.15 x 1.45 = 40.02.
+  // Highest launch reward without a boost: T3, a full streak and five invites = 24 x 1.15 x 1.45 = 40.02.
   assert.equal(weightOf(p, miner(1, { tier: 3, streakDays: 10, activeInvites: 5 })), 4002n * E18 / 100n);
   assert.throws(() => weightOf(p, miner(1, { activeInvites: -1 })), /activeInvites/);
 });
 
 test("max reward per session fits the distributor's per-user bound", () => {
-  // Every bonus at its cap, the contribution bonus too (1.15 x 1.55), and the largest boost (x2): 24 x 1.7825 x 2 = 85.56 <= 90.
-  const allOn = { ...TESTNET_LAUNCH_PARAMS, contributionCapBps: 1000n };
-  assert.equal(maxRewardPerSession(allOn), 8556n * E18 / 100n);
-  assert.ok(maxRewardPerSession(allOn) <= 90n * E18);
+  // Top tier, every bonus at its cap (1.15 x 1.45) and the largest boost (x2.24): 24 x 1.15 x 1.45 x 2.24 = 89.6448 <= 90.
+  assert.equal(maxRewardPerSession(TESTNET_LAUNCH_PARAMS), 896448n * E18 / 10000n);
+  assert.ok(maxRewardPerSession(TESTNET_LAUNCH_PARAMS) <= 90n * E18);
+  // The contribution bonus (off at launch) would not fit with this boost cap: lower the cap before enabling it.
+  assert.ok(maxRewardPerSession({ ...TESTNET_LAUNCH_PARAMS, contributionCapBps: 1000n }) > 90n * E18);
 });
 
-test("paid boosts multiply the weight, up to the cap, with exact rounding", () => {
+test("boosts multiply the weight, up to the cap, with exact rounding", () => {
   const p = TESTNET_LAUNCH_PARAMS;
   assert.equal(weightOf(p, miner(1, { boostBps: 0 })), 24n * E18);
   assert.equal(weightOf(p, miner(1, { boostBps: 2500 })), 30n * E18);
   assert.equal(weightOf(p, miner(1, { boostBps: 10_000 })), 48n * E18);
-  assert.equal(weightOf(p, miner(1, { boostBps: 50_000 })), 48n * E18, "capped at +100%");
+  assert.equal(weightOf(p, miner(1, { boostBps: 50_000 })), (5376n * E18) / 100n, "capped at +124%");
   // Stacks multiplicatively with tier and streak: 24 x 1.15 x 1.2 x 1.5 = 49.68.
   assert.equal(weightOf(p, miner(1, { tier: 3, streakDays: 10, boostBps: 5000 })), 4968n * E18 / 100n);
   // No boost for unverified or held accounts.
@@ -243,7 +244,10 @@ test("on testnet every checked miner earns the full rate into the entitlement", 
 
 test("T1 rewards stay pending until verification, then release oldest first", () => {
   let led: LedgerState = EMPTY_LEDGER;
-  led = settleDay(led, input(0n, { miners: [miner(1, { tier: 1 })] })).ledger;
+  const first = settleDay(led, input(0n, { miners: [miner(1, { tier: 1 })] }));
+  // A reward held back is still that day's reward.
+  assert.deepEqual(first.rewards, [{ account: addr(1), amount: 12n * E18 }]);
+  led = first.ledger;
   led = settleDay(led, input(1n, { miners: [miner(1, { tier: 1 })] })).ledger;
   assert.equal(led.accounts.get(addr(1) as Address)?.cumulative ?? 0n, 0n);
   const out = settleDay(led, input(2n, { miners: [miner(1, { tier: 2 })], verifiedToday: [addr(1)] }));
@@ -251,6 +255,7 @@ test("T1 rewards stay pending until verification, then release oldest first", ()
   assert.equal(a.cumulative, 24n * E18 + 12n * E18 + 12n * E18);
   assert.equal(a.pending.length, 0);
   assert.equal(out.stats.backlogReleased, 24n * E18);
+  assert.deepEqual(out.rewards, [{ account: addr(1), amount: 24n * E18 }], "the day's own reward, without the backlog it released");
 });
 
 test("unverified pending rewards expire after 90 days and are never emitted", () => {

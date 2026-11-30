@@ -80,8 +80,6 @@ test("phone work: required devices must solve the puzzle and rebuild the state r
 
     r = await start(env, u, (c) => ({ counter: unsolved(c.nonce, 8), parts: parts7 }));
     assert.deepEqual([r.status, r.json.error], [403, "work_invalid"]);
-    r = await start(env, u, (c) => ({ counter: solve(c.nonce, 8) }));
-    assert.deepEqual([r.status, r.json.error], [403, "work_required"], "the chain check is part of the work");
     r = await start(env, u, (c) => ({ counter: solve(c.nonce, 8), parts: { ...parts7, blockHash: word() } }));
     assert.deepEqual([r.status, r.json.error], [403, "chain_check_failed"]);
 
@@ -102,6 +100,23 @@ test("phone work: required devices must solve the puzzle and rebuild the state r
     checker.post(20n);
     const old = await check("11", parts8);
     assert.deepEqual([old.status, old.json.error], [400, "output_too_old"]);
+  } finally {
+    await env.close();
+  }
+});
+
+test("phone work: a device that could not finish its chain check still starts, with the puzzle solved and no check counted", async () => {
+  const checker = new FakeChecker();
+  checker.post(7n);
+  const env = await makeEnv({ env: { PHONE_WORK_PLATFORMS: "android" } });
+  env.deps.chainCheck = checker;
+  try {
+    const u = await readyUser(env, "bea");
+    // Its BSC or LONGYU read failed, so it sends the puzzle and no parts.
+    const r = await start(env, u, (c) => ({ counter: solve(c.nonce, 8) }));
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const status = await call<{ session: { chainChecks: number; lastCheckedOutput: string | null } }>(env, "GET", "/v1/mining/status", undefined, auth(u));
+    assert.equal(status.json.session.chainChecks, 0);
   } finally {
     await env.close();
   }

@@ -75,6 +75,27 @@ export async function launchedBy(rpc: Rpc, launcher: string, token: string): Pro
   return v === null ? null : v === 1n;
 }
 
+/** The address a call answered with: one 32-byte word whose first 12 bytes are zero; null for anything else. */
+export function decodeAddressResult(data: Hex | null | undefined): string | null {
+  if (!data || !/^0x0{24}[0-9a-fA-F]{40}$/.test(data)) return null;
+  return `0x${data.slice(26)}`.toLowerCase();
+}
+
+/**
+ * Whether `token` is a pool LONGYU Swap's factory made: the factory's own pair for the token's token0 and
+ * token1 is this very contract. A name proves nothing, since anyone can call a token "LONGYU Swap LP".
+ * Null when the node could not be asked.
+ */
+export async function madeByFactory(rpc: Rpc, factory: string, token: string): Promise<boolean | null> {
+  const [t0, t1] = await rpc.batchSettled<Hex>([read(token, "0x0dfe1681"), read(token, "0xd21220a7")]);
+  if (!t0?.ok || !t1?.ok) return null;
+  const [a0, a1] = [decodeAddressResult(t0.value), decodeAddressResult(t1.value)];
+  if (!a0 || !a1) return false;
+  const [pair] = await rpc.batchSettled<Hex>([read(factory, `0xe6a43905${a0.slice(2).padStart(64, "0")}${a1.slice(2).padStart(64, "0")}`)]);
+  if (!pair?.ok) return null;
+  return decodeAddressResult(pair.value) === token.toLowerCase();
+}
+
 export async function totalSupply(rpc: Rpc, token: string): Promise<bigint | null> {
   const [r] = await rpc.batchSettled<Hex>([read(token, SELECTORS.totalSupply)]);
   return r?.ok ? decodeUintResult(r.value) : null;

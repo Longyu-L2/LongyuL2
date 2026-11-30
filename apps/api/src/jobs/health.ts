@@ -4,19 +4,32 @@
  * are watched separately by OpenZeppelin Monitor (ops/monitor).
  */
 import { parseEther } from "viem";
-import { dailyBudget } from "@longyu/reward-engine";
+import { dailyBudget, maxRewardPerSession } from "@longyu/reward-engine";
 import { currentDay, type Deps } from "../context.ts";
 import { toBig } from "../lib/util.ts";
 import { paymentConfig } from "../services/payments.ts";
 import { JOBS } from "./runner.ts";
 import { SETTLE_GRACE_SECONDS } from "./settlement.ts";
 import { isComputedHere } from "./chain-jobs.ts";
+import { SALE_CURSOR } from "./nodes.ts";
 
 export type Level = "ok" | "warn" | "critical";
 export interface Check {
   name: string;
   status: Level;
   detail: string;
+  /** Where the console lists it: Chain, Bridge, Governance, Mining, Services or Users. */
+  group?: string;
+}
+
+/** The group of each of this file's checks; the chain monitor's come with their own. */
+function groupOf(name: string): string {
+  if (/^(chain|batcher gas|proposer gas|challenger gas)$/.test(name) || name.endsWith(" gas") && !/^(publisher|relayer|node mirror)/.test(name)) return "Chain";
+  if (/^(distributor|reward bound|publisher gas|relayer gas|watch|vault runway|settlement|settlement alerts|publishing|vetoes|posted roots|chain checks|claim queue|claims in flight)$/.test(name)) return "Mining";
+  // LONGYU Nodes: a Node is a mining boost and reward.
+  if (/^node (sale|proofs|mirror|mirror gas)$/.test(name)) return "Mining";
+  if (/^(x sign-ins|moderation)$/.test(name)) return "Users";
+  return "Services";
 }
 export interface Health {
   status: Level;
@@ -28,15 +41,55 @@ const RANK: Record<Level, number> = { ok: 0, warn: 1, critical: 2 };
 const worst = (levels: Level[]): Level => levels.reduce<Level>((a, b) => (RANK[b] > RANK[a] ? b : a), "ok");
 const level = (critical: boolean, warn: boolean): Level => (critical ? "critical" : warn ? "warn" : "ok");
 const mins = (seconds: bigint) => `${seconds / 60n} min`;
+const howLong = (seconds: bigint) => (seconds < 2n * 86_400n ? `${seconds / 3600n} h` : `${seconds / 86_400n} days`);
 const fmt = (wei: bigint) => {
   const whole = wei / 10n ** 18n;
   const frac = ((wei % 10n ** 18n) * 1000n) / 10n ** 18n;
   return `${whole}.${frac.toString().padStart(3, "0")}`;
 };
 
+/** Gas balances are logged this often, for the runway estimate. */
+const GAS_LOG_EVERY = 600n;
+/** A gas wallet warns with less than a week left at the last day's pace, and is critical with less than a day. */
+const RUNWAY_WARN = 7n * 86_400n;
+const RUNWAY_CRITICAL = 86_400n;
+
+/**
+ * How long a gas balance lasts at the pace of the last day, from a log of balances kept in
+ * monitor_state. Top-ups are not spending: only drops count. Null until an hour of history shows spending.
+ */
+async function runway(deps: Deps, name: string, balance: bigint, now: bigint): Promise<bigint | null> {
+  const key = `gas.${name}`;
+  const row = (await deps.db.query<{ value: { at: string; wei: string }[] }>("SELECT value FROM monitor_state WHERE key = $1", [key])).rows[0];
+  const log = (row?.value ?? []).filter((x) => now - BigInt(x.at) <= 86_400n + GAS_LOG_EVERY);
+  const last = log.at(-1);
+  // A top-up is logged at once, so what is spent from it right after still counts.
+  if (!last || now - BigInt(last.at) >= GAS_LOG_EVERY || balance > BigInt(last.wei)) {
+    log.push({ at: now.toString(), wei: balance.toString() });
+    await deps.db.query(
+      "INSERT INTO monitor_state (key, value, updated_at) VALUES ($1, $2, $3) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at",
+      [key, JSON.stringify(log), now],
+    );
+  }
+  const points = [...log.map((x) => BigInt(x.wei)), balance];
+  let spent = 0n;
+  for (let i = 1; i < points.length; i++) if (points[i - 1]! > points[i]!) spent += points[i - 1]! - points[i]!;
+  const span = now - BigInt(log[0]!.at);
+  if (span < 3600n || spent === 0n) return null;
+  return (balance * span) / spent;
+}
+
 /** Jobs the health check expects, with how stale their last success may get. */
 function expectedJobs(deps: Deps) {
-  return JOBS.filter((j) => j.name !== "payments" || paymentConfig(deps.config)).map((j) => ({
+  const on = (name: string) =>
+    name === "payments"
+      ? Boolean(paymentConfig(deps.config))
+      : name === "withdrawals"
+        ? Boolean(deps.withdrawals)
+        : name === "nodes"
+          ? deps.config.NODES_ENABLED && Boolean(deps.nodes)
+          : true;
+  return JOBS.filter((j) => on(j.name)).map((j) => ({
     name: j.name,
     warnAfter: BigInt(Math.max(5 * 60, Math.ceil((3 * j.everyMs) / 1000))),
     criticalAfter: BigInt(Math.max(30 * 60, Math.ceil((10 * j.everyMs) / 1000))),
@@ -67,12 +120,27 @@ export async function computeHealth(deps: Deps): Promise<Health> {
   await guard("chain", async () => {
     const c = await deps.chain.healthSnapshot();
     const age = now - c.blockTime;
-    add("chain", level(age > 600n, age > 120n), `block ${c.block}, ${age} s old`);
+    // Four blocks a second: half a minute without one is already a stall.
+    add("chain", level(age > 120n, age > 30n), `block ${c.block}, ${age} s old${age > 30n ? ": the sequencer is not making blocks" : ""}`);
     add("distributor", c.paused ? "warn" : "ok", c.paused ? "paused by the guardian: claims and root activation are stopped" : "running");
+    // A miner earning more than the distributor's per-user bound would stop every settlement, not only theirs.
+    const most = maxRewardPerSession(deps.rewards);
+    const { maxRewardPerDay } = await deps.chain.readDistributorConfig();
+    add("reward bound", most > maxRewardPerDay ? "critical" : "ok",
+      `${fmt(most)} a session at most; the distributor allows ${fmt(maxRewardPerDay)} a day${most > maxRewardPerDay ? ": lower the boost or bonus caps" : ""}`);
     const minGas = parseEther(deps.config.ALERT_MIN_GAS_BALANCE);
     for (const [name, bal] of [["publisher gas", c.publisherBalance], ["relayer gas", c.relayerBalance]] as const) {
-      if (bal === null) add(name, "warn", "signer not configured");
-      else add(name, level(bal < minGas / 5n, bal < minGas), `${fmt(bal)} (warn below ${fmt(minGas)})`);
+      if (bal === null) {
+        add(name, "warn", "signer not configured");
+        continue;
+      }
+      // Spending grows with the users: the pace of the last day says how soon it runs out.
+      const left = await runway(deps, name, bal, now).catch(() => null);
+      add(
+        name,
+        level(bal < minGas / 5n || (left !== null && left < RUNWAY_CRITICAL), bal < minGas || (left !== null && left < RUNWAY_WARN)),
+        `${fmt(bal)}${left === null ? "" : `, about ${howLong(left)} left at the last day's pace`} (warn below ${fmt(minGas)} or a week left)`,
+      );
     }
     if (c.watch === null) add("watch", "warn", "no watch key: a root that was not computed here waits for a person");
     else if (!c.watch.guardian) add("watch", "critical", "the watch key is not a guardian of the distributor: it cannot stop a root");
@@ -246,5 +314,92 @@ export async function computeHealth(deps: Deps): Promise<Health> {
     });
   }
 
+  if (deps.config.NODES_ENABLED && deps.nodes) await nodeChecks(deps, now, add);
+
+  const monitor = deps.monitor;
+  if (monitor) {
+    await guard("chain monitor", async () => {
+      for (const c of await monitor.checks(deps.db, now)) checks.push(c);
+    });
+  }
+  for (const c of checks) c.group ??= groupOf(c.name);
   return { status: worst(checks.map((c) => c.status)), checkedAt: now, checks };
+}
+
+/**
+ * LONGYU Nodes, when on: the sale readable on BSC and the indexer keeping up, servers' proofs being
+ * accepted, every Node mirrored on LONGYU, and the mirror key's gas. Warnings only: none of it stops
+ * mining or claims.
+ */
+async function nodeChecks(deps: Deps, now: bigint, add: (name: string, status: Level, detail: string) => void): Promise<void> {
+  const chain = deps.nodes!;
+  const c = deps.config;
+  const soft = async (name: string, fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch (e) {
+      add(name, "warn", `check failed: ${(e as Error).message.slice(0, 200)}`);
+    }
+  };
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+  await soft("node sale", async () => {
+    const sale = await chain.sale();
+    const problems: string[] = [];
+    if (sale.paused) problems.push("the sale is paused");
+    const signer = deps.nodePassSigner?.address;
+    if (!signer) problems.push("no pass key: no passes are given");
+    else if (!same(signer, sale.passSigner)) problems.push(`the sale checks passes from ${sale.passSigner}, not this API's key ${signer}: every pass would be refused`);
+    if (c.NODE_VAULT_ADDRESS && !same(c.NODE_VAULT_ADDRESS, sale.vault)) problems.push(`the sale pays the Liquidity Vault at ${sale.vault}, not NODE_VAULT_ADDRESS`);
+    if (c.NODE_OPS_ADDRESS && !same(c.NODE_OPS_ADDRESS, sale.ops)) problems.push(`the sale pays ops at ${sale.ops}, not NODE_OPS_ADDRESS`);
+    const safe = await chain.safeBlock();
+    const cur = (await deps.db.query<{ block: bigint }>("SELECT block FROM chain_cursor WHERE name = $1", [SALE_CURSOR])).rows[0];
+    const lag = safe - (cur ? toBig(cur.block) : (c.NODE_SALE_START_BLOCK ?? 0n) - 1n);
+    if (lag > 2_000n) problems.push(`the sale's events are read ${lag} blocks behind BSC`);
+    add("node sale", problems.length ? "warn" : "ok", problems.length
+      ? problems.join("; ")
+      : `${sale.totalSupply} Nodes sold or claimed, ${sale.freeClaimed} of ${sale.freeCap} free; events read up to ${lag > 0n ? lag : 0n} blocks behind`);
+  });
+
+  await soft("node proofs", async () => {
+    const r = (await deps.db.query<{ active: bigint; online: bigint; recent: bigint; accepted: bigint; refused: bigint }>(
+      `SELECT (SELECT count(*) FROM nodes WHERE status = 'active')::bigint AS active,
+              (SELECT count(*) FROM nodes WHERE status = 'active' AND last_proof_at > $1)::bigint AS online,
+              (SELECT count(*) FROM node_challenges WHERE outcome = 'accepted' AND answered_at > $2)::bigint AS recent,
+              (SELECT count(*) FROM node_challenges WHERE outcome = 'accepted' AND answered_at > $3)::bigint AS accepted,
+              (SELECT count(*) FROM node_challenges WHERE outcome <> 'accepted' AND created_at > $3)::bigint AS refused`,
+      [now - 900n, now - 1_800n, now - 3_600n],
+    )).rows[0]!;
+    if (!deps.nodeProof) return add("node proofs", "warn", "the proof check is not installed: no server's proof can be accepted");
+    if (r.active === 0n) return add("node proofs", "ok", "no server approved yet");
+    if (r.recent === 0n) return add("node proofs", "warn", `none of the ${r.active} approved servers had a proof accepted in 30 min: is LONGYU's own RPC answering?`);
+    add("node proofs", "ok", `${r.online} of ${r.active} approved servers proved in the last 15 min; in the last hour ${r.accepted} proofs accepted, ${r.refused} refused or missed`);
+  });
+
+  if (!c.NODE_MIRROR_ADDRESS) return;
+  if (!chain.mirrorKey) {
+    add("node mirror", "warn", "no mirror key: Nodes are not mirrored on LONGYU");
+    return;
+  }
+  await soft("node mirror", async () => {
+    const r = (await deps.db.query<{ late: bigint; first: bigint | null; waiting: bigint; error: string | null }>(
+      `SELECT (SELECT count(*) FROM node_licenses WHERE mirrored_at IS NULL AND mirror_wanted_at < $1)::bigint AS late,
+              (SELECT min(token_id) FROM node_licenses WHERE mirrored_at IS NULL AND mirror_wanted_at < $1) AS first,
+              (SELECT count(*) FROM node_licenses WHERE mirrored_at IS NULL)::bigint AS waiting,
+              (SELECT mirror_error FROM node_licenses WHERE mirrored_at IS NULL AND mirror_error IS NOT NULL ORDER BY token_id LIMIT 1) AS error`,
+      [now - 900n],
+    )).rows[0]!;
+    if (r.late > 0n) {
+      add("node mirror", "warn", `${r.late} Node(s) not mirrored on LONGYU for over 15 min, Node #${r.first} first${r.error ? `: ${r.error.slice(0, 200)}` : ""}`);
+    } else {
+      add("node mirror", "ok", r.waiting > 0n ? `${r.waiting} Node(s) being mirrored on LONGYU` : "every Node is mirrored on LONGYU");
+    }
+  });
+  await soft("node mirror gas", async () => {
+    const minGas = parseEther(c.ALERT_MIN_GAS_BALANCE);
+    const bal = await chain.mirrorGasBalance();
+    const left = await runway(deps, "node mirror gas", bal, now).catch(() => null);
+    add("node mirror gas", bal < minGas || (left !== null && left < RUNWAY_WARN) ? "warn" : "ok",
+      `${fmt(bal)}${left === null ? "" : `, about ${howLong(left)} left at the last day's pace`} (warn below ${fmt(minGas)} or a week left)`);
+  });
 }

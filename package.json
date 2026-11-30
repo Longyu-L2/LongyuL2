@@ -13,7 +13,9 @@
     "apps/web",
     "apps/explorer",
     "apps/signer",
-    "apps/watchtower"
+    "apps/watchtower",
+    "apps/tgbot",
+    "apps/node-agent"
   ],
   "scripts": {
     "test": "npm run test --workspaces --if-present && npm run test:ops && npm run test:rpc && cd contracts && forge test",

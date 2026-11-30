@@ -7,7 +7,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { faucetAbi, miningDistributorAbi } from "@longyu/abis";
+import { faucetAbi, longyuNodeMirrorAbi, miningDistributorAbi } from "@longyu/abis";
 import {
   createWalletClient, custom, decodeFunctionData, defineChain, encodeFunctionData, keccak256, parseTransaction, recoverTransactionAddress, recoverTypedDataAddress,
   type Address, type Hex, type TransactionSerialized,
@@ -18,6 +18,7 @@ import { loadConfig as loadSignerConfig } from "../../signer/src/config.ts";
 import { loadConfig } from "../src/config.ts";
 import { signers } from "../src/server.ts";
 import { remoteAccounts, type RemoteSignerOptions } from "../src/services/signer.ts";
+import { nodePassTypedData, signNodePass } from "../src/services/node-chain.ts";
 
 const key = (n: string) => `0x${n.repeat(64)}` as Hex;
 const TOKEN = "remote-signer-test-token-0123456789";
@@ -321,4 +322,131 @@ test("at start the API takes its three accounts from the signer service, or from
   await assert.rejects(signers({ ...loadConfig(DEV), SIGNER_URL: url }), /set together/);
   await assert.rejects(signers({ ...loadConfig({ ...DEV, PUBLISHER_KEY: key("1") }), SIGNER_URL: url, SIGNER_TOKEN: TOKEN }), /SIGNER_URL replaces the signing keys/);
   await assert.rejects(signers({ ...loadConfig({ ...DEV, PUBLISHER_KEY: key("1") }), NODE_ENV: "production" }), /raw private keys are not allowed in production/);
+});
+
+test("the Genesis signer signs this collection's passes and nothing else", async () => {
+  const GENESIS: Address = "0x6666666666666666666666666666666666666666";
+  const GENESIS_SIGNER = privateKeyToAccount(key("6"));
+  const config = loadSignerConfig({
+    SIGNER_TOKEN: TOKEN, CHAIN_ID: String(CHAIN_ID), DISTRIBUTOR_ADDRESS: DISTRIBUTOR, FAUCET_ADDRESS: FAUCET, GENESIS_ADDRESS: GENESIS, GENESIS_SIGNER_KEY: key("6"),
+  });
+  const genesisServer = createServer(createApp(config, { log: () => {} }));
+  await new Promise<void>((resolve) => genesisServer.listen(0, "127.0.0.1", resolve));
+  try {
+    const at = `http://127.0.0.1:${(genesisServer.address() as AddressInfo).port}`;
+    const { genesisSigner } = await remoteAccounts(options({ url: at, genesis: GENESIS }));
+    assert.equal(genesisSigner?.address, GENESIS_SIGNER.address);
+    const pass = (over: { domain?: Record<string, unknown>; message?: Record<string, unknown>; primaryType?: string } = {}) =>
+      ({
+        domain: { name: "LONGYU Genesis", version: "1", chainId: CHAIN_ID, verifyingContract: GENESIS, ...over.domain },
+        types: { Pass: [{ name: "wallet", type: "address" }, { name: "deadline", type: "uint256" }] },
+        primaryType: over.primaryType ?? "Pass",
+        message: { wallet: USER, deadline: BigInt(Math.floor(Date.now() / 1000) + 600), ...over.message },
+      }) as never;
+    const typed = pass();
+    const signature = await genesisSigner!.signTypedData(typed);
+    assert.equal(await recoverTypedDataAddress({ ...(typed as object), signature } as never), GENESIS_SIGNER.address);
+    for (const other of [pass({ domain: { verifyingContract: FAUCET } }), pass({ domain: { chainId: 97 } }), pass({ domain: { name: "LONGYU Faucet" } }), pass({ primaryType: "Voucher" })]) {
+      await assert.rejects(genesisSigner!.signTypedData(other), /only this collection's passes/);
+    }
+    await assert.rejects(genesisSigner!.signTransaction({ to: USER, data: "0x", gas: 1n, nonce: 1, chainId: CHAIN_ID } as never), /does not sign transactions/);
+    // An API bound to another collection does not start.
+    await assert.rejects(remoteAccounts(options({ url: at, genesis: USER })), /different Genesis collection/);
+  } finally {
+    genesisServer.close();
+  }
+});
+
+test("the Node pass signer and the mirror minter sign through the signer, for this sale and this mirror only", async () => {
+  const SALE: Address = "0x7777777777777777777777777777777777777777";
+  const MIRROR: Address = "0x8888888888888888888888888888888888888888";
+  const PASS_SIGNER = privateKeyToAccount(key("7"));
+  const MIRROR_MINTER = privateKeyToAccount(key("8"));
+  const config = loadSignerConfig({
+    SIGNER_TOKEN: TOKEN, CHAIN_ID: String(CHAIN_ID), DISTRIBUTOR_ADDRESS: DISTRIBUTOR, FAUCET_ADDRESS: FAUCET,
+    RELAYER_KEY: key("2"), NODE_SALE_ADDRESS: SALE, NODE_PASS_SIGNER_KEY: key("7"), NODE_MIRROR_ADDRESS: MIRROR, NODE_MIRROR_KEY: key("8"),
+  });
+  const nodeServer = createServer(createApp(config, { log: () => {} }));
+  await new Promise<void>((resolve) => nodeServer.listen(0, "127.0.0.1", resolve));
+  try {
+    const at = `http://127.0.0.1:${(nodeServer.address() as AddressInfo).port}`;
+    const bound = { url: at, nodeSale: SALE, nodeSaleChainId: 56, nodeMirror: MIRROR };
+    const { nodePassSigner, nodeMirror } = await remoteAccounts(options(bound));
+    assert.deepEqual([nodePassSigner?.address, nodeMirror?.address], [PASS_SIGNER.address, MIRROR_MINTER.address]);
+
+    // A pass as the Node routes make it, for the sale on BNB Smart Chain.
+    const pass = { wallet: USER, kind: 0 as const, discountBps: 0, quantity: 3, nonce: 2n ** 255n + 7n, deadline: BigInt(Math.floor(Date.now() / 1000) + 900) };
+    const signature = await signNodePass(nodePassSigner!, SALE, pass);
+    assert.equal(await recoverTypedDataAddress({ ...nodePassTypedData(SALE, pass), signature }), PASS_SIGNER.address);
+    // Another sale, another chain or another kind of typed data stops in the API.
+    const typed = nodePassTypedData(SALE, pass);
+    for (const other of [
+      nodePassTypedData(DISTRIBUTOR, pass),
+      nodePassTypedData(SALE, pass, 97),
+      { ...typed, domain: { ...typed.domain, name: "LONGYU Genesis" } },
+      { ...typed, domain: { ...typed.domain, version: "2" } },
+      { ...typed, types: { Pass: typed.types.Pass.slice(0, 5) } },
+    ]) {
+      await assert.rejects(nodePassSigner!.signTypedData(other as never), /only this sale's Node passes/);
+    }
+    // The signer's own limits still apply: no discount above 30%, none on several Nodes, a free Node is one.
+    await assert.rejects(signNodePass(nodePassSigner!, SALE, { ...pass, quantity: 1, discountBps: 3001 }), /discount_out_of_range/);
+    await assert.rejects(signNodePass(nodePassSigner!, SALE, { ...pass, discountBps: 3000 }), /discount_out_of_range/);
+    await assert.rejects(signNodePass(nodePassSigner!, SALE, { ...pass, kind: 1 }), /quantity_out_of_range/);
+    await assert.rejects(nodePassSigner!.signTransaction({ to: USER, data: "0x", gas: 1n, nonce: 1, chainId: CHAIN_ID } as never), /does not sign transactions/);
+    await assert.rejects(nodePassSigner!.signMessage({ message: "LONGYU" }), /does not sign messages/);
+
+    // A mirror sent through viem, as the nodes job sends it, is signed by the mirror key on this chain.
+    const node = fakeNode();
+    const wallet = createWalletClient({ account: nodeMirror!, chain, transport: node.transport });
+    await wallet.writeContract({ address: MIRROR, abi: longyuNodeMirrorAbi, functionName: "mirror", args: [USER, 12n, 1], account: nodeMirror!, chain });
+    assert.equal(node.sent.length, 1);
+    assert.equal(await recoverTransactionAddress({ serializedTransaction: node.sent[0]! }), MIRROR_MINTER.address);
+    assert.deepEqual(decodeFunctionData({ abi: longyuNodeMirrorAbi, data: parseTransaction(node.sent[0]!).data! }), { functionName: "mirror", args: [USER, 12n, 1] });
+    // It mirrors nothing else, nowhere else; the other keys cannot mirror.
+    await assert.rejects(wallet.writeContract({ address: DISTRIBUTOR, abi: longyuNodeMirrorAbi, functionName: "mirror", args: [USER, 12n, 1], account: nodeMirror!, chain }), /target_not_allowed/);
+    await assert.rejects(wallet.writeContract({ address: MIRROR, abi: longyuNodeMirrorAbi, functionName: "setMinter", args: [USER], account: nodeMirror!, chain }), /call_not_allowed/);
+    const { relayer } = await remoteAccounts(options(bound));
+    const asRelayer = createWalletClient({ account: relayer!, chain, transport: node.transport });
+    await assert.rejects(asRelayer.writeContract({ address: MIRROR, abi: longyuNodeMirrorAbi, functionName: "mirror", args: [USER, 12n, 1], account: relayer!, chain }), /target_not_allowed/);
+    assert.equal(node.sent.length, 1);
+
+    // An API bound to another sale, another chain for it, or another mirror does not start.
+    await assert.rejects(remoteAccounts(options({ ...bound, nodeSale: USER })), /different Node sale/);
+    await assert.rejects(remoteAccounts(options({ ...bound, nodeSaleChainId: 97 })), /signs Node passes for chain 56, not 97/);
+    await assert.rejects(remoteAccounts(options({ ...bound, nodeMirror: USER })), /different Node mirror/);
+    // A signer without the Node keys gives the API neither account, and an API asking nothing of Nodes checks nothing.
+    const plain = await remoteAccounts(options());
+    assert.deepEqual([plain.nodePassSigner, plain.nodeMirror], [undefined, undefined]);
+    await assert.rejects(remoteAccounts(options({ nodeSale: SALE })), /different Node sale/);
+
+    // At start, with Nodes on: the pass key and the mirror minter are the service's.
+    const NODES = {
+      ...DEV, NODES_ENABLED: "true", NODE_SALE_ADDRESS: SALE, NODE_LICENCE_ADDRESS: USER, NODE_SALE_START_BLOCK: "1", NODE_MIRROR_ADDRESS: MIRROR,
+      L1_RPC_URL: "http://127.0.0.1:1", L1_WATCH: "batcher:0x0000000000000000000000000000000000000B47", SIGNER_URL: at, SIGNER_TOKEN: TOKEN,
+    };
+    const started = await signers(loadConfig(NODES));
+    assert.deepEqual([started.nodePassSigner?.address, started.nodeMirror?.address], [PASS_SIGNER.address, MIRROR_MINTER.address]);
+    await assert.rejects(signers(loadConfig({ ...NODES, NODE_SALE_ADDRESS: USER })), /different Node sale/);
+    await assert.rejects(signers(loadConfig({ ...NODES, NODE_SALE_CHAIN_ID: "31337" })), /not 31337/);
+    await assert.rejects(signers(loadConfig({ ...NODES, NODE_MIRROR_ADDRESS: USER })), /different Node mirror/);
+    // With Nodes off, the Node settings are not checked against the signer.
+    assert.equal((await signers(loadConfig({ ...NODES, NODES_ENABLED: "false", NODE_SALE_ADDRESS: USER }))).nodePassSigner?.address, PASS_SIGNER.address);
+  } finally {
+    nodeServer.close();
+  }
+});
+
+test("settings: the Node sale is on BNB Smart Chain in production, and the Node keys are never raw there", () => {
+  assert.equal(loadConfig(DEV).NODE_SALE_CHAIN_ID, 56);
+  assert.equal(loadConfig({ ...DEV, NODE_SALE_CHAIN_ID: "31337" }).NODE_SALE_CHAIN_ID, 31337);
+  assert.equal(loadConfig({ ...PROD, ...REMOTE, NODE_SALE_CHAIN_ID: "56" }).NODE_SALE_CHAIN_ID, 56);
+  for (const id of ["97", "31337", "668800"]) {
+    assert.throws(() => loadConfig({ ...PROD, ...REMOTE, NODE_SALE_CHAIN_ID: id }), /NODE_SALE_CHAIN_ID must be 56 \(BNB Smart Chain\) in production/, id);
+  }
+  for (const name of ["NODE_PASS_SIGNER_KEY", "NODE_MIRROR_KEY"]) {
+    assert.throws(() => loadConfig({ ...PROD, ...KMS, [name]: key("7") }), /raw signing keys are not allowed in production/, name);
+    assert.throws(() => loadConfig({ ...DEV, ...REMOTE, [name]: key("7") }), /SIGNER_URL replaces the signing keys/, name);
+    assert.equal(loadConfig({ ...DEV, [name]: key("7") })[name], key("7"));
+  }
 });

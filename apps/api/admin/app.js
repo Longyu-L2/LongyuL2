@@ -2,13 +2,15 @@
 // Every value from the server is rendered as text (never as HTML): user handles, appeal messages
 // and flag details are attacker-controlled.
 
-const KEY_STORE = "longyu-admin-key";
-const state = { key: "", admin: "", tab: "health", userId: null, payCfg: null, filters: {} };
+// The session token (from key and authenticator code) lives in this tab only; the key is never kept.
+const SESSION_STORE = "longyu-admin-session";
+const state = { token: "", admin: "", tab: "health", userId: null, payCfg: null, filters: {}, health: null };
 try {
-  state.key = sessionStorage.getItem(KEY_STORE) ?? "";
+  state.token = sessionStorage.getItem(SESSION_STORE) ?? "";
 } catch {
-  // Storage blocked: the key lives in memory for this page only.
+  // Storage blocked: the session lives in memory for this page only.
 }
+const authHeaders = () => ({ authorization: "Bearer " + state.token });
 
 // ------------------------------------------------------------------ helpers
 
@@ -40,9 +42,9 @@ function setStatus(message, kind = "") {
 class ApiError extends Error {}
 
 async function api(method, path, body) {
-  const headers = { "x-admin-key": state.key };
+  const headers = authHeaders();
   if (body !== undefined) headers["content-type"] = "application/json";
-  const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "omit", cache: "no-store" });
+  const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "same-origin", cache: "no-store" });
   let json = {};
   try {
     json = await res.json();
@@ -50,7 +52,7 @@ async function api(method, path, body) {
     // Non-JSON error page.
   }
   if (res.status === 401) {
-    signOut("Your admin key was not accepted.");
+    signOut("Your session ended. Please sign in again.");
     throw new ApiError("unauthorized");
   }
   if (!res.ok) {
@@ -122,7 +124,8 @@ function ask(question, { min = 1, pattern, hint } = {}) {
 const TX = /^0x[0-9a-fA-F]{64}$/;
 const explorerTx = (chainId, hash) => {
   if (!TX.test(hash ?? "")) return null;
-  const base = String(chainId) === "56" ? "https://bscscan.com/tx/" : String(chainId) === "97" ? "https://testnet.bscscan.com/tx/" : null;
+  // Payments are made on BSC; some older ones were made on LONGYU.
+  const base = { 56: "https://bscscan.com/tx/", 97: "https://testnet.bscscan.com/tx/", 668800: "https://explorer.longyu.network/tx/", 668801: "https://scan-testnet.longyu.network/tx/" }[String(chainId)] ?? null;
   return base ? h("a", { href: base + hash.toLowerCase(), target: "_blank", rel: "noopener noreferrer" }, short(hash)) : mono(short(hash), hash);
 };
 
@@ -132,16 +135,33 @@ const userLink = (id, handle) =>
 // ------------------------------------------------------------------- views
 
 const TABS = [
-  ["health", "Health"], ["flags", "Flags"], ["bans", "Bans"], ["appeals", "Appeals"], ["settlements", "Settlements"], ["orders", "Orders"], ["payments", "Payments"],
+  ["health", "Monitor"], ["access", "Access"], ["flags", "Flags"], ["bans", "Bans"], ["appeals", "Appeals"], ["settlements", "Settlements"], ["orders", "Orders"], ["payments", "Payments"], ["nodes", "Nodes"],
 ];
 
 const filter = (tab, fallback) => state.filters[tab] ?? fallback;
 const setFilter = (tab) => (v) => { state.filters[tab] = v; render(); };
 
+/** Opens the account an X username signed in with. */
+async function findByX(name) {
+  const username = String(name ?? "").trim().replace(/^@/, "");
+  if (!/^[A-Za-z0-9_]{1,15}$/.test(username)) return setStatus("That is not an X username.", "error");
+  try {
+    const { id } = await api("GET", `/v1/admin/users/by-x/${encodeURIComponent(username)}`);
+    state.userId = id;
+    state.tab = "user";
+    await render();
+  } catch (e) {
+    if (!(e instanceof ApiError && e.message === "unauthorized")) setStatus(`No account signed in with @${username}.`, "error");
+  }
+}
+
 async function viewFlags() {
   const status = filter("flags", "open");
   const { flags } = await api("GET", `/v1/admin/flags?status=${encodeURIComponent(status)}`);
   return h("section", { class: "card" },
+    h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); void findByX(e.target.elements.x.value); } },
+      h("input", { name: "x", placeholder: "X username, e.g. @name", autocomplete: "off", spellcheck: "false", "aria-label": "X username" }),
+      h("button", { class: "secondary", type: "submit" }, "Find account")),
     h("div", { class: "row" }, h("h2", {}, "Risk flags"), select("status", ["open", "confirmed", "cleared"], status, setFilter("flags"))),
     table([
       { label: "Raised", render: (f) => when(f.created_at) },
@@ -308,12 +328,12 @@ async function viewOrders() {
         { label: "Product", render: (o) => o.product },
         { label: "Price", render: (o) => money(cfg, o.amount, o.token), num: true },
         { label: "Status", render: (o) => [pill(o.status), o.review_reason ? [" ", pill(o.review_reason)] : null] },
-        { label: "Paid", render: (o) => o.tx_hash ? [money(cfg, o.paid_amount, o.paid_token), " ", explorerTx(cfg.chainId, o.tx_hash)] : "" },
+        { label: "Paid", render: (o) => o.tx_hash ? [money(cfg, o.paid_amount, o.paid_token), " ", explorerTx(o.paid_chain_id ?? cfg.chainId, o.tx_hash)] : "" },
         { label: "Order ID", render: (o) => mono(short(o.order_id), o.order_id) },
         { label: "Expires", render: (o) => when(o.expires_at) },
         { label: "", render: (o) => h("div", { class: "row" },
           o.status === "open" ? h("button", { class: "secondary", onclick: () => { if (window.confirm("Cancel this order?")) act("Cancel order", () => api("POST", `/v1/admin/orders/${o.id}/cancel`, {})); } }, "Cancel") : null,
-          o.status === "review" && o.review_reason !== "wrong_treasury" ? h("button", { onclick: () => resolve(o, "accept") }, "Accept") : null,
+          o.status === "review" && o.review_reason !== "wrong_treasury" && o.product !== "mining_boost" ? h("button", { onclick: () => resolve(o, "accept") }, "Accept") : null,
           o.status === "review" || o.status === "paid" ? h("button", { class: "secondary", onclick: () => resolve(o, "refunded") }, "Record refund") : null) },
       ], orders, "No orders with this status.")));
 }
@@ -332,9 +352,10 @@ async function viewPayments() {
       { label: "Outcome", render: (p) => pill(p.outcome) },
       { label: "Amount", render: (p) => money(cfg, p.amount, p.token), num: true },
       { label: "Payer", render: (p) => mono(short(p.payer), p.payer) },
-      { label: "Transaction", render: (p) => explorerTx(cfg.chainId, p.tx_hash) },
+      { label: "Chain", render: (p) => String(p.chain_id) === String(cfg.chainId) ? "BSC" : "LONGYU" },
+      { label: "Transaction", render: (p) => explorerTx(p.chain_id, p.tx_hash) },
       { label: "Order ID", render: (p) => mono(short(p.order_id), p.order_id) },
-      { label: "Refund", render: (p) => p.refund_tx ? [explorerTx(cfg.chainId, p.refund_tx), ` by ${p.refunded_by}`]
+      { label: "Refund", render: (p) => p.refund_tx ? [explorerTx(p.chain_id, p.refund_tx), ` by ${p.refunded_by}`]
         : (p.outcome === "unknown_order" || p.outcome === "not_open") ? h("button", { class: "secondary", onclick: () => {
           const tx = ask("Refund transaction hash (sent by the treasury multisig):", { pattern: TX, hint: "That is not a transaction hash." });
           if (tx) act("Record refund", () => api("POST", `/v1/admin/payments/${p.id}/refunded`, { refundTx: tx }));
@@ -369,35 +390,241 @@ async function viewUser() {
     ], appeals, "No appeals.")));
 }
 
-async function viewHealth() {
-  const res = await fetch("/v1/admin/health", { headers: { "x-admin-key": state.key }, credentials: "omit", cache: "no-store" });
-  if (res.status === 401) {
-    signOut("Your admin key was not accepted.");
-    throw new ApiError("unauthorized");
-  }
-  const health = await res.json(); // 503 still carries the report
-  const order = { critical: 0, warn: 1, ok: 2 };
-  const checks = [...(health.checks ?? [])].sort((a, b) => order[a.status] - order[b.status]);
-  return h("section", { class: "card" },
-    h("div", { class: "row" }, h("h2", {}, "Health"), pill(health.status), h("span", { class: "muted" }, `checked ${when(health.checkedAt)} UTC`),
-      h("button", { class: "secondary", onclick: () => render() }, "Refresh")),
-    table([
-      { label: "Check", render: (c) => c.name },
-      { label: "Status", render: (c) => pill(c.status) },
-      { label: "Detail", render: (c) => c.detail },
-    ], checks, "No checks."));
+// -------------------------------------------------------------------- nodes
+
+const count = (v) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString("en-US") : "–");
+/** Account ids pasted one per line (or separated by commas or spaces), each once. */
+const idsFrom = (text) => [...new Set(String(text ?? "").split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))];
+
+/** A list of who gets a free Node and who gets 30% off one, made here or by the admins' own tooling; a second admin approves it. */
+function allocationForm() {
+  const free = h("textarea", { name: "free", "aria-label": "Account ids for a free Node, one per line", spellcheck: "false" });
+  const discount = h("textarea", { name: "discount", "aria-label": "Account ids for 30% off one Node, one per line", spellcheck: "false" });
+  return h("details", {}, h("summary", {}, "Paste a new list"),
+    h("form", {
+      class: "form",
+      onsubmit: (e) => {
+        e.preventDefault();
+        const body = { free: idsFrom(free.value), discount: idsFrom(discount.value) };
+        if (!body.free.length && !body.discount.length) return setStatus("Paste at least one account id.", "error");
+        if (window.confirm(`Make a list of ${count(body.free.length)} free Nodes and ${count(body.discount.length)} discounts? A different admin must approve it.`)) {
+          act("Make allocation list", () => api("POST", "/v1/admin/nodes/allocations", body));
+        }
+      },
+    },
+    h("label", {}, "Free Node (account ids, one per line)", free),
+    h("label", {}, "30% off one Node (account ids, one per line)", discount),
+    h("div", {}, h("button", { type: "submit" }, "Make the list"))));
 }
 
-const VIEWS = { health: viewHealth, flags: viewFlags, bans: viewBans, appeals: viewAppeals, settlements: viewSettlements, orders: viewOrders, payments: viewPayments, user: viewUser };
+async function viewNodes() {
+  let overview;
+  try {
+    overview = await api("GET", "/v1/admin/nodes");
+  } catch (e) {
+    if (e instanceof ApiError && e.message.startsWith("nodes_off")) return h("section", { class: "card" }, h("h2", {}, "Nodes"), h("p", { class: "empty" }, "LONGYU Nodes are switched off on this server (NODES_ENABLED)."));
+    throw e;
+  }
+  const figure = (label, value) => h("div", {}, h("div", { class: "muted" }, label), h("strong", { class: "num" }, value));
+  const lists = overview.allocations ?? [];
+  return h("div", {},
+    h("section", { class: "card" },
+      h("h2", {}, "Nodes"),
+      h("div", { class: "figures" },
+        figure("Nodes made", count(overview.licences)),
+        figure("Free Nodes claimed", `${count(overview.free?.claimed)} of ${count(overview.free?.cap)}`),
+        figure("Servers running Nodes", count(overview.nodes?.active)),
+        figure("Servers waiting for approval", count(overview.nodes?.pending)),
+        figure("Servers online now", count(overview.nodes?.online)))),
+    h("section", { class: "card" },
+      h("h2", {}, "Allocation lists"),
+      h("p", { class: "muted" }, "A list takes effect once a second admin approves it. Until then nobody is offered anything from it."),
+      table([
+        { label: "Made", render: (a) => when(a.createdAt) },
+        { label: "Status", render: (a) => (a.status === "approved" ? "Approved" : "Waiting for a second admin") },
+        { label: "Free", render: (a) => count(a.free), num: true },
+        { label: "30% off", render: (a) => count(a.discount), num: true },
+        { label: "Made by", render: (a) => a.requestedBy ?? "" },
+        { label: "Approved by", render: (a) => a.approvedBy ?? "" },
+        { label: "", render: (a) => a.status !== "pending" ? "" : h("button", {
+          disabled: a.requestedBy === state.admin,
+          title: a.requestedBy === state.admin ? "Another admin must approve your list" : "Approve this list",
+          onclick: () => { if (window.confirm(`Approve this list? ${count(a.free)} accounts are offered a free Node and ${count(a.discount)} get 30% off one Node.`)) act("Approve allocation list", () => api("POST", `/v1/admin/nodes/allocations/${encodeURIComponent(a.id)}/approve`, {})); },
+        }, "Approve") },
+      ], lists, "No allocation lists yet."),
+      allocationForm()));
+}
+
+// ------------------------------------------------------------------ monitor
+
+const GROUPS = ["Chain", "Bridge", "Governance", "Mining", "Services", "Users"];
+const LABEL = { critical: "Critical", warn: "Warning", ok: "OK" };
+const ORDER = { critical: 0, warn: 1, ok: 2 };
+
+async function readHealth() {
+  const res = await fetch("/v1/admin/health", { headers: authHeaders(), credentials: "same-origin", cache: "no-store" });
+  if (res.status === 401) {
+    signOut("Your session ended. Please sign in again.");
+    throw new ApiError("unauthorized");
+  }
+  return res.json(); // 503 still carries the report
+}
+
+async function viewHealth() {
+  const health = state.health ?? (await readHealth());
+  state.health = health;
+  const checks = [...(health.checks ?? [])];
+  const bad = checks.filter((c) => c.status !== "ok");
+  const head = h("div", { class: "row" },
+    h("h2", {}, "Monitor"),
+    h("span", { class: `level ${health.status}` }, bad.length ? `${bad.filter((c) => c.status === "critical").length} critical, ${bad.filter((c) => c.status === "warn").length} warnings` : "Everything is OK"),
+    h("span", { class: "muted" }, `checked ${when(health.checkedAt)} UTC, every 30 seconds`),
+    h("button", { class: "secondary", onclick: async () => { state.health = await readHealth(); render(); } }, "Check now"),
+    "Notification" in window && Notification.permission !== "granted"
+      ? h("button", { class: "secondary", onclick: async () => { await Notification.requestPermission(); render(); } }, "Allow desktop alerts")
+      : null);
+  const drift = checks.find((c) => c.name === "contract settings" && c.status === "critical");
+  const accept = drift
+    ? h("div", { class: "card alert critical" },
+      h("strong", {}, "A contract setting changed."),
+      h("p", {}, "If you or the other founders did not make this change, treat it as an attack: pause the bridge with the Safe and contact the team. If it was planned, accept it so the monitor watches the new values."),
+      h("button", { class: "danger", onclick: () => { if (window.confirm("Accept the current contract settings as the new baseline?")) act("Accept contract settings", () => api("POST", "/v1/admin/monitor/accept", {})); } }, "It was us: accept"))
+    : null;
+  const groups = GROUPS.map((g) => {
+    const rows = checks.filter((c) => (c.group ?? "Services") === g).sort((a, b) => ORDER[a.status] - ORDER[b.status]);
+    if (!rows.length) return null;
+    return h("section", { class: "card" },
+      h("h3", {}, g),
+      table([
+        { label: "Check", render: (c) => c.name },
+        { label: "Status", render: (c) => h("span", { class: `level ${c.status}` }, LABEL[c.status] ?? c.status) },
+        { label: "Detail", render: (c) => c.detail },
+      ], rows));
+  });
+  return h("div", {}, h("section", { class: "card" }, head), accept, groups);
+}
+
+// ------------------------------------------------------------------- alerts
+
+const alerts = { seen: "", silenced: "", timer: null, audio: null };
+
+function beep() {
+  try {
+    alerts.audio ??= new AudioContext();
+    const ctx = alerts.audio;
+    for (const [at, freq] of [[0, 880], [0.25, 660], [0.5, 880]]) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime + at);
+      gain.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + 0.22);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(ctx.currentTime + at);
+      osc.stop(ctx.currentTime + at + 0.24);
+    }
+  } catch {
+    // No sound available.
+  }
+}
+
+function showAlerts(health) {
+  const bad = (health.checks ?? []).filter((c) => c.status !== "ok").sort((a, b) => ORDER[a.status] - ORDER[b.status]);
+  const key = bad.map((c) => `${c.group}/${c.name}:${c.status}`).join("|");
+  const box = $("alert");
+  const critical = bad.filter((c) => c.status === "critical");
+  document.title = bad.length ? `(${bad.length}) LONGYU Admin` : "LONGYU Admin";
+  if (!bad.length) {
+    box.hidden = true;
+    alerts.seen = "";
+    return;
+  }
+  box.hidden = false;
+  box.className = `alert-bar ${critical.length ? "critical" : "warn"}`;
+  box.replaceChildren(
+    h("strong", {}, critical.length ? `${critical.length} critical issue${critical.length > 1 ? "s" : ""}` : `${bad.length} warning${bad.length > 1 ? "s" : ""}`),
+    h("ul", {}, bad.slice(0, 6).map((c) => h("li", {}, `${LABEL[c.status]} · ${c.group ?? ""} · ${c.name}: ${c.detail}`))),
+    h("div", { class: "row" },
+      h("button", { class: "secondary", onclick: () => { state.tab = "health"; render(); } }, "Open the monitor"),
+      alerts.silenced === key ? h("span", { class: "muted" }, "Sound off until something changes") :
+        h("button", { class: "secondary", onclick: () => { alerts.silenced = key; showAlerts(health); } }, "Silence")));
+  // Something new: sound and a desktop notification, once per change.
+  if (key !== alerts.seen) {
+    const fresh = alerts.seen === "" || bad.some((c) => !alerts.seen.includes(`${c.group}/${c.name}:${c.status}`));
+    alerts.seen = key;
+    if (fresh && alerts.silenced !== key) {
+      if (critical.length) beep();
+      if ("Notification" in window && Notification.permission === "granted") {
+        const first = bad[0];
+        new Notification(critical.length ? "LONGYU: critical issue" : "LONGYU: warning", { body: `${first.name}: ${first.detail}`.slice(0, 180), tag: "longyu-monitor" });
+      }
+    }
+  }
+}
+
+async function poll() {
+  if (!state.token) return;
+  try {
+    state.health = await readHealth();
+    showAlerts(state.health);
+    if (state.tab === "health") render();
+  } catch (e) {
+    if (!(e instanceof ApiError)) {
+      $("alert").hidden = false;
+      $("alert").className = "alert-bar critical";
+      $("alert").replaceChildren(h("strong", {}, "The monitor cannot be reached."), h("p", {}, "The API may be down. Check it now."));
+      beep();
+    }
+  }
+}
+
+function startPolling() {
+  clearInterval(alerts.timer);
+  alerts.timer = setInterval(poll, 30_000);
+  poll();
+}
+
+// ------------------------------------------------------------------- access
+
+async function viewAccess() {
+  const { logins, sessions } = await api("GET", "/v1/admin/access");
+  return h("div", {},
+    h("section", { class: "card" },
+      h("div", { class: "row" }, h("h2", {}, "Signed-in sessions"),
+        h("button", { class: "danger", onclick: () => { if (window.confirm("Sign out every admin session, this one too?")) act("Sign out everywhere", async () => { await api("POST", "/v1/admin/sessions/revoke", {}); signOut("Every session was signed out."); }); } }, "Sign out everywhere")),
+      h("p", { class: "muted" }, "A session lasts a few hours. Sign out everywhere if a key or a phone may be lost."),
+      table([
+        { label: "Admin", render: (s) => `${s.admin}${s.current ? " (this tab)" : ""}` },
+        { label: "From", render: (s) => mono(s.ip) },
+        { label: "Signed in", render: (s) => when(s.created_at) },
+        { label: "Ends", render: (s) => when(s.expires_at) },
+      ], sessions, "No session.")),
+    h("section", { class: "card" },
+      h("h2", {}, "Sign-in attempts"),
+      table([
+        { label: "When", render: (l) => when(l.at) },
+        { label: "Admin", render: (l) => l.admin ?? "unknown key" },
+        { label: "From", render: (l) => mono(l.ip) },
+        { label: "Result", render: (l) => h("span", { class: `level ${l.ok ? "ok" : "critical"}` }, l.ok ? "Signed in" : `Refused (${l.reason})`) },
+      ], logins, "No attempts yet.")));
+}
+
+const VIEWS = { health: viewHealth, access: viewAccess, flags: viewFlags, bans: viewBans, appeals: viewAppeals, settlements: viewSettlements, orders: viewOrders, payments: viewPayments, nodes: viewNodes, user: viewUser };
 
 // ------------------------------------------------------------- app shell
 
 function signOut(message) {
-  state.key = "";
+  // The session is ended on the server too, when there is one.
+  if (state.token) fetch("/v1/admin/logout", { method: "POST", headers: authHeaders(), credentials: "same-origin" }).catch(() => undefined);
+  state.token = "";
   state.admin = "";
   state.payCfg = null;
+  state.health = null;
+  clearInterval(alerts.timer);
+  $("alert").hidden = true;
+  document.title = "LONGYU Admin";
   try {
-    sessionStorage.removeItem(KEY_STORE);
+    sessionStorage.removeItem(SESSION_STORE);
   } catch {
     // ignore
   }
@@ -408,35 +635,42 @@ function renderLogin(message) {
   $("who").textContent = "";
   $("signout").hidden = true;
   setStatus(message ?? "", message ? "error" : "");
-  const input = h("input", { type: "password", autocomplete: "off", "aria-label": "Admin key", placeholder: "Admin key" });
+  const key = h("input", { type: "password", autocomplete: "off", "aria-label": "Admin key", placeholder: "Admin key" });
+  const code = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", pattern: "[0-9]{6}", "aria-label": "Code from the authenticator app", placeholder: "6-digit code" });
   $("app").replaceChildren(h("section", { class: "card login" },
     h("h2", {}, "Sign in"),
-    h("p", { class: "muted" }, "Your key stays in this tab only and is cleared when the tab closes."),
-    h("form", { class: "row", onsubmit: async (e) => {
+    h("p", { class: "muted" }, "Your admin key and the 6-digit code from your authenticator app. The session lasts a few hours and ends when this tab closes."),
+    h("form", { class: "login-form", onsubmit: async (e) => {
       e.preventDefault();
-      state.key = input.value.trim();
-      input.value = "";
+      setStatus("Signing in…");
       try {
+        const res = await fetch("/v1/admin/login", { method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin", cache: "no-store", body: JSON.stringify({ key: key.value.trim(), code: code.value.trim() }) });
+        const json = await res.json().catch(() => ({}));
+        key.value = "";
+        code.value = "";
+        if (!res.ok) return setStatus(res.status === 429 ? "Too many attempts. Wait 15 minutes, then try again." : "Sign-in refused: check the key and the code.", "error");
+        state.token = json.token;
         await signIn();
       } catch (err) {
-        if (!(err instanceof ApiError && err.message === "unauthorized")) setStatus(`Sign-in failed: ${err.message}`, "error");
+        if (!(err instanceof ApiError && err.message === "unauthorized")) setStatus("Sign-in failed: " + err.message, "error");
       }
-    } }, input, h("button", { type: "submit" }, "Sign in"))));
-  input.focus();
+    } }, key, code, h("button", { type: "submit" }, "Sign in"))));
+  key.focus();
 }
 
 async function signIn() {
   const { admin } = await api("GET", "/v1/admin/me");
   state.admin = admin;
   try {
-    sessionStorage.setItem(KEY_STORE, state.key);
+    sessionStorage.setItem(SESSION_STORE, state.token);
   } catch {
     // ignore
   }
-  $("who").textContent = `signed in as ${admin}`;
+  $("who").textContent = "signed in as " + admin;
   $("signout").hidden = false;
   setStatus("");
   await render();
+  startPolling();
 }
 
 async function render() {
@@ -453,5 +687,5 @@ async function render() {
 }
 
 $("signout").addEventListener("click", () => signOut());
-if (state.key) signIn().catch(() => signOut("Please sign in again."));
+if (state.token) signIn().catch(() => signOut("Please sign in again."));
 else renderLogin();

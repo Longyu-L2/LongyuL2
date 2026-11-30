@@ -25,6 +25,9 @@ esac
 [ -f "$CHAIN_DIR/rollup.json" ] || fail "$CHAIN_DIR/rollup.json is missing"
 L1_RPC_RATE_LIMIT="${L1_RPC_RATE_LIMIT:-28}"
 printf '%s' "$L1_RPC_RATE_LIMIT" | grep -Eq '^[1-9][0-9]{0,3}$' || fail "L1_RPC_RATE_LIMIT must be requests per second, 1 to 9999"
+# Community nodes set a smaller BSC receipt cache (see --l1.rpc-max-cache-size below) to fit 8 GB servers.
+L1_RPC_MAX_CACHE_SIZE="${L1_RPC_MAX_CACHE_SIZE:-30000}"
+printf '%s' "$L1_RPC_MAX_CACHE_SIZE" | grep -Eq '^[1-9][0-9]{2,5}$' || fail "L1_RPC_MAX_CACHE_SIZE must be a number of BSC blocks, 100 to 999999"
 
 JWT="${TMPDIR:-/tmp}/jwt.txt"
 (umask 077 && printf '%s' "${ENGINE_JWT_SECRET#0x}" > "$JWT")
@@ -47,7 +50,7 @@ set -- \
   --sequencer.enabled=true --sequencer.l1-confs=15 --sequencer.combined-engine \
   --verifier.l1-confs=15 \
   --l1.http-poll-interval=3s --l1.epoch-poll-interval=3s --l1.rpc-max-batch-size=20 --l1.max-concurrency=20 \
-  --l1.rpc-max-cache-size=30000 --l1.rpc-rate-limit="$L1_RPC_RATE_LIMIT" \
+  --l1.rpc-max-cache-size="$L1_RPC_MAX_CACHE_SIZE" --l1.rpc-rate-limit="$L1_RPC_RATE_LIMIT" \
   --rollup.config="$CHAIN_DIR/rollup.json" \
   --rpc.addr=0.0.0.0 --rpc.port=8547 --rpc.enable-admin \
   --p2p.sequencer.key="${GS_SEQUENCER_PRIVATE_KEY:+${GS_SEQUENCER_PRIVATE_KEY#0x}}" --p2p.no-discovery \
@@ -60,7 +63,7 @@ if [ "$ROLE" = verifier ]; then
     --l2="http://$L2_ENGINE_HOST:8551" --l2.jwt-secret="$JWT" \
     --verifier.l1-confs=15 \
     --l1.http-poll-interval=250ms --l1.epoch-poll-interval=1s --l1.rpc-max-batch-size=20 --l1.max-concurrency=20 \
-    --l1.rpc-max-cache-size=30000 --l1.rpc-rate-limit="$L1_RPC_RATE_LIMIT" \
+    --l1.rpc-max-cache-size="$L1_RPC_MAX_CACHE_SIZE" --l1.rpc-rate-limit="$L1_RPC_RATE_LIMIT" \
     --rollup.config="$CHAIN_DIR/rollup.json" \
     --rpc.addr=0.0.0.0 --rpc.port=8547 \
     --p2p.disable \

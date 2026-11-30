@@ -66,7 +66,10 @@ test("other sites: the claim page may call the API, anyone may read a published 
         method, url,
         headers: { origin, ...(ask ? { "access-control-request-method": ask, "access-control-request-headers": "content-type,authorization" } : {}) },
       });
-      return { status: r.statusCode, origin: r.headers["access-control-allow-origin"], methods: r.headers["access-control-allow-methods"], credentials: r.headers["access-control-allow-credentials"] };
+      return {
+        status: r.statusCode, origin: r.headers["access-control-allow-origin"], methods: r.headers["access-control-allow-methods"],
+        credentials: r.headers["access-control-allow-credentials"], maxAge: r.headers["access-control-max-age"],
+      };
     };
     // The claim page: simple reads and the preflight before a JSON POST.
     assert.equal((await allow("GET", "/v1/network", CLAIM)).origin, CLAIM);
@@ -76,6 +79,7 @@ test("other sites: the claim page may call the API, anyone may read a published 
     assert.equal(preflight.origin, CLAIM);
     assert.equal(preflight.methods, "GET, POST");
     assert.equal(preflight.credentials, undefined, "bearer tokens, never cookies");
+    assert.equal(preflight.maxAge, "7200", "the browser keeps the answer for two hours instead of asking before every call");
     // Any other site gets no permission, by request or by preflight.
     for (const origin of ["https://evil.example", "https://testnet.longyu.network.evil.example", "http://testnet.longyu.network", "null"]) {
       assert.equal((await allow("GET", "/v1/network", origin)).origin, undefined, origin);

@@ -46,3 +46,23 @@ code, .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; f
 .login { max-width: 420px; margin: 48px auto; }
 .login .row input { flex: 1; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+
+/* Monitor: levels as coloured text, and the alert bar that stays on every tab while anything is wrong. */
+.level { font-weight: 600; }
+.level.ok { color: var(--ok); }
+.level.warn { color: var(--warn); }
+.level.critical { color: var(--danger); }
+.alert-bar { position: sticky; top: 0; z-index: 5; padding: 12px 16px; border-bottom: 1px solid var(--border); display: grid; gap: 6px; }
+.alert-bar[hidden] { display: none; }
+.alert-bar.critical { background: #FDECEA; color: #7A1A12; border-bottom-color: var(--danger); }
+.alert-bar.warn { background: #FDF3E4; color: #6B3D06; border-bottom-color: var(--warn); }
+.alert-bar ul { margin: 0; padding-left: 18px; }
+.card.alert.critical { border-color: var(--danger); background: #FDECEA; }
+.card h3 { margin: 0 0 8px; font-size: 15px; }
+.login-form { display: grid; gap: 8px; }
+
+/* Nodes: the overview's figures, side by side. */
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 24px; }
+.figures strong { display: block; margin-top: 2px; font-size: 22px; }
+.card > details { margin-top: 12px; }
+.card > details > form { margin-top: 10px; }

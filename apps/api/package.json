@@ -12,7 +12,7 @@
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
     "migrate": "tsx src/db/migrate-cli.ts",
-    "test": "node --no-wasm-code-gc --import tsx --test --test-concurrency=1 test/api.test.ts test/jobs.test.ts test/signer.test.ts test/remote-signer.test.ts test/migration.test.ts test/storage.test.ts test/payments.test.ts test/admin.test.ts test/health.test.ts test/sweep.test.ts test/origin.test.ts test/android-attestation.test.ts test/boosts.test.ts test/x-auth.test.ts test/web-mining.test.ts test/invites.test.ts test/phone-work.test.ts test/token-logos.test.ts",
+    "test": "node --no-wasm-code-gc --import tsx --test --test-concurrency=1 test/api.test.ts test/jobs.test.ts test/signer.test.ts test/remote-signer.test.ts test/withdrawals.test.ts test/bonuses.test.ts test/migration.test.ts test/storage.test.ts test/payments.test.ts test/admin.test.ts test/health.test.ts test/sweep.test.ts test/origin.test.ts test/android-attestation.test.ts test/x-auth.test.ts test/web-mining.test.ts test/invites.test.ts test/phone-work.test.ts test/token-logos.test.ts test/tasks.test.ts test/admin-security.test.ts test/request-log.test.ts test/activity.test.ts test/web-push.test.ts test/restrictions.test.ts test/genesis.test.ts test/app-release.test.ts test/nodes.test.ts test/node-agent.test.ts test/node-rewards.test.ts test/wallet-auth.test.ts",
     "migration:snapshot": "tsx scripts/migration-snapshot.ts",
     "storage:check": "tsx scripts/storage-check.ts",
     "test:e2e": "node --no-wasm-code-gc --import tsx --test test/e2e.test.ts test/server.test.ts",
@@ -26,17 +26,20 @@
     "@fastify/cors": "11.4.3",
     "@fastify/rate-limit": "11.2.2",
     "@longyu/abis": "0.1.0",
+    "@longyu/node-proof": "0.1.0",
     "@longyu/reward-engine": "0.1.0",
     "fastify": "5.12.8",
     "jose": "6.2.17",
     "node-app-attest": "1.0.1",
     "pg": "8.23.1",
     "viem": "2.58.0",
+    "web-push": "3.6.7",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "20.19.43",
     "@types/pg": "8.23.1",
+    "@types/web-push": "3.6.4",
     "tsx": "4.23.15",
     "typescript": "5.9.3"
   }

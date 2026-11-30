@@ -75,6 +75,7 @@ export default defineRailway(() => {
       L2_ENGINE_HOST: geth.env.RAILWAY_PRIVATE_DOMAIN,
       ENGINE_JWT_SECRET: geth.env.ENGINE_JWT_SECRET,
       GS_SEQUENCER_PRIVATE_KEY: preserve(),
+      L1_RPC_MAX_CACHE_SIZE: preserve(),
     },
   });
 
@@ -120,6 +121,8 @@ export default defineRailway(() => {
       CHAIN_ID: L2_CHAIN_ID,
       // Set only behind Cloudflare: then requests without Cloudflare's secret header are refused.
       ORIGIN_SECRET: preserve(),
+      // An archive node's JSON-RPC, served at /archive (mainnet: archive-geth). Unset here: no /archive.
+      ARCHIVE_UPSTREAM_URL: preserve(),
       // Limits; each has a default in chain/railway/rpc/src/config.ts.
       RATE_PER_SECOND: preserve(),
       RATE_BURST: preserve(),
@@ -135,10 +138,11 @@ export default defineRailway(() => {
   });
 
   // ----------------------------------------------------------------- signer
-  // Holds the publisher, relayer, faucet-voucher and watch keys, and signs only what
+  // Holds the publisher, relayer, faucet-voucher, watch, Node pass and mirror keys, and signs only what
   // apps/signer/src/policy.ts allows: proposeRoot, claimMany, vetoPendingRoot and pause, and drip on the
-  // two contracts below, and faucet vouchers, each within limits. The API holds no key; it asks this service over the private network, with the token.
-  // Never give this service a public domain. Seal the four keys in the dashboard once they are set.
+  // two contracts below, faucet vouchers, Node buy passes for the sale on BSC and Node mirrors on LONGYU,
+  // each within limits. The API holds no key; it asks this service over the private network, with the token.
+  // Never give this service a public domain. Seal the keys in the dashboard once they are set.
   // The limits keep the defaults in apps/signer/src/config.ts. Port 8080.
   const signer = service("signer", {
     source,
@@ -155,9 +159,25 @@ export default defineRailway(() => {
       FAUCET_SIGNER_KEY: preserve(),
       // The automatic watch: a key with only the distributor's guardian role (veto and pause).
       WATCH_KEY: preserve(),
+      // The withdrawal finisher: proves and finalizes paid withdrawals on the OptimismPortal on BSC
+      // (PORTAL_ADDRESS), paying that gas from a small float, and signs nothing else.
+      FINISHER_KEY: preserve(),
+      PORTAL_ADDRESS: preserve(),
+      // The L1 the portal is on: BSC (56) on mainnet, BSC testnet (97) on the testnet.
+      FINISHER_CHAIN_ID: preserve(),
       // Until the mining contracts exist it starts without these and signs nothing.
       DISTRIBUTOR_ADDRESS: preserve(),
       FAUCET_ADDRESS: preserve(),
+      // LONGYU Genesis: the pass key signs mint passes for this one collection, within a daily number.
+      GENESIS_ADDRESS: preserve(),
+      GENESIS_SIGNER_KEY: preserve(),
+      // LONGYU Nodes: the pass key signs buy passes for the Node sale on BSC (NODE_SALE_ADDRESS on
+      // NODE_SALE_CHAIN_ID), and the mirror key mints the mirror on LONGYU.
+      NODE_SALE_ADDRESS: preserve(),
+      NODE_SALE_CHAIN_ID: preserve(),
+      NODE_PASS_SIGNER_KEY: preserve(),
+      NODE_MIRROR_ADDRESS: preserve(),
+      NODE_MIRROR_KEY: preserve(),
     },
   });
 
@@ -216,8 +236,62 @@ export default defineRailway(() => {
       DISTRIBUTOR_ADDRESS: preserve(),
       FAUCET_ADDRESS: preserve(),
       TURNSTILE_SECRET: preserve(),
+      // LONGYU Genesis mint passes: the collection (as on the signer), the BNB a wallet must hold on
+      // LONGYU, wallets per network a day, and the switch that stops new passes.
+      GENESIS_ADDRESS: preserve(),
+      GENESIS_MIN_BALANCE_WEI: preserve(),
+      GENESIS_PER_IP_PER_DAY: preserve(),
+      GENESIS_PAUSED: preserve(),
+      // Telegram join tasks (apps asking ?with=telegram): LONGYU's group and channel links.
+      TELEGRAM_GROUP_URL: preserve(),
+      TELEGRAM_CHANNEL_URL: preserve(),
+      // The Android release apps from 1.1.2 compare themselves with (GET /v1/app/android).
+      ANDROID_LATEST_VERSION: preserve(),
+      ANDROID_LATEST_CODE: preserve(),
+      ANDROID_MIN_CODE: preserve(),
+      ANDROID_DOWNLOAD_URL: preserve(),
+      // Session reminders in browsers (Web Push): the VAPID key pair and the contact the push
+      // services are given, all three or none (unset: browsers are offered no reminders). The pair
+      // comes from `npx web-push generate-vapid-keys`; the private key is a secret, set by hand.
+      WEB_PUSH_PUBLIC_KEY: preserve(),
+      WEB_PUSH_PRIVATE_KEY: preserve(),
+      WEB_PUSH_SUBJECT: preserve(),
       // "true" turns the human check off everywhere (mainnet since 22 November 2026); unset here, so it stays on.
       HUMAN_CHECK_OFF: preserve(),
+      // The address mining moved to: no new sessions start here. Set here since 24 November 2026
+      // (https://mine.longyu.network); sessions already running finish and are paid.
+      MINING_MOVED_TO: preserve(),
+      // Social tasks (mainnet since 24 November 2026): on/off, the twitterapi.io key that checks the
+      // follow (a secret, set by hand), the X account, the posts to repost and like, and the boost.
+      SOCIAL_TASKS: preserve(),
+      TWITTERAPI_KEY: preserve(),
+      X_ACCOUNT: preserve(),
+      X_TASK_POSTS: preserve(),
+      TASK_BOOST_BPS: preserve(),
+      TASK_BOOST_HOURS: preserve(),
+      // The free bonuses (bonuses.ts): for each chain check a session counted, up to the cap, and for
+      // a session on the Android app. Unset: 0, off.
+      CHECK_BONUS_BPS: preserve(),
+      CHECK_BONUS_CAP_BPS: preserve(),
+      ANDROID_BONUS_BPS: preserve(),
+      // X usernames of accounts restricted for bad behaviour (restrictions.ts), set by hand; unset: none.
+      RESTRICTED_X_USERNAMES: preserve(),
+      // The invite post's wordings (a JSON array, set by hand on mainnet); unset: the plain ones in the code.
+      X_SHARE_TEXTS: preserve(),
+      // Admin second factor (name:BASE32 pairs, a secret set by hand) and session length.
+      ADMIN_TOTP: preserve(),
+      ADMIN_SESSION_SECONDS: preserve(),
+      // The admin gate (a secret set by hand): without it /admin and /v1/admin answer 404.
+      ADMIN_GATE: preserve(),
+      // The chain monitor (mainnet: CHAIN_MONITOR=mainnet with the watchtower, node metrics and archive addresses).
+      CHAIN_MONITOR: preserve(),
+      WATCHTOWER_URL: preserve(),
+      NODE_METRICS_URL: preserve(),
+      NODE_VOLUME_GB: preserve(),
+      NODE_BYTES_PER_BLOCK: preserve(),
+      ARCHIVE_RPC_URL: preserve(),
+      NEW_ACCOUNTS_LIMIT: preserve(),
+      SIGNUP_ALERT_PER_HOUR: preserve(),
       // LONGYU Launch (TokenLauncher): its creators may upload their tokens' logos. Unset on the testnet.
       TOKEN_LAUNCHER: preserve(),
       // The phones' work at the start of a session (modules/phone-work.ts): the output oracle on BSC
@@ -253,7 +327,18 @@ export default defineRailway(() => {
       ALERT_MIN_GAS_BALANCE: preserve(),
       // The batcher's and the proposer's gas on BSC, read by the health check.
       L1_RPC_URL: preserve(),
+      L1_RPC_FALLBACK_URL: preserve(),
       L1_WATCH: preserve(),
+      // Withdrawals to BSC finished for their bridge fee (jobs/withdrawals.ts), with the signer's finisher.
+      WITHDRAW_FINISH: preserve(),
+      L1_PORTAL: preserve(),
+      WITHDRAW_START_BLOCK: preserve(),
+      WITHDRAW_FEE_TO: preserve(),
+      WITHDRAW_FEE_WEI: preserve(),
+      // Every withdrawal finished, paid or not, none waiting on its owner.
+      WITHDRAW_FINISH_ALL: preserve(),
+      WITHDRAW_FREE_MIN_WEI: preserve(),
+      WITHDRAW_FREE_PER_DAY: preserve(),
       L1_MIN_GAS_BALANCE: preserve(),
       RISK_IP_CLUSTER_LIMIT: preserve(),
       RISK_ATTESTATION_FAILURES: preserve(),
@@ -268,8 +353,30 @@ export default defineRailway(() => {
       PAYMENT_CHAIN_ID: preserve(),
       PAYMENT_TOKENS: preserve(),
       PAYMENT_FINALITY: preserve(),
-      BOOST_PLANS: preserve(),
-      PAY_PAGE_URL: "https://testnet.longyu.network/pay.html",
+      // LONGYU Nodes (docs/NODES.md), off until NODES_ENABLED=true: the sale and Node contracts on BSC and
+      // the sale's first block (read through L1_RPC_URL, which must serve eth_getLogs), the Liquidity
+      // Vault and ops addresses shown, the boost and Node reward rules, the free and discount lists, community
+      // operators, and the Node mirror on LONGYU. The signing keys are on the signer service.
+      NODES_ENABLED: preserve(),
+      NODE_SALE_ADDRESS: preserve(),
+      NODE_SALE_CHAIN_ID: preserve(),
+      NODE_LICENCE_ADDRESS: preserve(),
+      NODE_SALE_START_BLOCK: preserve(),
+      NODE_VAULT_ADDRESS: preserve(),
+      NODE_OPS_ADDRESS: preserve(),
+      NODE_BOOST_BPS: preserve(),
+      NODE_FULL_UPTIME_BPS: preserve(),
+      NODE_MIN_UPTIME_BPS: preserve(),
+      NODE_SLOT_SECONDS: preserve(),
+      NODE_MAX_LAG_BLOCKS: preserve(),
+      NODE_FREE_COUNT: preserve(),
+      NODE_DISCOUNT_COUNT: preserve(),
+      NODE_DISCOUNT_BPS: preserve(),
+      NODE_DAILY_REWARD: preserve(),
+      NODE_REWARD_POOL: preserve(),
+      NODE_OPERATOR_MAX: preserve(),
+      NODE_OPERATOR_FEE_BPS: preserve(),
+      NODE_MIRROR_ADDRESS: preserve(),
       // Not read by the API. Declared so that an apply leaves the variable as it is.
       OTP_PEPPER: preserve(),
     },
@@ -314,11 +421,17 @@ export default defineRailway(() => {
       TRUST_PROXY: preserve(),
       KNOWN_ADDRESSES: preserve(),
       X_URL: preserve(),
+      // The explorer's own address, old names sent there with a 308, and the card shown when a link is shared.
+      CANONICAL_URL: preserve(),
+      REDIRECT_HOSTS: preserve(),
+      SHARE_IMAGE_URL: preserve(),
       // The official token and the note shown with it and on imitations; tokens made with LONGYU Launch
       // and their logos from the API. Set on mainnet; unset here.
       OFFICIAL_TOKENS: preserve(),
       OFFICIAL_NOTE: preserve(),
       TOKEN_LAUNCHER: preserve(),
+      // LONGYU Swap's factory: pools it made carry the verified tick beside WBNB.
+      SWAP_FACTORY: preserve(),
       TOKEN_LOGO_API: preserve(),
     },
   });
@@ -351,11 +464,21 @@ export default defineRailway(() => {
       // The landing page links to each of these that is set; GITHUB_URL once the repository is public.
       GITHUB_URL: preserve(),
       X_URL: preserve(),
+      // The community chat, in the landing page's footer.
+      TELEGRAM_URL: preserve(),
       // The swap and bridge pages' own names, and LONGYU Launch (no launch page on mainnet since
       // 22 November 2026). Unset here.
       DEX_URL: preserve(),
       BRIDGE_URL: preserve(),
       TOKEN_LAUNCHER: preserve(),
+      // The blog's own address (mainnet): the blog is built with the landing page when it is set.
+      BLOG_URL: preserve(),
+      // The PaymentRouter on BNB Smart Chain: the only contract the pay page pays, whatever the API answers.
+      PAYMENT_ROUTER: preserve(),
+      // The LONGYU Genesis collection: the free mint page (/genesis) is built only when it is set.
+      GENESIS_ADDRESS: preserve(),
+      // true: the Genesis page asks for passes without Cloudflare's check (with the API's HUMAN_CHECK_OFF).
+      HUMAN_CHECK_OFF: preserve(),
       L1_PORTAL: "0xB1ba2E8af7137c607987F1c8d89c0f8b0c7D2623",
       L1_OUTPUT_ORACLE: "0x2dC53f20F511Bf079167Ef013d6107787E620fE3",
       L1_STANDARD_BRIDGE: "0xbd5585161c5E9797D2102e775D9C5439aB51279a",
@@ -402,8 +525,19 @@ export default defineRailway(() => {
       EXPO_PUBLIC_API_URL: PUBLIC_API_URL,
       // Cloudflare Turnstile's site key (public; the secret is the API's TURNSTILE_SECRET).
       EXPO_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAAGIOJPdO99oNB7bQ",
+      // The Node sale contract and USDT on BSC, fixed into the web build when the image builds.
+      EXPO_PUBLIC_NODE_SALE: preserve(),
+      EXPO_PUBLIC_NODE_USDT: preserve(),
       // Set only behind Cloudflare: then requests without Cloudflare's secret header are refused.
       ORIGIN_SECRET: preserve(),
+      // Since 24 November 2026 the testnet miner is retired: every address is sent to
+      // https://mine.longyu.network. Its image is the 21 November build, which keeps its chain check
+      // at /chain-check.json, hence LONGYU_CHAIN_CHECK. Delete MOVED_TO to serve the app again.
+      // The APK fetched at build time and checked (apps/mobile/site/fetch-apk.mjs), instead of uploaded.
+      APK_URL: preserve(),
+      APK_SHA256: preserve(),
+      MOVED_TO: preserve(),
+      LONGYU_CHAIN_CHECK: preserve(),
     },
   });
 

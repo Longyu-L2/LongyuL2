@@ -5,12 +5,11 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { encodeAbiParameters, formatUnits, keccak256, parseUnits, type Address, type Hex } from "viem";
-import type { Deps } from "../context.ts";
+import { formatUnits, parseUnits, type Address, type Hex } from "viem";
+import { currentDay, type Deps } from "../context.ts";
 import { badRequest, forbidden, notFound, toBig, uuid } from "../lib/util.ts";
-import { NATIVE, paymentConfig, type PaymentConfig } from "../services/payments.ts";
+import { NATIVE, orderIdOf, paymentConfig, type PaymentConfig } from "../services/payments.ts";
 import { adminName } from "./public-admin.ts";
-import { activateBoost, withdrawBoost } from "../boosts.ts";
 
 const PRODUCTS = ["campaign", "verification_api", "advertising", "services"] as const;
 const ORDER_STATUSES = ["open", "paid", "review", "refunded", "cancelled"] as const;
@@ -30,13 +29,7 @@ export function requirePayments(deps: Deps): PaymentConfig {
  */
 export function newOrder(cfg: PaymentConfig, token: Address, amount: bigint): { ref: Hex; orderId: Hex } {
   const ref = `0x${randomBytes(32).toString("hex")}` as Hex;
-  const orderId = keccak256(
-    encodeAbiParameters(
-      [{ type: "uint256" }, { type: "address" }, { type: "bytes32" }, { type: "address" }, { type: "uint256" }],
-      [cfg.chainId, cfg.router, ref, token, amount],
-    ),
-  );
-  return { ref, orderId };
+  return { ref, orderId: orderIdOf(cfg, ref, token, amount) };
 }
 
 /** How to pay: the router call, and for tokens the approval that must come first. */
@@ -88,7 +81,7 @@ export function registerPayments(app: FastifyInstance, deps: Deps): void {
     adminName(deps, req);
     const { status } = z.object({ status: z.enum(ORDER_STATUSES).optional() }).parse(req.query);
     const { rows } = await deps.db.query(
-      `SELECT o.*, p.tx_hash, p.payer, p.amount AS paid_amount, p.token AS paid_token, p.block_time
+      `SELECT o.*, p.tx_hash, p.payer, p.amount AS paid_amount, p.token AS paid_token, p.block_time, p.chain_id AS paid_chain_id
        FROM orders o LEFT JOIN payments p ON p.id = o.payment_id
        WHERE ($1::text IS NULL OR o.status = $1) ORDER BY o.created_at DESC LIMIT 500`,
       [status ?? null],
@@ -109,7 +102,8 @@ export function registerPayments(app: FastifyInstance, deps: Deps): void {
 
   /**
    * Review outcomes: "accept" activates an order whose payment needed review (late, underpaid by a
-   * negligible amount, and so on); "refunded" records a refund the treasury multisig has sent.
+   * negligible amount, and so on); "refunded" records a refund the treasury multisig has sent. A
+   * mining plan order can only be refunded: plans were withdrawn on 27 November 2026.
    */
   app.post("/v1/admin/orders/:id/resolve", async (req) => {
     const admin = adminName(deps, req);
@@ -120,8 +114,8 @@ export function registerPayments(app: FastifyInstance, deps: Deps): void {
       refundTx: txHash.optional(),
     }).parse(req.body);
     return deps.db.tx(async (q) => {
-      const o = (await q.query<{ status: string; payment_id: string | null; review_reason: string | null }>(
-        "SELECT status, payment_id, review_reason FROM orders WHERE id = $1 FOR UPDATE",
+      const o = (await q.query<{ status: string; product: string; payment_id: string | null; review_reason: string | null }>(
+        "SELECT status, product, payment_id, review_reason FROM orders WHERE id = $1 FOR UPDATE",
         [id],
       )).rows[0];
       if (!o) throw notFound("order_not_found");
@@ -130,13 +124,12 @@ export function registerPayments(app: FastifyInstance, deps: Deps): void {
         if (o.status !== "review" || !o.payment_id) throw badRequest("order_not_in_review");
         // A payment to the wrong treasury never reached the project; it cannot be accepted.
         if (o.review_reason === "wrong_treasury") throw forbidden("wrong_treasury_payment");
+        if (o.product === "mining_boost") throw forbidden("plans_withdrawn");
         const p = (await q.query<{ block_time: bigint }>("SELECT block_time FROM payments WHERE id = $1", [o.payment_id])).rows[0]!;
         await q.query(
           "UPDATE orders SET status = 'paid', paid_at = $2, resolved_by = $3, resolved_at = $4, resolution_note = $5 WHERE id = $1",
           [id, p.block_time, admin, now, body.note],
         );
-        // A boost bought by a payment accepted late starts now, so no paid day is lost to past settlements.
-        await activateBoost(q, deps, id, now);
         return { status: "paid" };
       }
       if (!body.refundTx) throw badRequest("refund_tx_required");
@@ -148,7 +141,11 @@ export function registerPayments(app: FastifyInstance, deps: Deps): void {
       await q.query("UPDATE payments SET refund_tx = $2, refunded_by = $3, refunded_at = $4 WHERE id = $1", [
         o.payment_id, body.refundTx, admin, now,
       ]);
-      await withdrawBoost(q, deps, id);
+      // A refunded plan stops from today: one not begun yet never starts, a running one ends today.
+      // Days already settled stay as they were.
+      const today = currentDay(deps);
+      await q.query("UPDATE mining_boosts SET cancelled_at = $2 WHERE order_id = $1 AND cancelled_at IS NULL AND start_day >= $3", [id, now, today]);
+      await q.query("UPDATE mining_boosts SET end_day = $2 WHERE order_id = $1 AND cancelled_at IS NULL AND end_day > $2", [id, today]);
       return { status: "refunded" };
     });
   });
@@ -196,7 +193,8 @@ export function registerPayments(app: FastifyInstance, deps: Deps): void {
     if (!o) throw notFound("order_not_found");
     const token = cfg.tokens.find((t) => t.address === o.token);
     const amount = toBig(o.amount);
-    const payable = o.status === "open" && deps.clock.now() <= o.expires_at && o.pay_ref !== null;
+    // A mining plan order made before plans were withdrawn can no longer be paid.
+    const payable = o.status === "open" && o.product !== "mining_boost" && deps.clock.now() <= o.expires_at && o.pay_ref !== null;
     return {
       orderId: orderId.toLowerCase(),
       product: o.product,

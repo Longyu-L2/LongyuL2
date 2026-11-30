@@ -20,6 +20,14 @@ const RECOVER_BATCH = 20;
 export const FAUCET_MAX_ATTEMPTS = 5;
 /** A drip's voucher is good for 10 minutes: this long after sending, an unconfirmed drip can no longer land. */
 export const FAUCET_UNCONFIRMED_WAIT = 900n;
+/** Claims that failed while the relayer had no gas, from this far back, are sent again once per process. */
+const OUT_OF_GAS_LOOKBACK = 3n * 86_400n;
+const outOfGasRequeued = new WeakSet<Deps>();
+
+/** The relayer could not pay for the transaction's gas: nothing went out. */
+export function outOfGas(e: unknown): boolean {
+  return /insufficient funds|gas required exceeds allowance/i.test(e instanceof Error ? e.message : String(e));
+}
 
 /**
  * Posts the newest computed settlement. Roots are cumulative, so if the publisher fell behind,
@@ -155,18 +163,48 @@ export async function recoverSentClaims(deps: Deps): Promise<void> {
   }
 }
 
+/**
+ * Puts back in the queue each address's newest claim that failed because the relayer had no gas:
+ * nothing was sent for it. Skipped when the address has an open claim, or asked again since.
+ */
+async function requeueOutOfGas(deps: Deps): Promise<void> {
+  const now = deps.clock.now();
+  await deps.db.query(
+    `UPDATE claims SET status = 'queued', error = 'requeued: the relayer was out of gas', updated_at = $1
+     WHERE id IN (
+       SELECT DISTINCT ON (c.address) c.id FROM claims c
+       WHERE c.status = 'failed' AND c.tx_hash IS NULL AND c.created_at >= $2
+         AND c.error ~* '(insufficient funds|gas required exceeds allowance)'
+         AND NOT EXISTS (
+           SELECT 1 FROM claims o WHERE o.address = c.address
+             AND (o.status IN ('queued', 'sent') OR (o.created_at > c.created_at AND o.status <> 'failed')))
+       ORDER BY c.address, c.created_at DESC)`,
+    [now, now - OUT_OF_GAS_LOOKBACK],
+  );
+}
+
 /** Sends queued claims in one batch against the active root. Users pay no gas. */
 export async function relayClaims(deps: Deps): Promise<number> {
   await recoverSentClaims(deps);
+  if (!outOfGasRequeued.has(deps)) {
+    await requeueOutOfGas(deps);
+    outOfGasRequeued.add(deps);
+  }
   const { active } = await deps.chain.readRoots();
   if (!active) return 0;
-  const queued = (await deps.db.query<{ id: string; address: string }>(
-    "SELECT id, address FROM claims WHERE status = 'queued' ORDER BY created_at LIMIT $1",
+  const rows = (await deps.db.query<{ id: string; address: string; restricted: boolean }>(
+    `SELECT c.id, c.address, u.restricted_at IS NOT NULL AS restricted
+     FROM claims c LEFT JOIN users u ON u.id = c.user_id WHERE c.status = 'queued' ORDER BY c.created_at LIMIT $1`,
     [RELAY_BATCH],
   )).rows;
-  if (queued.length === 0) return 0;
+  if (rows.length === 0) return 0;
 
   const now = deps.clock.now();
+  // A claim asked for before its account was restricted for bad behaviour (restrictions.ts) is never sent.
+  for (const c of rows.filter((r) => r.restricted)) {
+    await deps.db.query("UPDATE claims SET status = 'skipped', error = 'restricted', updated_at = $1 WHERE id = $2", [now, c.id]);
+  }
+  const queued = rows.filter((r) => !r.restricted);
   const items: { id: string; account: Address; cumulative: bigint; proof: Hex[] }[] = [];
   for (const c of queued) {
     const p = (await deps.db.query<{ cumulative: string; proof: Hex[] }>(
@@ -205,6 +243,12 @@ export async function relayClaims(deps: Deps): Promise<number> {
       await deps.db.query(
         "UPDATE claims SET tx_hash = $1, error = $2, updated_at = $3 WHERE id = ANY($4::uuid[]) AND status = 'sent'",
         [e.txHash, error, deps.clock.now(), ids],
+      );
+    } else if (!(e instanceof TxError && e.kind === "reverted") && outOfGas(e)) {
+      // The relayer could not pay the gas, so nothing went out: the claims wait until it is topped up.
+      await deps.db.query(
+        "UPDATE claims SET status = 'queued', error = $1, updated_at = $2 WHERE id = ANY($3::uuid[]) AND status = 'sent' AND tx_hash IS NULL",
+        [`requeued: the relayer is out of gas: ${error}`.slice(0, 500), deps.clock.now(), ids],
       );
     } else {
       // Refused or reverted by the contract, or never sent: nothing was paid.
@@ -313,24 +357,62 @@ export async function processFaucet(deps: Deps): Promise<number> {
 export async function cleanup(deps: Deps): Promise<void> {
   await deps.db.query("DELETE FROM challenges WHERE expires_at < $1", [deps.clock.now() - 86_400n]);
   await deps.db.query("DELETE FROM x_logins WHERE expires_at < $1", [deps.clock.now() - 86_400n]);
+  await deps.db.query("DELETE FROM wallet_challenges WHERE expires_at < $1", [deps.clock.now() - 86_400n]);
   await deps.db.query("DELETE FROM x_signin_clients WHERE day < $1", [deps.clock.now() / 86_400n - 1n]);
 }
 
-/** Tells users when their 24-hour session has ended, once per session. */
+/**
+ * A browser's reminder. The service worker shows it in the browser's language when it knows the
+ * kind (apps/mobile/public/sw.js), and the words here otherwise.
+ */
+export const SESSION_ENDED_PUSH = JSON.stringify({ kind: "session-ended", title: "Mining session ended", body: "Tap to start your next session." });
+/** Browsers sent to at once. */
+const WEB_PUSH_BATCH = 20;
+
+/**
+ * Tells users when their 24-hour session has ended, once per session: on each phone with an Expo
+ * push token and each browser that subscribed (the Android app reminds itself, see
+ * apps/mobile/src/lib/reminders.ts). A session is marked reminded before anything is sent, so a run
+ * that stops halfway may miss some but never reminds anyone twice. Returns the sessions reminded.
+ */
 export async function sendReminders(deps: Deps): Promise<number> {
   const now = deps.clock.now();
-  const due = (await deps.db.query<{ user_id: string; credited_day: bigint; token: string }>(
-    `SELECT m.user_id, m.credited_day, p.token FROM mining_sessions m
-     JOIN push_tokens p ON p.user_id = m.user_id
+  const browsers = deps.webPush ? "OR EXISTS (SELECT 1 FROM web_push_subscriptions w WHERE w.user_id = m.user_id)" : "";
+  const due = (await deps.db.query<{ user_id: string; credited_day: bigint }>(
+    `SELECT m.user_id, m.credited_day FROM mining_sessions m
      WHERE m.started_at BETWEEN $1 AND $2
        AND NOT EXISTS (SELECT 1 FROM mining_sessions n WHERE n.user_id = m.user_id AND n.started_at > m.started_at)
-       AND NOT EXISTS (SELECT 1 FROM reminders r WHERE r.user_id = m.user_id AND r.day = m.credited_day)`,
+       AND NOT EXISTS (SELECT 1 FROM reminders r WHERE r.user_id = m.user_id AND r.day = m.credited_day)
+       AND (EXISTS (SELECT 1 FROM push_tokens p WHERE p.user_id = m.user_id) ${browsers})`,
     [now - 25n * 3600n, now - 24n * 3600n],
   )).rows;
-  if (due.length === 0) return 0;
-  await deps.push.send(due.map((d) => ({ to: d.token, title: "Mining session ended", body: "Tap to start today's session." })));
+  const users: string[] = [];
   for (const d of due) {
-    await deps.db.query("INSERT INTO reminders (user_id, day) VALUES ($1,$2) ON CONFLICT DO NOTHING", [d.user_id, d.credited_day]);
+    const marked = await deps.db.query(
+      "INSERT INTO reminders (user_id, day) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING user_id",
+      [d.user_id, d.credited_day],
+    );
+    if (marked.rows.length > 0) users.push(d.user_id);
   }
-  return due.length;
+  if (users.length === 0) return 0;
+
+  if (deps.webPush) {
+    const sender = deps.webPush;
+    const subs = (await deps.db.query<{ endpoint: string; p256dh: string; auth: string }>(
+      "SELECT endpoint, p256dh, auth FROM web_push_subscriptions WHERE user_id = ANY($1::uuid[])",
+      [users],
+    )).rows;
+    for (let i = 0; i < subs.length; i += WEB_PUSH_BATCH) {
+      await Promise.all(subs.slice(i, i + WEB_PUSH_BATCH).map(async (s) => {
+        // A browser that cannot be reached now misses this reminder; one its push service has dropped is forgotten.
+        const outcome = await sender.send(s, SESSION_ENDED_PUSH).catch(() => "failed" as const);
+        if (outcome === "gone") await deps.db.query("DELETE FROM web_push_subscriptions WHERE endpoint = $1", [s.endpoint]);
+      }));
+    }
+  }
+  const tokens = (await deps.db.query<{ token: string }>("SELECT token FROM push_tokens WHERE user_id = ANY($1::uuid[])", [users])).rows;
+  if (tokens.length > 0) {
+    await deps.push.send(tokens.map((t) => ({ to: t.token, title: "Mining session ended", body: "Tap to start today's session." })));
+  }
+  return users.length;
 }

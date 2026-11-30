@@ -1,9 +1,13 @@
+import { sendAlerts } from "./alerts.ts";
 import { hostname } from "node:os";
 import type { Deps } from "../context.ts";
 import { cleanup, indexEvents, processFaucet, publishNext, relayClaims, sendReminders, watchRoots } from "./chain-jobs.ts";
 import { settleNextDay } from "./settlement.ts";
 import { watchPayments } from "./payments.ts";
 import { indexTransfers } from "./transfers.ts";
+import { finishWithdrawals } from "./withdrawals.ts";
+import { runNodes } from "./nodes.ts";
+import { applyRestrictions } from "../restrictions.ts";
 
 interface Job {
   name: string;
@@ -21,10 +25,17 @@ export const JOBS: Job[] = [
   // Stops a root this API did not compute, well inside its challenge delay.
   { name: "watch", everyMs: 30_000, leaseSeconds: 300, run: watchRoots },
   // Claims and faucet drips share the relayer key, so they share one job and one lease.
-  { name: "relayer", everyMs: 15_000, leaseSeconds: 600, run: async (d) => { await relayClaims(d); await processFaucet(d); } },
+  // Restrictions are marked first, so that no claim of a newly restricted account is sent.
+  { name: "relayer", everyMs: 15_000, leaseSeconds: 600, run: async (d) => { await applyRestrictions(d); await relayClaims(d); await processFaucet(d); } },
   { name: "payments", everyMs: 30_000, leaseSeconds: 300, run: watchPayments },
   { name: "transfers", everyMs: 30_000, leaseSeconds: 300, run: indexTransfers },
+  // Proves and finalizes paid withdrawals to BSC (WITHDRAW_FINISH): sends from the finisher key one at a time.
+  { name: "withdrawals", everyMs: 60_000, leaseSeconds: 600, run: finishWithdrawals },
+  // LONGYU Nodes (NODES_ENABLED): records the Nodes sold on BSC and mirrors them on LONGYU.
+  { name: "nodes", everyMs: 30_000, leaseSeconds: 300, run: runNodes },
   { name: "maintenance", everyMs: 10 * 60_000, leaseSeconds: 600, run: async (d) => { await sendReminders(d); await cleanup(d); } },
+  // Tells a person when a health check turns bad (jobs/alerts.ts).
+  { name: "alerts", everyMs: 60_000, leaseSeconds: 300, run: sendAlerts },
 ];
 
 const holder = `${hostname()}:${process.pid}`;

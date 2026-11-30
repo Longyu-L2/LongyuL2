@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bsc, bscTestnet } from "viem/chains";
-import { PROFILES, SHELL_PAGES, checkNetwork, imageSources, landingPage, networkPage, pagesFor, profileFor, publishedPage, shellLinks, shellPage } from "../build.mjs";
+import { PROFILES, SHELL_PAGES, checkNetwork, connectSources, imageSources, landingPage, networkPage, pagesFor, profileFor, publishedPage, shellLinks, shellPage } from "../build.mjs";
 import { PROFILE } from "./profile.ts";
 import { CALLS } from "./safe-core.ts";
 
@@ -38,12 +38,21 @@ test("profiles: what each network is", () => {
 
 test("pages: the swap page on both networks, the launch page wherever TOKEN_LAUNCHER is set", () => {
   const launcher = { TOKEN_LAUNCHER: "0x0F6f17ABD46463F2B431104e1895bBE6AA91d7BF" };
+  // The testnet adds its faucet.
   for (const profile of [PROFILES.testnet, PROFILES.mainnet]) {
-    assert.deepEqual(pagesFor(profile), ["index.html", "pay.html", "bridge.html", "swap.html", "safe.html"]);
-    assert.deepEqual(pagesFor(profile, { TOKEN_LAUNCHER: " " }), ["index.html", "pay.html", "bridge.html", "swap.html", "safe.html"]);
-    assert.deepEqual(pagesFor(profile, launcher), ["index.html", "pay.html", "bridge.html", "swap.html", "launch.html", "safe.html"]);
+    const faucet = profile.network === "testnet" ? ["faucet.html"] : [];
+    assert.deepEqual(pagesFor(profile), ["index.html", "pay.html", "bridge.html", "swap.html", "safe.html", ...faucet]);
+    assert.deepEqual(pagesFor(profile, { TOKEN_LAUNCHER: " " }), ["index.html", "pay.html", "bridge.html", "swap.html", "safe.html", ...faucet]);
+    assert.deepEqual(pagesFor(profile, launcher), ["index.html", "pay.html", "bridge.html", "swap.html", "launch.html", "safe.html", ...faucet]);
   }
   for (const bad of ["0x1234", "LONGYU Launch", `${launcher.TOKEN_LAUNCHER}"><script>`]) assert.throws(() => pagesFor(PROFILES.mainnet, { TOKEN_LAUNCHER: bad }), /TOKEN_LAUNCHER must be a contract address/, bad);
+  // The Genesis page wherever GENESIS_ADDRESS is set, on both networks, each with the human check's site key.
+  const genesis = { GENESIS_ADDRESS: `0x${"6".repeat(40)}` };
+  assert.deepEqual(pagesFor(PROFILES.mainnet, genesis), ["index.html", "pay.html", "bridge.html", "swap.html", "safe.html", "genesis.html"]);
+  assert.deepEqual(pagesFor(PROFILES.testnet, { ...launcher, ...genesis }), ["index.html", "pay.html", "bridge.html", "swap.html", "launch.html", "safe.html", "faucet.html", "genesis.html"]);
+  assert.ok(!pagesFor(PROFILES.mainnet, { GENESIS_ADDRESS: " " }).includes("genesis.html"));
+  for (const bad of ["0x6666", "LONGYU Genesis", `${genesis.GENESIS_ADDRESS}"><script>`]) assert.throws(() => pagesFor(PROFILES.mainnet, { GENESIS_ADDRESS: bad }), /GENESIS_ADDRESS must be a contract address/, bad);
+  for (const p of Object.values(PROFILES) as (typeof PROFILE)[]) assert.match(p.genesis?.siteKey ?? "", /^0x4[A-Za-z0-9_-]{20,}$/, p.network);
   // A network whose swap page is closed builds none.
   assert.ok(!pagesFor({ ...PROFILES.mainnet, swap: false }, launcher).includes("swap.html"));
 });
@@ -75,7 +84,7 @@ test("pages: CHAIN_ID, when set, is the network's own LONGYU", () => {
 });
 
 test("bar: Swap, Launch and Bridge link the pages' own names when they are set, else the pages next to them", () => {
-  assert.deepEqual(SHELL_PAGES, ["swap.html", "launch.html", "bridge.html"]);
+  assert.deepEqual(SHELL_PAGES, ["swap.html", "launch.html", "bridge.html", "genesis.html"]);
   assert.deepEqual(shellLinks({}), { SWAP_HREF: "./swap.html", LAUNCH_HREF: "./launch.html", BRIDGE_HREF: "./bridge.html" });
   assert.deepEqual(shellLinks({ DEX_URL: "https://dex.longyu.network", BRIDGE_URL: " https://bridge.longyu.network " }), {
     SWAP_HREF: "https://dex.longyu.network/",
@@ -95,12 +104,12 @@ test("bar: Swap, Launch and Bridge link the pages' own names when they are set, 
     '<a href="{{EXPLORER_URL}}/" data-optional="EXPLORER_URL">Explorer</a>',
   ].join("\n");
   assert.equal(
-    shellPage(bar, { SITE_URL: "https://longyu.network", EXPLORER_URL: "https://scan.longyu.network/", DEX_URL: "https://dex.longyu.network", BRIDGE_URL: "https://bridge.longyu.network" }, "launch.html"),
+    shellPage(bar, { SITE_URL: "https://longyu.network", EXPLORER_URL: "https://explorer.longyu.network/", DEX_URL: "https://dex.longyu.network", BRIDGE_URL: "https://bridge.longyu.network" }, "launch.html"),
     [
       '<link rel="canonical" href="https://dex.longyu.network/launch" />',
       '<a href="https://longyu.network/">home</a>',
       '<a href="https://dex.longyu.network/">Swap</a><a href="https://dex.longyu.network/launch" aria-current="page">Launch</a><a href="https://bridge.longyu.network/">Bridge</a>',
-      '<a href="https://scan.longyu.network/">Explorer</a>',
+      '<a href="https://explorer.longyu.network/">Explorer</a>',
     ].join("\n"),
   );
   // Unset, the links are relative, there is no canonical line and no explorer link; a bad explorer address is no link either.
@@ -112,7 +121,7 @@ test("bar: Swap, Launch and Bridge link the pages' own names when they are set, 
   assert.throws(() => shellPage("{{API_URL}}", {}, "swap.html"), /swap\.html: no value for API_URL/);
 
   // The landing page links them too.
-  const landingSettings = { SITE_URL: "https://longyu.network", APP_URL: "https://app.longyu.network", MINE_URL: "https://mine.longyu.network", EXPLORER_URL: "https://scan.longyu.network", L2_RPC_URL: "https://rpc.longyu.network", CHAIN_ID: "668800" };
+  const landingSettings = { SITE_URL: "https://longyu.network", APP_URL: "https://app.longyu.network", MINE_URL: "https://mine.longyu.network", EXPLORER_URL: "https://explorer.longyu.network", L2_RPC_URL: "https://rpc.longyu.network", CHAIN_ID: "668800" };
   const cards = '<a href="{{SWAP_HREF}}">s</a><a href="{{LAUNCH_HREF}}" data-page="launch.html">l</a><a href="{{BRIDGE_HREF}}">b</a>';
   assert.equal(landingPage(cards, { ...landingSettings, TOKEN_LAUNCHER: `0x${"1".repeat(40)}` }, "landing.html", PROFILES.mainnet), '<a href="https://app.longyu.network/swap.html">s</a><a href="https://app.longyu.network/launch.html">l</a><a href="https://app.longyu.network/bridge.html">b</a>');
   assert.equal(
@@ -126,7 +135,11 @@ test("policy: logos come from the API, chosen logos from the visitor's file, wal
   assert.deepEqual(imageSources("swap.html", settings), ["https://api.longyu.network", "data:"]);
   assert.deepEqual(imageSources("launch.html", settings), ["https://api.longyu.network", "blob:", "data:"]);
   assert.deepEqual(imageSources("bridge.html", settings), ["data:"]);
+  assert.deepEqual(imageSources("genesis.html", settings), ["data:"]);
   assert.equal(imageSources("pay.html", settings), null);
+  // The Genesis page reads the RPC and asks the API for passes, and nothing else.
+  assert.deepEqual(connectSources("genesis.html", settings, PROFILES.mainnet), ["https://rpc.longyu.network", "https://api.longyu.network"]);
+  assert.deepEqual(connectSources("genesis.html", {}, PROFILES.mainnet), ["'none'"]);
   assert.deepEqual(imageSources("swap.html", {}), ["data:"]);
   assert.throws(() => imageSources("swap.html", { API_URL: "http://api.longyu.network" }), /API_URL must be an https address/);
   const html = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https: http://localhost:*; img-src 'self'; base-uri 'none'" />`;
@@ -164,7 +177,7 @@ test("build: a mainnet build holds no testnet value, and its swap and launch pag
     APP_URL: "https://app.longyu.network",
     MINE_URL: "https://mine.longyu.network",
     API_URL: "https://api.longyu.network",
-    EXPLORER_URL: "https://scan.longyu.network",
+    EXPLORER_URL: "https://explorer.longyu.network",
     L2_RPC_URL: "https://rpc.longyu.network",
     RPC_URL: "https://rpc.longyu.network",
     CHAIN_ID: "668800",
@@ -177,11 +190,17 @@ test("build: a mainnet build holds no testnet value, and its swap and launch pag
     SWAP_ROUTER: "0x39232e1F40a70e1B9d6c78945a5Bc0aE769646B5",
     SWAP_FACTORY: "0xbCb5dFD7F8FBcB63eF4438E62F3b8456F08Ee693",
     TOKEN_LAUNCHER: "0x0F6f17ABD46463F2B431104e1895bBE6AA91d7BF",
+    GENESIS_ADDRESS: "0x6666666666666666666666666666666666666666",
   });
   try {
-    for (const page of ["index.html", "bridge.html", "swap.html", "launch.html", "safe.html", "pay.html", "landing.html", "developers.html", "main.js", "bridge.js", "swap.js", "launch.js", "safe.js"]) assert.ok(files.has(page), page);
+    for (const page of ["index.html", "bridge.html", "swap.html", "launch.html", "safe.html", "pay.html", "landing.html", "developers.html", "genesis.html", "main.js", "bridge.js", "swap.js", "launch.js", "safe.js", "genesis.js", "genesis.svg"]) assert.ok(files.has(page), page);
+    assert.ok(existsSync(join(dir, "card-genesis.png")), "the Genesis share card is served with the landing page's");
     const forbidden = [/testnet/i, /tbnb/i, /tlong/i, /668801/, /0x61\b/i, /"97"/, /monetary value/i, /faucet/i];
-    for (const [name, text] of files) for (const pattern of forbidden) assert.doesNotMatch(text, pattern, `${name} holds ${pattern}`);
+    // The developer page's testnet section, and its link in the page's index, are there on purpose.
+    const outside = (name: string, text: string) =>
+      name === "developers.html" ? text.replace(/<section class="guide" id="testnet">[\s\S]*?<\/section>/, "").replace('<a href="#testnet">Testnet</a>', "") : text;
+    assert.ok(!files.has("faucet.html"), "no faucet on mainnet");
+    for (const [name, text] of files) for (const pattern of forbidden) assert.doesNotMatch(outside(name, text), pattern, `${name} holds ${pattern}`);
     for (const [name, text] of files) if (name.endsWith(".html")) assert.doesNotMatch(text, /data-network|data-page|data-optional|\{\{[A-Z0-9_]+\}\}/, name);
     const page = (name: string) => files.get(name)!;
     assert.match(page("bridge.html"), /<button type="button" id="asset-long" aria-pressed="false" disabled>LONG<\/button>/);
@@ -205,13 +224,31 @@ test("build: a mainnet build holds no testnet value, and its swap and launch pag
     assert.match(page("swap.html"), /connect-src https:\/\/rpc\.longyu\.network https:\/\/api\.longyu\.network; style-src 'self' 'unsafe-inline'; img-src 'self' https:\/\/api\.longyu\.network data:; base-uri/);
     assert.match(page("launch.html"), /connect-src https:\/\/rpc\.longyu\.network https:\/\/api\.longyu\.network; style-src 'self' 'unsafe-inline'; img-src 'self' https:\/\/api\.longyu\.network blob: data:; base-uri/);
     assert.match(page("bridge.html"), /img-src 'self' data:; base-uri/);
+    // The Genesis page asks LONGYU's RPC and the API (mint passes) and nothing else, and runs Cloudflare's
+    // human check besides its own script.
+    assert.match(page("genesis.html"), /script-src 'self' https:\/\/challenges\.cloudflare\.com; frame-src https:\/\/challenges\.cloudflare\.com; connect-src https:\/\/rpc\.longyu\.network https:\/\/api\.longyu\.network; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri/);
+    assert.deepEqual([...page("genesis.html").matchAll(/<script[^>]*>/g)].map((m) => m[0]), ['<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer>', '<script type="module" src="./genesis.js">']);
+    assert.match(page("genesis.html"), /<img src="\.\/genesis\.svg" width="1000" height="1000" alt="[^"]+"/);
+    assert.match(page("genesis.html"), /<div><dt>Network<\/dt><dd>LONGYU<\/dd><\/div>/);
+    assert.match(page("genesis.html"), /<a class="btn" id="bridge" href="\.\/bridge\.html">Bridge BNB to LONGYU<\/a>/);
+    assert.doesNotMatch(page("genesis.html"), /\d[\d,]* \/ 100,000|monetary/);
+    assert.match(page("genesis.js"), /0x6666666666666666666666666666666666666666/);
+    // The developer page's Node section sends people to the one Node page, LONGYU MINE's, and to the operator guide.
+    assert.match(page("developers.html"), /<section class="guide" id="node">/);
+    assert.match(page("developers.html"), /<a class="button" href="https:\/\/mine\.longyu\.network\/node">Get a Node<\/a>/);
+    assert.match(page("developers.html"), /href="https:\/\/github\.com\/Longyu-L2\/LongyuL2\/blob\/main\/chain\/node\/README\.md"/);
+    assert.match(page("developers.html"), /Each Node earns up to 500 LONG a day while its server stays online, and your mining counts double/);
+    for (const [name, text] of files) assert.doesNotMatch(text, /node\.html|app\.longyu\.network\/node|loyal/i, name);
+    assert.match(page("genesis.js"), /\/v1\/genesis\/pass/);
+    assert.equal(page("genesis.svg"), readFileSync(join(here, "src", "genesis.svg"), "utf8"));
     // The bar's shared look and the fonts are published with the pages.
     for (const name of ["app.css", "lockup.svg"]) assert.ok(files.has(name), name);
-    for (const name of ["swap", "launch", "bridge"]) {
+    for (const name of ["swap", "launch", "bridge", "genesis"]) {
       const html = page(`${name}.html`);
       assert.match(html, /<link rel="stylesheet" href="\.\/app\.css" \/>/, name);
-      // One bundled script and no inline handler, and the script finds every element it writes to.
-      assert.deepEqual([...html.matchAll(/<script[^>]*>/g)].map((m) => m[0]), [`<script type="module" src="./${name}.js">`]);
+      // One bundled script (the Genesis page has Cloudflare's too, above) and no inline handler, and the
+      // script finds every element it writes to.
+      if (name !== "genesis") assert.deepEqual([...html.matchAll(/<script[^>]*>/g)].map((m) => m[0]), [`<script type="module" src="./${name}.js">`]);
       assert.doesNotMatch(html, / on[a-z]+="/);
       for (const [, id] of readFileSync(join(here, "src", `${name}.ts`), "utf8").matchAll(/(?:\$|show)\("([a-z-]+)"/g)) assert.ok(html.includes(` id="${id}"`), `${name}.html has #${id}`);
     }
@@ -223,7 +260,7 @@ test("build: a mainnet build holds no testnet value, and its swap and launch pag
     // Without DEX_URL and BRIDGE_URL the bar links the pages next to it, and no page names a canonical address of its own.
     for (const name of SHELL_PAGES) assert.doesNotMatch(page(name), /rel="canonical"/, name);
     assert.match(page("swap.html"), /<a class="bar-home" href="https:\/\/longyu\.network\/"/);
-    assert.match(page("swap.html"), /<a href="https:\/\/scan\.longyu\.network\/">Explorer</);
+    assert.match(page("swap.html"), /<a href="https:\/\/explorer.longyu.network\/">Explorer</);
     // The landing page's cards, menu and footer reach both, and the developer page lists their contracts.
     for (const path of ["swap.html", "launch.html"]) {
       assert.match(page("landing.html"), new RegExp(`<a class="card" href="https://app\\.longyu\\.network/${path.replace(".", "\\.")}">`), path);
@@ -233,7 +270,7 @@ test("build: a mainnet build holds no testnet value, and its swap and launch pag
     assert.equal(page("landing.html").split('<a class="card" ').length - 1, 6, "six cards, three rows of two");
     assert.match(page("landing.html"), /<a class="card" href="\.\/developers">/);
     for (const [label, address] of [["LONGYU Swap router", "0x39232e1F40a70e1B9d6c78945a5Bc0aE769646B5"], ["LONGYU Swap factory", "0xbCb5dFD7F8FBcB63eF4438E62F3b8456F08Ee693"], ["LONGYU Launch", "0x0F6f17ABD46463F2B431104e1895bBE6AA91d7BF"]]) {
-      assert.ok(page("developers.html").includes(`<dt>${label}</dt><dd><a href="https://scan.longyu.network/address/${address}">${address}</a>`), label);
+      assert.ok(page("developers.html").includes(`<dt>${label}</dt><dd><a href="https://explorer.longyu.network/address/${address}">${address}</a>`), label);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -258,9 +295,12 @@ test("build: the testnet build keeps its swap page and its notices", { timeout: 
     assert.match(files.get("landing.html")!, /Live on testnet/);
     assert.match(files.get("safe.html")!, /data-chain="97" aria-pressed="false">BSC Testnet</);
     for (const [name, text] of files) if (name.endsWith(".html")) assert.doesNotMatch(text, /data-network|data-page|\{\{[A-Z0-9_]+\}\}|TGE/, name);
-    // Without TOKEN_LAUNCHER there is no launch page, and nothing links to one.
+    // Without TOKEN_LAUNCHER there is no launch page, and nothing links to one; nor a Genesis page without GENESIS_ADDRESS.
     assert.ok(!existsSync(join(dir, "launch.html")) && !existsSync(join(dir, "launch.js")), "no launch page");
     for (const [name, text] of files) assert.doesNotMatch(text, /launch\.html/, name);
+    for (const file of ["genesis.html", "genesis.js", "genesis.svg"]) assert.ok(!existsSync(join(dir, file)), file);
+    for (const [name, text] of files) assert.doesNotMatch(text, /genesis\.(html|js|svg)/, name);
+    assert.match(files.get("developers.html")!, /<section class="guide" id="node">/);
     assert.equal(files.get("landing.html")!.split('<a class="card" ').length - 1, 5);
     assert.match(files.get("swap.html")!, /Testnet tokens have no monetary value\. 0\.3% pool fee, paid to liquidity providers\./);
   } finally {

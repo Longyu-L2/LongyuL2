@@ -172,12 +172,28 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
     ),
   );
 
-  // Node owner rewards and operator fees: each one's wallet pays the same way as mining.
-  const nodeUserIds = new Set<string>();
-  for (const l of deps.config.NODE_REWARDS_CLAIMABLE ? nodeDays.licences : []) {
-    if (l.userId) nodeUserIds.add(l.userId);
-    for (const o of l.operators) if (o.userId) nodeUserIds.add(o.userId);
+  // Node owner rewards and operator fees: each one's wallet pays the same way as mining. Once they are
+  // claimable, every earlier day whose Node rewards never entered a root comes too, once (node_reward_roots).
+  const claimableNodes = deps.config.NODE_REWARDS_CLAIMABLE;
+  const nodeRewards: { userId: string; amount: bigint }[] = [];
+  const backlogDays: bigint[] = [];
+  if (claimableNodes) {
+    for (const l of nodeDays.licences) {
+      if (l.ownerReward > 0n && l.userId) nodeRewards.push({ userId: l.userId, amount: l.ownerReward });
+      for (const o of l.operators) if (o.reward > 0n && o.userId) nodeRewards.push({ userId: o.userId, amount: o.reward });
+    }
+    const backlog = (await deps.db.query<{ user_id: string; amount: string; day: bigint }>(
+      `SELECT user_id, owner_reward::text AS amount, day FROM node_days
+       WHERE day < $1 AND owner_reward > 0 AND user_id IS NOT NULL AND day NOT IN (SELECT day FROM node_reward_roots)
+       UNION ALL
+       SELECT user_id, reward::text AS amount, day FROM node_day_operators
+       WHERE day < $1 AND reward > 0 AND user_id IS NOT NULL AND day NOT IN (SELECT day FROM node_reward_roots)`,
+      [day],
+    )).rows;
+    for (const r of backlog) nodeRewards.push({ userId: r.user_id, amount: toBig(r.amount) });
+    backlogDays.push(...new Set(backlog.map((r) => toBig(r.day))));
   }
+  const nodeUserIds = new Set(nodeRewards.map((r) => r.userId));
   // Banned or restricted accounts earn nothing here either. An account at the entitled tier counts as
   // verified even if it never mined, so its Node rewards are released rather than left to expire.
   const nodeWallets = new Map<string, Address>();
@@ -194,17 +210,9 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
     }
   }
   const extras: { account: Address; amount: bigint }[] = [];
-  for (const l of nodeDays.licences) {
-    if (l.ownerReward > 0n && l.userId) {
-      const w = nodeWallets.get(l.userId);
-      if (w) extras.push({ account: w, amount: l.ownerReward });
-    }
-    for (const o of l.operators) {
-      if (o.reward > 0n && o.userId) {
-        const w = nodeWallets.get(o.userId);
-        if (w) extras.push({ account: w, amount: o.reward });
-      }
-    }
+  for (const r of nodeRewards) {
+    const w = nodeWallets.get(r.userId);
+    if (w) extras.push({ account: w, amount: r.amount });
   }
 
   const out = settleDay(ledger, {
@@ -270,6 +278,12 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
     }
     // What each Node earned that day, recorded per-token for the Node screen's breakdown.
     await recordNodeDays(q, day, nodeDays.licences, minedUsers);
+    // The days whose Node rewards this root carries: never paid twice.
+    if (claimableNodes) {
+      for (const d of [...backlogDays, day]) {
+        await q.query("INSERT INTO node_reward_roots (day, settled_day) VALUES ($1, $2) ON CONFLICT (day) DO NOTHING", [d, day]);
+      }
+    }
     // Keep proofs for every root that is or may become claimable; drop older ones.
     const keepFrom = liveDays.length ? liveDays.reduce((a, b) => (a < b ? a : b)) : day;
     await q.query("DELETE FROM proofs WHERE day < $1", [keepFrom]);

@@ -173,6 +173,47 @@ test("rewards: each of an account's Nodes earns its own reward; double mining is
   }
 });
 
+test("rewards: once claimable, Node rewards join the mining root, with each earlier day's exactly once", async () => {
+  const { env } = await nodesEnv();
+  try {
+    const u = await readyUser(env, "u");
+    const owner = await ownerOf(env, u);
+    const server = await serverOf(env, owner);
+    await giveNode(env, owner, 1n);
+    await runOn(env, 1n, server, { owner: owner.userId, from: 0n });
+    // The replacement distributor's per-user bound: 10,100 LONG a day.
+    const chain = env.deps.chain as { readDistributorConfig: () => Promise<{ maxRewardPerDay: bigint; maxDailyIncrease: bigint; challengeDelay: bigint }> };
+    const read = chain.readDistributorConfig.bind(chain);
+    chain.readDistributorConfig = async () => ({ ...(await read()), maxRewardPerDay: 10_100n * E18 });
+    const settle = async (day: bigint) => {
+      await upSlots(env, server, day * PER_DAY, (day + 1n) * PER_DAY);
+      env.clock.at(day + 1n, 16n * 60n);
+      assert.equal(await settleNextDay(env.deps), day);
+    };
+
+    // Day 0, before Node rewards are claimable: the Node doubles the mining, its reward is only recorded.
+    assert.equal((await mine(env, u)).status, 200);
+    await settle(0n);
+    assert.equal(await cumulative(env, u), (48n * E18).toString());
+    assert.equal((await nodeDays(env, 0n))[0]!.owner_reward, DAILY.toString());
+
+    // Claimable from day 1: day 1's reward and day 0's, which never entered a root.
+    (env.deps.config as { NODE_REWARDS_CLAIMABLE: boolean }).NODE_REWARDS_CLAIMABLE = true;
+    await settle(1n);
+    assert.equal(await cumulative(env, u), (48n * E18 + 2n * DAILY).toString());
+    // Day 2: its own only.
+    await settle(2n);
+    assert.equal(await cumulative(env, u), (48n * E18 + 3n * DAILY).toString());
+    const days = (await env.deps.db.query<{ day: bigint; settled_day: bigint }>("SELECT day, settled_day FROM node_reward_roots ORDER BY day")).rows;
+    assert.deepEqual(days.map((r) => [r.day, r.settled_day]), [[0n, 1n], [1n, 1n], [2n, 2n]]);
+    // The Mine screen's split: all of it from Nodes after the first day's mining.
+    const rewards = (await call<{ nodeRewards?: { settled: string } }>(env, "GET", "/v1/rewards", undefined, auth(u))).json;
+    assert.equal(rewards.nodeRewards?.settled, (3n * DAILY).toString());
+  } finally {
+    await env.close();
+  }
+});
+
 test("rewards: proofs through the API count for the Node from the slot after approval", async () => {
   const { env, chain } = await nodesEnv();
   try {

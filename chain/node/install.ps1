@@ -62,9 +62,11 @@ if ($ramBytes -lt ($NEED_RAM_GB * 1GB * 0.92)) {
     Warn "This machine has about $ramGB GB of memory; a LONGYU node needs $NEED_RAM_GB GB."
     $problems++
 }
-$drive = (docker info --format '{{.DockerRootDir}}' 2>$null)
-if (-not $drive) { $drive = "C:\" }
-$driveLetter = $drive.Substring(0, 1)
+# Docker Desktop on Windows stores volumes inside WSL2, whose virtual disk lives on the user's
+# Windows drive. docker info returns a Linux path (/var/lib/docker), so check the Windows home drive.
+$driveLetter = $env:HOMEDRIVE
+if (-not $driveLetter) { $driveLetter = "C:" }
+$driveLetter = $driveLetter.TrimEnd(":")
 try { $freeGB = [math]::Floor((Get-PSDrive $driveLetter -ErrorAction Stop).Free / 1GB) } catch { $freeGB = 0 }
 if ($freeGB -lt $NEED_DISK_GB) {
     Warn "Drive $($driveLetter): has $freeGB GB free. A LONGYU node needs $NEED_DISK_GB GB of SSD."
@@ -106,7 +108,9 @@ if (Test-Path .env) {
     }
     if (-not (Valid-Wallet $wallet)) { Fail "OWNER_WALLET=$wallet is not a wallet address." }
     $bytes = New-Object byte[] 32
-    [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+    $rng = New-Object System.Security.Cryptography.RNGCryptoServiceProvider
+    $rng.GetBytes($bytes)
+    $rng.Dispose()
     $secret = ($bytes | ForEach-Object { $_.ToString("x2") }) -join ""
     if (-not (Test-Path .env.example)) { Fail ".env.example is missing; download the repository again." }
     $key = ""

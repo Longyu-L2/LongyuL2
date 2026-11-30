@@ -159,7 +159,8 @@ for ($tries = 0; $tries -lt 30 -and -not $address; $tries++) {
         if ($status.serverAddress -match "^0x[0-9a-fA-F]{40}$") { $address = $status.serverAddress }
     } catch {}
     if (-not $address) {
-        $logs = docker compose logs --no-color agent 2>$null
+        # One string, empty while the agent has written nothing yet.
+        $logs = (docker compose logs --no-color agent 2>$null) -join "`n"
         $m = [regex]::Match($logs, "This server's address is (0x[0-9a-fA-F]{40})")
         if ($m.Success) { $address = $m.Groups[1].Value }
     }

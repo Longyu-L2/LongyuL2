@@ -153,7 +153,8 @@ export const feeGas = (pay: "usdt" | "bnb" | "free", quantity = 1): bigint => bu
 
 /** The commands that set up a server (chain/node/install.sh or install.ps1), and the guide beside them. */
 export const INSTALL_COMMAND = "git clone https://github.com/Longyu-L2/LongyuL2.git 2>/dev/null; cd LongyuL2 && git pull && sh chain/node/install.sh";
-export const INSTALL_COMMAND_WIN = "git clone https://github.com/Longyu-L2/LongyuL2.git 2>nul & cd LongyuL2 & git pull & chain\\node\\install.bat";
+// Through cmd, so the same line works pasted into PowerShell or Command Prompt; from the home folder, wherever it is pasted.
+export const INSTALL_COMMAND_WIN = "cmd /c \"cd /d %USERPROFILE% & git clone https://github.com/Longyu-L2/LongyuL2.git 2>nul & cd LongyuL2 & git pull & chain\\node\\install.bat\"";
 export const GUIDE_URL = "https://github.com/Longyu-L2/LongyuL2/blob/main/chain/node/README.md";
 
 /** The node software that keeps reporting through any trouble and updates itself. */

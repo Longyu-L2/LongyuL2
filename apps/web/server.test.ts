@@ -522,6 +522,7 @@ test("the blog has names of its own: its index, its posts by name, its feed and 
     "blog-cover-mainnet-is-live.png": "png ".repeat(100),
     "blog-building-on-longyu.html": '<!doctype html><title>second</title><link rel="stylesheet" href="./blog.css" />',
     "blog-cover-building-on-longyu.png": "png ".repeat(100),
+    "blog-running-a-longyu-node.html": '<!doctype html><title>third</title><link rel="stylesheet" href="./blog.css" />',
   };
   const read = (name: string) => Buffer.from(blogBuilt[name]!);
 
@@ -555,6 +556,7 @@ test("the blog has names of its own: its index, its posts by name, its feed and 
   assert.deepEqual([post.status, post.type], [200, "text/html; charset=utf-8"]);
   assert.match(post.body, /<title>post<\/title>/);
   assert.match((await ask("blog.longyu.network", "/building-on-longyu")).body, /<title>second<\/title>/);
+  assert.match((await ask("blog.longyu.network", "/running-a-longyu-node")).body, /<title>third<\/title>/);
   const feed = await ask("blog.longyu.network", "/rss.xml");
   assert.deepEqual([feed.status, feed.type], [200, "application/rss+xml; charset=utf-8"]);
   for (const path of ["/blog.css", "/blog-cover-mainnet-is-live.png", "/Sora-SemiBold.woff2", "/lockup.svg", "/favicon.svg"]) {

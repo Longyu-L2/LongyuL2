@@ -188,7 +188,7 @@ async function licenceDays(q: Queryable, deps: Deps, day: bigint, counted: numbe
      FROM node_runs r
      JOIN node_licenses l ON l.token_id = r.token_id
      LEFT JOIN users ul ON ul.id = l.user_id
-     JOIN node_challenges c ON c.node = r.server AND c.outcome = 'accepted'
+     JOIN node_challenges c ON c.node = r.server AND c.outcome IN ('accepted', 'alive')
        AND c.slot >= GREATEST(r.from_slot, $1) AND c.slot < LEAST(COALESCE(r.to_slot, $2), $2)
      JOIN nodes n ON n.address = r.server
      LEFT JOIN users us ON us.id = n.user_id
@@ -373,7 +373,7 @@ async function serverDays(q: Queryable, servers: string[], from: bigint, to: big
   if (!servers.length || to < from) return out;
   const rows = (await q.query<{ node: string; day: bigint; up: number }>(
     `SELECT node, day, count(*)::int AS up FROM node_challenges
-     WHERE node = ANY($1::text[]) AND outcome = 'accepted' AND day >= $2 AND day <= $3 GROUP BY node, day`,
+     WHERE node = ANY($1::text[]) AND outcome IN ('accepted', 'alive') AND day >= $2 AND day <= $3 GROUP BY node, day`,
     [servers, from, to],
   )).rows;
   for (const r of rows) out.get(r.node)?.set(toBig(r.day), r.up);

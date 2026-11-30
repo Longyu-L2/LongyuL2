@@ -17,6 +17,8 @@ import { RpcError, type Block, type LocalNode, type SyncStatus } from "./rpc.ts"
 /** A server whose newest block is further behind the clock than this is still syncing: no challenge is asked. */
 export const IN_SYNC_SECONDS = 20 * 60;
 export const HELLO_EVERY_MS = 60 * 60 * 1000;
+/** While syncing, hello every slot so the server earns uptime while catching up. */
+export const HELLO_WHILE_SYNCING_MS = 4 * 60 * 1000;
 /** A clock this far off the API's is worth a warning (the API allows 60 seconds; the agent makes up the rest). */
 const CLOCK_WARN_SECONDS = 30;
 
@@ -201,11 +203,17 @@ export class Agent {
     }
   }
 
+  private syncReport(): { l1Head: number; safeL2: number; unsafeL2: number } | undefined {
+    const s = this.status.sync;
+    return s.l1Head !== null && s.safeL2 !== null && s.unsafeL2 !== null ? { l1Head: s.l1Head, safeL2: s.safeL2, unsafeL2: s.unsafeL2 } : undefined;
+  }
+
   /** hello: lists this server in the owner's app (until approved) and tells what the app says of it. */
   async hello(): Promise<boolean> {
     let answer: HelloAnswer;
+    const sync = this.syncReport();
     try {
-      answer = await this.retry("hello", () => this.o.api.hello(), this.now() + 60_000);
+      answer = await this.retry("hello", () => this.o.api.hello(sync), this.now() + 60_000);
     } catch (e) {
       this.unreachable(e, "hello");
       return false;
@@ -383,7 +391,10 @@ export class Agent {
         const t = this.now();
         if (lastSlot === -1 || t >= this.nextSlotAt(lastSlot)) {
           lastSlot = Math.floor(t / this.slotMs);
-          await this.slot();
+          const outcome = await this.slot();
+          if (outcome === "syncing" && nextHello > this.now() + HELLO_WHILE_SYNCING_MS) {
+            nextHello = this.now() + HELLO_WHILE_SYNCING_MS;
+          }
         }
       } catch (e) {
         this.say("error", `Unexpected problem: ${e instanceof Error ? e.message : String(e)}. The node software keeps running and tries again.`);

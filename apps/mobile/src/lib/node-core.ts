@@ -56,6 +56,8 @@ export interface NodeServer {
   capacity?: number;
   /** Shown to other owners: after three days at 90% uptime or more. */
   listed?: boolean;
+  /** The agent's last sync report: safeL2 and unsafeL2 block numbers. Null before the first proof. */
+  sync?: { safeL2?: number; unsafeL2?: number; l1Head?: number } | null;
 }
 
 /** How a Node runs: on one of the account's own servers, or on a community operator's. */
@@ -150,8 +152,8 @@ export const maxBuyGas = (quantity: number): bigint => 900_000n + 200_000n * Big
 export const feeGas = (pay: "usdt" | "bnb" | "free", quantity = 1): bigint => buyGas(quantity) + (pay === "usdt" ? APPROVE_GAS : 0n);
 
 /** The commands that set up a server (chain/node/install.sh or install.ps1), and the guide beside them. */
-export const INSTALL_COMMAND = "git clone https://github.com/Longyu-L2/LongyuL2.git && cd LongyuL2 && sh chain/node/install.sh";
-export const INSTALL_COMMAND_WIN = "git clone https://github.com/Longyu-L2/LongyuL2.git && cd LongyuL2 && chain\\node\\install.bat";
+export const INSTALL_COMMAND = "git clone https://github.com/Longyu-L2/LongyuL2.git 2>/dev/null; cd LongyuL2 && git pull && sh chain/node/install.sh";
+export const INSTALL_COMMAND_WIN = "git clone https://github.com/Longyu-L2/LongyuL2.git 2>nul & cd LongyuL2 & git pull & chain\\node\\install.bat";
 export const GUIDE_URL = "https://github.com/Longyu-L2/LongyuL2/blob/main/chain/node/README.md";
 
 // ------------------------------------------------------------------ seasons and prices
@@ -292,7 +294,7 @@ export type ServerState = "pending" | "online" | "syncing" | "offline" | "revoke
 export function serverState(n: NodeServer, now: number): ServerState {
   if (n.status !== "active") return n.status;
   if (n.lastProofAt !== null && now - n.lastProofAt <= ONLINE_SECONDS) return "online";
-  if (n.lastProofAt === null && n.lastSeen !== null && now - n.lastSeen <= ONLINE_SECONDS) return "syncing";
+  if (n.lastSeen !== null && now - n.lastSeen <= ONLINE_SECONDS) return "online";
   return "offline";
 }
 
@@ -354,8 +356,9 @@ export function nodeSummary(a: NodesAccount, now: number): { key: StringKey; var
     const active = servers.find((n) => n.status === "active" && (!one.runBy || n.address.toLowerCase() === one.runBy.server.toLowerCase())) ?? servers.find((n) => n.status === "active");
     if (active) {
       const st = serverState(active, now);
+      const blockText = active.sync?.safeL2 ? ` · block ${active.sync.safeL2.toLocaleString()}` : "";
       return st === "online" ? { key: "nodeCardOnline", vars: { pct: percentText(active.uptimeToday) } }
-        : st === "syncing" ? { key: "nodeCardSyncing" }
+        : st === "syncing" ? { key: "nodeCardSyncing", vars: { block: blockText } }
         : { key: "nodeCardOffline" };
     }
     if (servers.length > 0) return { key: "nodeCardPending" };

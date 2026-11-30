@@ -210,8 +210,10 @@ test("the account's Nodes: totals, newest first, grouped by how they run, and th
 test("a server: online while its last proof is at most 15 minutes old, uptime never rounded up", () => {
   assert.equal(serverState(server(), NOW), "online");
   assert.equal(serverState(server({ lastProofAt: NOW - 15 * 60 }), NOW), "online");
-  assert.equal(serverState(server({ lastProofAt: NOW - 15 * 60 - 1 }), NOW), "offline");
-  assert.equal(serverState(server({ lastProofAt: null }), NOW), "offline");
+  assert.equal(serverState(server({ lastProofAt: NOW - 15 * 60 - 1, lastSeen: NOW - 15 * 60 - 1 }), NOW), "offline");
+  assert.equal(serverState(server({ lastProofAt: null }), NOW), "online", "recently seen without a proof is online");
+  assert.equal(serverState(server({ lastProofAt: null, lastSeen: null }), NOW), "offline");
+  assert.equal(serverState(server({ lastProofAt: null, lastSeen: NOW - 15 * 60 - 1 }), NOW), "offline");
   assert.equal(serverState(server({ status: "pending" }), NOW), "pending");
   assert.equal(percentText(0.899), "89%");
   assert.equal(percentText(0.9), "90%");
@@ -229,7 +231,7 @@ test("a server: online while its last proof is at most 15 minutes old, uptime ne
 test("the Mine tab's line about the account's Nodes", () => {
   const own = { mode: "own" as const, server: SERVER, operatorName: null };
   assert.deepEqual(nodeSummary(account({ licences: [node(9, { runBy: own })], nodes: [server({ uptimeToday: 0.5 })] }), NOW), { key: "nodeCardOnline", vars: { pct: "50%" } });
-  assert.deepEqual(nodeSummary(account({ licences: [node(9, { runBy: own })], nodes: [server({ lastProofAt: NOW - 3600 })] }), NOW), { key: "nodeCardOffline" });
+  assert.deepEqual(nodeSummary(account({ licences: [node(9, { runBy: own })], nodes: [server({ lastProofAt: NOW - 3600, lastSeen: NOW - 3600 })] }), NOW), { key: "nodeCardOffline" });
   assert.deepEqual(nodeSummary(account({ licences: [node(9)], nodes: [server({ status: "pending" })] }), NOW), { key: "nodeCardPending" });
   assert.deepEqual(nodeSummary(account({ licences: [node(9)] }), NOW), { key: "nodeCardSetUp", vars: { n: "9" } });
   assert.deepEqual(nodeSummary(account({ licences: [node(9, { runBy: { mode: "operator", server: OPERATOR, operatorName: "Harbour Lights" } })] }), NOW), { key: "nodeCardOperator", vars: { name: "Harbour Lights" } });
@@ -258,7 +260,7 @@ test("the Node's words: one name for it, the reward only ever as up to 500 a day
   assert.equal(NODE_DAILY_REWARD, 500);
   const keys = ["nodeSeasonN", "nodeSaleOff", "nodeBlockedBanned", "nodeBlockedRestricted", "nodeBlockedNotChecked", "nodeWalletFull", "nodeNotEligible", "nodeFreeGone", "nodeNoSeason", "nodeSoldOut", "nodeOfferFree", "nodeOfferDiscount", "nodeOfferFull", "nodeCardOnline", "nodeCardOffline", "nodeCardPending", "nodeCardSetUp", "nodeCardFree", "nodeCardSeason", "nodeCardIntro", "nodeCardMany", "nodeCardOperator", "nodeCount", "nodeCountOne", "nodeRunsNone", "nodeRunsOwn", "nodeRunsOperator"];
   for (const k of keys) assert.ok(Object.prototype.hasOwnProperty.call(en, k), k);
-  assert.match(en.nodeRule, /^Each Node earns up to \{amount\} \{symbol\} a day/);
+  assert.match(en.nodeRule, /mining counts double.*Node.*online/i);
   for (const [lang, table] of Object.entries(LANGUAGES)) {
     for (const [k, v] of Object.entries(table)) {
       if (!k.startsWith("node")) continue;

@@ -364,7 +364,7 @@ export function landingPage(html, settings, page = "landing.html", profile = PRO
 }
 
 /** The blog's sources (src/blog/) and the names they are built as (BLOG_FILES in server.mjs). */
-export const BLOG_PAGES = { "index.html": "blog.html", "mainnet-is-live.html": "blog-mainnet-is-live.html", "building-on-longyu.html": "blog-building-on-longyu.html", "rss.xml": "blog-rss.xml" };
+export const BLOG_PAGES = { "index.html": "blog.html", "mainnet-is-live.html": "blog-mainnet-is-live.html", "building-on-longyu.html": "blog-building-on-longyu.html", "running-a-longyu-node.html": "blog-running-a-longyu-node.html", "rss.xml": "blog-rss.xml" };
 
 /**
  * The blog's pages and feed with the build's addresses written in, the landing page's and BLOG_URL,

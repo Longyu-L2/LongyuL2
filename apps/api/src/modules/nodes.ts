@@ -117,7 +117,7 @@ async function publicStats(deps: Deps) {
   const db = (await deps.db.query<{ licences: bigint; free: bigint; online: bigint }>(
     `SELECT (SELECT count(*) FROM node_licenses)::bigint AS licences,
             (SELECT count(*) FROM node_licenses WHERE kind = 'free')::bigint AS free,
-            (SELECT count(*) FROM nodes WHERE last_proof_at > $1)::bigint AS online`,
+            (SELECT count(*) FROM nodes WHERE status = 'active' AND (last_proof_at > $1 OR last_seen > $1))::bigint AS online`,
     [now - ONLINE_SECONDS],
   )).rows[0]!;
   const rewards = { rewardsTotal: (await nodeRewardsTotal(deps.db)).toString(), rewardPool: c.NODE_REWARD_POOL.toString() };
@@ -205,7 +205,7 @@ const offerOf = (p: { free: boolean; discountBps: number }): { kind: "free" | "d
 
 const openSeason = (snap: SaleSnapshot, now: bigint): SaleSeason | undefined => snap.seasons.find((s) => seasonOpen(s, now, snap.paused));
 
-/** A server's uptime so far today, 0..1: its accepted slots over the day's slots begun. */
+/** A server's uptime so far today, 0..1: its accepted or alive slots over the day's slots begun. */
 async function uptimeToday(deps: Deps, nodes: string[]): Promise<Map<string, number>> {
   const day = dayOfSlot(deps.config, slotAt(deps, deps.clock.now()));
   const first = firstSlotOf(deps.config, day);
@@ -213,7 +213,7 @@ async function uptimeToday(deps: Deps, nodes: string[]): Promise<Map<string, num
   const rows = nodes.length
     ? (await deps.db.query<{ node: string; up: number }>(
         `SELECT node, count(*)::int AS up FROM node_challenges
-         WHERE node = ANY($1::text[]) AND slot >= $2 AND slot < $3 AND outcome = 'accepted' GROUP BY node`,
+         WHERE node = ANY($1::text[]) AND slot >= $2 AND slot < $3 AND outcome IN ('accepted', 'alive') GROUP BY node`,
         [nodes, first, first + slotsPerDay(deps.config)],
       )).rows
     : [];
@@ -358,9 +358,9 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
     const owners = [...new Set([wallet, ...licences.map((l) => getAddress(l.wallet))])];
     const nodes = (await deps.db.query<{
       address: string; status: "pending" | "active" | "revoked"; version: string | null; first_seen: bigint; last_seen: bigint | null; last_proof_at: bigint | null;
-      hosting: boolean; hosting_name: string | null;
+      hosting: boolean; hosting_name: string | null; sync: string | null;
     }>(
-      `SELECT address, status, version, first_seen, last_seen, last_proof_at, hosting, hosting_name FROM nodes
+      `SELECT address, status, version, first_seen, last_seen, last_proof_at, hosting, hosting_name, sync FROM nodes
        WHERE user_id = $1 OR owner_wallet = ANY($2::text[]) ORDER BY first_seen DESC LIMIT 20`,
       [user.id, owners],
     )).rows;
@@ -404,7 +404,7 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
         address: n.address, status: n.status, version: n.version, firstSeen: Number(n.first_seen), lastSeen: num(n.last_seen),
         lastProofAt: num(n.last_proof_at), uptimeToday: uptime.get(n.address) ?? 0,
         hosting: n.hosting, hostingName: n.hosting_name, hosted: load.get(n.address)!.hosted, capacity: deps.config.NODE_OPERATOR_MAX,
-        listed: listed.has(n.address),
+        listed: listed.has(n.address), sync: n.sync ? JSON.parse(n.sync) : null,
       })),
       // Double mining is one for the account, however many of its Nodes are up: the best of them.
       boostTodayBps: deps.config.NODES_ENABLED ? figures.reduce((m, f) => Math.max(m, f.boostBps), 0) : 0,
@@ -657,7 +657,11 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
 
   app.post("/v1/node-agent/hello", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req) => {
     const { node, body } = await agentRequest(deps, req, "hello");
-    const b = z.object({ owner: z.string().regex(ADDRESS), version: z.string().trim().min(1).max(64) }).parse(body);
+    const b = z.object({
+      owner: z.string().regex(ADDRESS), version: z.string().trim().min(1).max(64),
+      sync: z.object({ l1Head: z.number(), safeL2: z.number(), unsafeL2: z.number() }).optional(),
+    }).parse(body);
+    const helloSync = syncOf(b.sync);
     const owner = getAddress(b.owner);
     const now = deps.clock.now();
     const accountId = (await deps.db.query<{ user_id: string }>("SELECT user_id FROM wallets WHERE address = $1", [owner])).rows[0]?.user_id ?? null;
@@ -672,22 +676,22 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
     }
     if (!existing) {
       await deps.db.query(
-        `INSERT INTO nodes (address, owner_wallet, user_id, status, version, first_seen, last_seen) VALUES ($1,$2,$3,'pending',$4,$5,$5)
-         ON CONFLICT (address) DO UPDATE SET version = $4, last_seen = $5`,
-        [node, owner, accountId, b.version, now],
+        `INSERT INTO nodes (address, owner_wallet, user_id, status, version, first_seen, last_seen, sync) VALUES ($1,$2,$3,'pending',$4,$5,$5,COALESCE($6::jsonb, sync))
+         ON CONFLICT (address) DO UPDATE SET version = $4, last_seen = $5, sync = COALESCE($6::jsonb, nodes.sync)`,
+        [node, owner, accountId, b.version, now, helloSync],
       );
     } else if (existing.owner_wallet !== owner) {
       // The server now names another owner: it stops running Nodes and waits for the new one's approval.
       await deps.db.tx(async (q) => {
         await q.query(
-          `UPDATE nodes SET owner_wallet = $2, user_id = $3, status = 'pending', approved_at = NULL, hosting = FALSE, version = $4, last_seen = $5
+          `UPDATE nodes SET owner_wallet = $2, user_id = $3, status = 'pending', approved_at = NULL, hosting = FALSE, version = $4, last_seen = $5, sync = COALESCE($6::jsonb, sync)
            WHERE address = $1`,
-          [node, owner, accountId, b.version, now],
+          [node, owner, accountId, b.version, now, helloSync],
         );
         await stopServer(q, deps, node);
       });
     } else {
-      await deps.db.query("UPDATE nodes SET version = $2, last_seen = $3 WHERE address = $1", [node, b.version, now]);
+      await deps.db.query("UPDATE nodes SET version = $2, last_seen = $3, sync = COALESCE($4::jsonb, sync) WHERE address = $1", [node, b.version, now, helloSync]);
     }
     const row = (await deps.db.query<{ status: "pending" | "active" | "revoked"; token_id: bigint | null; season: number | null }>(
       `SELECT n.status, r.token_id, l.season FROM nodes n
@@ -698,6 +702,21 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
     )).rows[0]!;
     // licence: the owner's own Node, when this server runs it; hosted: the Nodes it runs this slot, that one included.
     const hosted = await runningNow(deps.db, deps, node);
+    // An active server that sent a hello marks recent slots as alive: it earns uptime while syncing.
+    if (row.status === "active") {
+      const curSlot = slotAt(deps, now);
+      const prevSlot = curSlot - 1n;
+      const ALIVE_NONCE = "0x" + "0".repeat(64);
+      const ALIVE_ADDR = "0x" + "0".repeat(40);
+      for (const s of [curSlot, prevSlot]) {
+        const d = dayOfSlot(deps.config, s);
+        await deps.db.query(
+          `INSERT INTO node_challenges (id, node, slot, day, nonce, address, created_at, expires_at, outcome)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$7,'alive') ON CONFLICT (node, slot) DO NOTHING`,
+          [uuid(), node, s, d, ALIVE_NONCE, ALIVE_ADDR, now],
+        );
+      }
+    }
     return row.status === "active" && row.token_id !== null
       ? { status: row.status, licence: { tokenId: Number(row.token_id), season: row.season ?? 0 }, hosted }
       : { status: row.status, hosted };
@@ -711,7 +730,16 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
     const find = async () =>
       (await deps.db.query<ChallengeRow>("SELECT id, slot, nonce, address, expires_at, outcome FROM node_challenges WHERE node = $1 AND slot = $2", [node, slot])).rows[0];
     let c = await find();
-    if (!c) {
+    // An alive placeholder (from a hello during sync) is replaced with a real challenge.
+    if (c?.outcome === "alive") {
+      const nonce = `0x${randomBytes(32).toString("hex")}`;
+      const addr = getAddress(`0x${randomBytes(20).toString("hex")}`);
+      c = (await deps.db.query<ChallengeRow>(
+        `UPDATE node_challenges SET nonce = $2, address = $3, created_at = $4, expires_at = $5, outcome = NULL
+         WHERE id = $1 AND outcome = 'alive' RETURNING id, slot, nonce, address, expires_at, outcome`,
+        [c.id, nonce, addr, now, now + CHALLENGE_SECONDS],
+      )).rows[0] ?? (await find());
+    } else if (!c) {
       c = (await deps.db.query<ChallengeRow>(
         `INSERT INTO node_challenges (id, node, slot, day, nonce, address, created_at, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
          ON CONFLICT (node, slot) DO NOTHING RETURNING id, slot, nonce, address, expires_at, outcome`,
@@ -912,7 +940,7 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
               (SELECT count(*) FROM node_licenses WHERE kind = 'free')::bigint AS free,
               (SELECT count(*) FROM nodes WHERE status = 'active')::bigint AS active,
               (SELECT count(*) FROM nodes WHERE status = 'pending')::bigint AS pending,
-              (SELECT count(*) FROM nodes WHERE last_proof_at > $1)::bigint AS online`,
+              (SELECT count(*) FROM nodes WHERE status = 'active' AND (last_proof_at > $1 OR last_seen > $1))::bigint AS online`,
       [now - ONLINE_SECONDS],
     )).rows[0]!;
     const snap = deps.config.NODES_ENABLED ? await saleNow(deps) : null;

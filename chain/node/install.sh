@@ -10,9 +10,9 @@ set -eu
 
 cd "$(dirname "$0")"
 
-NEED_DISK_GB=250
-NEED_RAM_GB=8
-NEED_CPUS=4
+NEED_DISK_GB=100
+NEED_RAM_GB=4
+NEED_CPUS=2
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'Warning: %s\n' "$*" >&2; }
@@ -104,10 +104,19 @@ else
     key=$(tr -d '[:space:]' < node-key.backup)
     printf '%s' "$key" | grep -Eq '^0x[0-9a-fA-F]{64}$' || fail "node-key.backup is not a node key (0x and 64 hex digits). Copy it again from the old server, or remove it to make a new key."
   fi
+  # Tune cache sizes to this server's RAM: 512 MB geth cache for 4 GB, 2048 for 8 GB+.
+  if [ "$ram_gb" -ge 8 ]; then
+    geth_cache=2048; l1_cache=3000
+  elif [ "$ram_gb" -ge 6 ]; then
+    geth_cache=1024; l1_cache=2000
+  else
+    geth_cache=512; l1_cache=1000
+  fi
+  say "Tuned for $ram_gb GB of memory: geth cache $geth_cache MB, BSC block cache $l1_cache."
   # Readable by you alone, from the first byte.
   (
     umask 077
-    sed -e "s|^OWNER_WALLET=.*|OWNER_WALLET=$wallet|" -e "s|^ENGINE_JWT_SECRET=.*|ENGINE_JWT_SECRET=$secret|" -e "s|^NODE_KEY=.*|NODE_KEY=$key|" .env.example > .env.new
+    sed -e "s|^OWNER_WALLET=.*|OWNER_WALLET=$wallet|" -e "s|^ENGINE_JWT_SECRET=.*|ENGINE_JWT_SECRET=$secret|" -e "s|^NODE_KEY=.*|NODE_KEY=$key|" -e "s|^GETH_CACHE_MB=.*|GETH_CACHE_MB=$geth_cache|" -e "s|^# L1_RPC_MAX_CACHE_SIZE=.*|L1_RPC_MAX_CACHE_SIZE=$l1_cache|" .env.example > .env.new
     mv .env.new .env
   )
   chmod 600 .env

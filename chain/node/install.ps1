@@ -1,0 +1,156 @@
+# Installs a LONGYU Node server on Windows: checks Docker Desktop, asks for your LONGYU wallet,
+# writes the settings to .env and starts the node with Docker Compose.
+#
+#   powershell chain/node/install.ps1
+#
+# Run it again at any time: it keeps the settings it wrote before and rebuilds and restarts the node.
+# Without a terminal, give the wallet as: $env:OWNER_WALLET = "0x..."; powershell chain/node/install.ps1
+$ErrorActionPreference = "Stop"
+
+Push-Location (Split-Path -Parent $MyInvocation.MyCommand.Path)
+try {
+
+$NEED_DISK_GB = 100
+$NEED_RAM_GB  = 4
+$NEED_CPUS    = 2
+
+function Say  ($msg) { Write-Host $msg }
+function Warn ($msg) { Write-Warning $msg }
+function Fail ($msg) { Write-Host "Stopped: $msg" -ForegroundColor Red; exit 1 }
+function Ask-Yes ($prompt, $default) {
+    if (-not [Environment]::UserInteractive) { return $default -eq "y" }
+    $suffix = if ($default -eq "y") { "[Y/n]" } else { "[y/N]" }
+    $answer = Read-Host "$prompt $suffix"
+    if (-not $answer) { $answer = $default }
+    return $answer -match "^[yY]"
+}
+
+Say "LONGYU Node server setup"
+Say ""
+
+# ---- Docker Desktop
+try { $null = Get-Command docker -ErrorAction Stop } catch { Fail "Docker is not installed. Install Docker Desktop first (https://docs.docker.com/desktop/setup/install/windows-install/), then run this again." }
+try { docker compose version | Out-Null; if (-not $?) { throw "fail" } } catch { Fail "Docker Compose is missing. Make sure Docker Desktop is installed and running." }
+try { docker info | Out-Null; if (-not $?) { throw "fail" } } catch { Fail "Docker is installed but not running. Start Docker Desktop, wait for it to finish loading, then run this again." }
+$composeVer = (docker compose version --short 2>$null)
+Say "Docker: ready ($composeVer)."
+
+# ---- This machine
+$problems = 0
+$cpus = (Get-CimInstance Win32_Processor | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum
+if ($cpus -lt $NEED_CPUS) {
+    Warn "This machine has $cpus CPU(s); a LONGYU node needs $NEED_CPUS. It may fall behind the chain."
+    $problems++
+}
+$ramBytes = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+$ramGB = [math]::Round($ramBytes / 1GB)
+if ($ramBytes -lt ($NEED_RAM_GB * 1GB * 0.92)) {
+    Warn "This machine has about $ramGB GB of memory; a LONGYU node needs $NEED_RAM_GB GB."
+    $problems++
+}
+$drive = (docker info --format '{{.DockerRootDir}}' 2>$null)
+if (-not $drive) { $drive = "C:\" }
+$driveLetter = $drive.Substring(0, 1)
+try { $freeGB = [math]::Floor((Get-PSDrive $driveLetter -ErrorAction Stop).Free / 1GB) } catch { $freeGB = 0 }
+if ($freeGB -lt $NEED_DISK_GB) {
+    Warn "Drive $($driveLetter): has $freeGB GB free. A LONGYU node needs $NEED_DISK_GB GB of SSD."
+    $problems++
+}
+Say "This machine: $cpus CPUs, about $ramGB GB of memory, $freeGB GB free on $($driveLetter):."
+if ($problems -gt 0 -and $env:CONTINUE_ANYWAY -ne "1") {
+    if (-not (Ask-Yes "This machine is below what a LONGYU node needs. Continue anyway?" "n")) {
+        Fail "Nothing was changed."
+    }
+}
+Say ""
+
+# ---- Settings
+function Valid-Wallet ($w) {
+    return $w -match "^0x[0-9a-fA-F]{40}$" -and $w -ne "0x0000000000000000000000000000000000000000"
+}
+
+if (Test-Path .env) {
+    $envContent = Get-Content .env -Raw
+    $wallet = ($envContent | Select-String "^OWNER_WALLET=(.+)" -AllMatches).Matches | ForEach-Object { $_.Groups[1].Value.Trim() } | Select-Object -Last 1
+    $secret = ($envContent | Select-String "^ENGINE_JWT_SECRET=(.+)" -AllMatches).Matches | ForEach-Object { $_.Groups[1].Value.Trim() } | Select-Object -Last 1
+    if (-not (Valid-Wallet $wallet)) { Fail ".env holds no valid OWNER_WALLET. Fix that line in .env (0x and 40 hex characters), or delete .env to start over." }
+    if ($secret -notmatch "^(0x)?[0-9a-fA-F]{64}$") { Fail ".env holds no valid ENGINE_JWT_SECRET. Delete that line and regenerate it." }
+    Say "Keeping the settings in .env (wallet $wallet)."
+} else {
+    $wallet = $env:OWNER_WALLET
+    if (-not $wallet) {
+        if (-not [Environment]::UserInteractive) { Fail "No terminal to ask in: set `$env:OWNER_WALLET = '0x...' before running this." }
+        Say "Your LONGYU wallet is the address you sign in to the LONGYU app with (it holds your Node)."
+        while ($true) {
+            $wallet = (Read-Host "Your LONGYU wallet address (0x...)").Trim()
+            if (Valid-Wallet $wallet) {
+                if (Ask-Yes "Run the Node of wallet $wallet on this server?" "y") { break }
+            } else {
+                Say "That is not a wallet address: it starts with 0x, followed by 40 letters (a-f) and digits. Copy it from the LONGYU app."
+            }
+        }
+    }
+    if (-not (Valid-Wallet $wallet)) { Fail "OWNER_WALLET=$wallet is not a wallet address." }
+    $bytes = New-Object byte[] 32
+    [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+    $secret = ($bytes | ForEach-Object { $_.ToString("x2") }) -join ""
+    if (-not (Test-Path .env.example)) { Fail ".env.example is missing; download the repository again." }
+    $key = ""
+    if (Test-Path node-key.backup) {
+        $key = (Get-Content node-key.backup -Raw).Trim()
+        if ($key -notmatch "^0x[0-9a-fA-F]{64}$") { Fail "node-key.backup is not a node key (0x and 64 hex digits)." }
+    }
+    # Tune cache sizes to this machine's RAM: 512 MB geth cache for 4 GB, 2048 for 8 GB+.
+    if ($ramGB -ge 8) { $gethCache = 2048; $l1Cache = 3000 }
+    elseif ($ramGB -ge 6) { $gethCache = 1024; $l1Cache = 2000 }
+    else { $gethCache = 512; $l1Cache = 1000 }
+    Say "Tuned for $ramGB GB of memory: geth cache $gethCache MB, BSC block cache $l1Cache."
+    $content = (Get-Content .env.example -Raw) -replace "(?m)^OWNER_WALLET=.*", "OWNER_WALLET=$wallet" -replace "(?m)^ENGINE_JWT_SECRET=.*", "ENGINE_JWT_SECRET=$secret" -replace "(?m)^NODE_KEY=.*", "NODE_KEY=$key" -replace "(?m)^GETH_CACHE_MB=.*", "GETH_CACHE_MB=$gethCache" -replace "(?m)^# L1_RPC_MAX_CACHE_SIZE=.*", "L1_RPC_MAX_CACHE_SIZE=$l1Cache"
+    [System.IO.File]::WriteAllText((Join-Path (Get-Location) ".env"), $content)
+    Say "Settings written to .env (wallet $wallet)."
+    if ($key) { Say "The node key from node-key.backup is in .env now. Delete node-key.backup once the server runs." }
+}
+Say ""
+
+# ---- Start
+Say "Building and starting the node (the first build downloads and builds three images; give it a few minutes)."
+docker compose up -d --build
+Say ""
+
+# The agent makes this server's node key on its first start; its address is what you approve.
+$port = ($envContent | Select-String "^STATUS_PORT=(\d+)" -AllMatches).Matches | ForEach-Object { $_.Groups[1].Value.Trim() } | Select-Object -Last 1
+if (-not $port) { $port = "9090" }
+$address = ""
+for ($tries = 0; $tries -lt 30 -and -not $address; $tries++) {
+    try {
+        $status = Invoke-RestMethod "http://127.0.0.1:$port/status" -TimeoutSec 3 -ErrorAction Stop
+        if ($status.serverAddress -match "^0x[0-9a-fA-F]{40}$") { $address = $status.serverAddress }
+    } catch {}
+    if (-not $address) {
+        $logs = docker compose logs --no-color agent 2>$null
+        $m = [regex]::Match($logs, "This server's address is (0x[0-9a-fA-F]{40})")
+        if ($m.Success) { $address = $m.Groups[1].Value }
+    }
+    if (-not $address) { Start-Sleep -Seconds 2 }
+}
+
+Say "The node is running."
+Say ""
+if ($address) {
+    Say "  This server's address: $address"
+    Say "  Approve this server in the LONGYU app to run your Node: open the Node screen with wallet"
+    Say "  $wallet and approve the server $address. It appears there within a few minutes."
+} else {
+    Say "  Approve this server in the LONGYU app to run your Node: its address is in the agent's log"
+    Say "  (docker compose logs agent), on the line `"This server's address is 0x...`"."
+}
+Say ""
+Say "  Follow its progress (from this folder):"
+Say "    docker compose logs -f agent          what the node is doing, in plain words"
+Say "    Invoke-RestMethod http://127.0.0.1:$port/status   the same, as JSON"
+Say "    docker compose ps                     the three containers"
+Say ""
+Say "  A new server first catches up with the chain from BSC; that can take many hours. Proofs, and"
+Say "  your Node's uptime, start once it has. See README.md in this folder for everything else."
+
+} finally { Pop-Location }

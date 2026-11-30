@@ -30,6 +30,7 @@ import {
   hostingName,
   idsText,
   INSTALL_COMMAND,
+  INSTALL_COMMAND_WIN,
   licencesShown,
   maxWeiFor,
   NODE_DAILY_REWARD,
@@ -137,11 +138,12 @@ function PublicNode() {
         <Col flex={1.4}>
           <Figures stats={s} />
           <SeasonsBlock seasons={s.seasons} now={now} wide />
-          <VaultBlock stats={s} wide />
           <OperatorsBlock operators={operators.data?.operators ?? null} wide />
+          <VaultBlock stats={s} wide />
         </Col>
         <Col>
           {get}
+          <OperatorHint wide />
           <RunBlock wide />
         </Col>
       </Columns>
@@ -152,8 +154,9 @@ function PublicNode() {
         {get}
         <Figures stats={s} />
         <SeasonsBlock seasons={s.seasons} now={now} wide={false} />
-        <VaultBlock stats={s} wide={false} />
         <OperatorsBlock operators={operators.data?.operators ?? null} wide={false} />
+        <OperatorHint wide={false} />
+        <VaultBlock stats={s} wide={false} />
         <RunBlock wide={false} />
       </>
     );
@@ -331,7 +334,7 @@ function AccountNode() {
   };
   const chooseRun = () => {
     const first = licences.find((l) => l.runBy)?.runBy ?? null;
-    setRunMode(first?.mode ?? (ownActive.length > 0 ? "own" : "operator"));
+    setRunMode(first?.mode ?? "operator");
     setApplyAll(true);
     setChosen([]);
     setPicked(null);
@@ -674,8 +677,8 @@ function AccountNode() {
     <>
       {statsLoaded.data ? <Figures stats={statsLoaded.data} /> : null}
       <SeasonsBlock seasons={a.seasons} now={now} wide={wide} />
-      <VaultBlock stats={a} wide={wide} />
       <OperatorsBlock operators={operators} wide={wide} />
+      <VaultBlock stats={a} wide={wide} />
     </>
   ) : null;
 
@@ -737,8 +740,8 @@ function Intro({ wide, symbol }: { wide: boolean; symbol: string }) {
   const { t } = useApp();
   return (
     <View style={{ gap: 6, maxWidth: wide ? 760 : undefined }}>
-      <T variant="body" color={colors.textSoft}>{t("nodeIntro")}</T>
-      <T variant="body" color={colors.textSoft}>{fill(t("nodeRule"), { amount: String(NODE_DAILY_REWARD), symbol })}</T>
+      <T variant="body" color={colors.textSoft}>{fill(t("nodeIntro"), { amount: String(NODE_DAILY_REWARD), symbol })}</T>
+      <T variant="body" color={colors.textSoft}>{t("nodeRule")}</T>
     </View>
   );
 }
@@ -872,10 +875,22 @@ function OperatorsBlock({ operators, wide }: { operators: NodeOperator[] | null;
   );
 }
 
-/** Running a server: what it needs, the one command, the wallet address it asks for, and the guide. */
+/** A hint for phone users: you don't need a server, let an operator handle it. */
+function OperatorHint({ wide }: { wide: boolean }) {
+  const { t } = useApp();
+  return (
+    <Block title={t("nodeOperatorsTitle")} wide={wide}>
+      <T variant="body" color={colors.textSoft}>{t("nodeOperatorHint")}</T>
+    </Block>
+  );
+}
+
+/** Running a server: what it needs, the install command for Linux or Windows, the wallet, and the guide. */
 function RunBlock({ wide }: { wide: boolean }) {
   const { t, me } = useApp();
+  const [os, setOs] = useState<"linux" | "windows">("linux");
   const [copied, setCopied] = useState<"" | "command" | "wallet">("");
+  const command = os === "linux" ? INSTALL_COMMAND : INSTALL_COMMAND_WIN;
   const copy = async (what: "command" | "wallet", text: string) => {
     await Clipboard.setStringAsync(text);
     setCopied(what);
@@ -884,10 +899,17 @@ function RunBlock({ wide }: { wide: boolean }) {
   return (
     <Block title={t("nodeRunTitle")} wide={wide}>
       <T variant="body" color={colors.textSoft}>{t("nodeRunBody")}</T>
+      <Segmented
+        label={t("nodeRunOs")}
+        value={os}
+        onChange={(v) => { setOs(v); setCopied(""); }}
+        options={[{ key: "linux", label: "Linux" }, { key: "windows", label: "Windows" }]}
+      />
       <View style={styles.code}>
-        <T variant="mono" selectable style={{ flex: 1, lineHeight: 20 }}>{INSTALL_COMMAND}</T>
+        <T variant="mono" selectable style={{ flex: 1, lineHeight: 20 }}>{command}</T>
       </View>
-      <Button size="sm" kind="secondary" icon={copied === "command" ? "check" : "copy"} title={copied === "command" ? t("copied") : t("copy")} onPress={() => void copy("command", INSTALL_COMMAND)} />
+      <Button size="sm" kind="secondary" icon={copied === "command" ? "check" : "copy"} title={copied === "command" ? t("copied") : t("copy")} onPress={() => void copy("command", command)} />
+      {os === "windows" ? <T variant="small" color={colors.textFaint}>{t("nodeRunWinNote")}</T> : null}
       {me?.wallet ? (
         <View style={{ gap: 4 }}>
           <T variant="label" color={colors.textSoft}>{t("nodeRunWallet")}</T>

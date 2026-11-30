@@ -149,8 +149,9 @@ export const maxBuyGas = (quantity: number): bigint => 900_000n + 200_000n * Big
 /** The gas a buy is shown at before it is made: a USDT buy may need its approval too. */
 export const feeGas = (pay: "usdt" | "bnb" | "free", quantity = 1): bigint => buyGas(quantity) + (pay === "usdt" ? APPROVE_GAS : 0n);
 
-/** The one command that sets up a server (chain/node/install.sh), and the operator guide beside it. */
+/** The commands that set up a server (chain/node/install.sh or install.ps1), and the guide beside them. */
 export const INSTALL_COMMAND = "git clone https://github.com/Longyu-L2/LongyuL2.git && cd LongyuL2 && sh chain/node/install.sh";
+export const INSTALL_COMMAND_WIN = "git clone https://github.com/Longyu-L2/LongyuL2.git; cd LongyuL2; powershell chain/node/install.ps1";
 export const GUIDE_URL = "https://github.com/Longyu-L2/LongyuL2/blob/main/chain/node/README.md";
 
 // ------------------------------------------------------------------ seasons and prices

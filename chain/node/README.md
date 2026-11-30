@@ -29,14 +29,17 @@ serves (its status) is on the server itself.
 
 ## What you need
 
-- **A Linux server** that stays on: your own machine or a rented one (a VPS or a dedicated server).
-  - 4 CPUs
-  - 8 GB of memory
-  - 250 GB of SSD to start. The chain grows about 1.7 GB a day, so check the free space now and
+- **A server that stays on** (Linux or Windows): your own machine or a rented one (a VPS or a
+  dedicated server).
+  - 2 CPUs (4 recommended)
+  - 4 GB of memory (8 recommended — the installer tunes its caches to what you have)
+  - 100 GB of SSD to start. The chain grows about 1.7 GB a day, so check the free space now and
     then. A hard disk (HDD) is too slow.
   - A steady internet connection.
-- **Docker Engine with the Compose plugin**: see https://docs.docker.com/engine/install/ (on Ubuntu,
-  `curl -fsSL https://get.docker.com | sh` installs both).
+- **Docker**: on Linux, Docker Engine with the Compose plugin
+  (https://docs.docker.com/engine/install/ — on Ubuntu, `curl -fsSL https://get.docker.com | sh`
+  installs both). On Windows, Docker Desktop
+  (https://docs.docker.com/desktop/setup/install/windows-install/).
 - **Your LONGYU wallet**: the one you sign in to the LONGYU app with, which holds your Node. The
   installer asks for its address.
 - **A BSC endpoint.** BNB Chain's public one is used by default and works; see
@@ -44,7 +47,7 @@ serves (its status) is on the server itself.
 
 ## Install
 
-On the server:
+### Linux
 
 ```sh
 git clone https://github.com/Longyu-L2/LongyuL2.git
@@ -52,12 +55,26 @@ cd LongyuL2
 sh chain/node/install.sh
 ```
 
-The installer checks Docker, the CPUs, the memory and the disk, asks for your LONGYU wallet, writes
-the settings to `chain/node/.env` (readable by you alone), builds the three programs and starts them.
-The first build takes a few minutes. At the end it prints this server's address.
-
 If Docker needs `sudo` on your server, run `sudo sh chain/node/install.sh` and use `sudo` for the
 `docker compose` commands below too.
+
+### Windows
+
+Open PowerShell and run:
+
+```powershell
+git clone https://github.com/Longyu-L2/LongyuL2.git
+cd LongyuL2
+powershell chain/node/install.ps1
+```
+
+Docker Desktop must be running before you start.
+
+### What the installer does
+
+The installer checks Docker, the CPUs, the memory and the disk, asks for your LONGYU wallet, writes
+the settings to `chain/node/.env`, builds the three programs and starts them. The first build takes
+a few minutes. At the end it prints this server's address.
 
 The commands below all run from `chain/node`:
 

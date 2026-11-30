@@ -89,7 +89,7 @@ services:
     logging: *logging
 
 volumes:
-  # The chain. It grows about 1.7 GB a day: 250 GB of SSD to start leaves room for months.
+  # The chain. It grows about 1.7 GB a day: 100 GB of SSD to start, more for longer runway.
   geth-data:
   # The node key: this server's identity. Back it up (see README.md, "Move to a new server").
   agent-data:

@@ -7,6 +7,13 @@
     <description>Notes from the team building LONGYU, a Layer 2 on BNB Smart Chain.</description>
     <language>en</language>
     <item>
+      <title>Running a LONGYU Node</title>
+      <link>{{BLOG_URL}}/running-a-longyu-node</link>
+      <guid isPermaLink="true">{{BLOG_URL}}/running-a-longyu-node</guid>
+      <pubDate>Sun, 30 Nov 2026 12:00:00 GMT</pubDate>
+      <description>A LONGYU Node rebuilds every block from BNB Smart Chain, proves it every five minutes and earns up to 500 LONG a day. How to set one up, what it does, and how community operators work.</description>
+    </item>
+    <item>
       <title>Building on LONGYU</title>
       <link>{{BLOG_URL}}/building-on-longyu</link>
       <guid isPermaLink="true">{{BLOG_URL}}/building-on-longyu</guid>

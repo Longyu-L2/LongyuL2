@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" />
+    <title>Running a LONGYU Node · LONGYU Blog</title>
+    <meta name="description" content="A LONGYU Node rebuilds every block from BNB Smart Chain, proves it every five minutes and earns up to 500 LONG a day. How to set one up, what it does, and how community operators work." />
+    <link rel="canonical" href="{{BLOG_URL}}/running-a-longyu-node" />
+    <link rel="alternate" type="application/rss+xml" title="LONGYU Blog" href="{{BLOG_URL}}/rss.xml" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="LONGYU Blog" />
+    <meta property="og:title" content="Running a LONGYU Node" />
+    <meta property="og:description" content="A LONGYU Node rebuilds every block from BNB Smart Chain, proves it every five minutes and earns up to 500 LONG a day. How to set one up, what it does, and how community operators work." />
+    <meta property="og:url" content="{{BLOG_URL}}/running-a-longyu-node" />
+    <meta property="og:image" content="{{BLOG_URL}}/blog-cover-mainnet-is-live.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@LongyuNetwork" />
+    <meta name="theme-color" content="#F4F9FE" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="./Inter-Regular.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./Sora-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./blog.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="wrap">
+        <a class="brand" href="./" aria-label="LONGYU Blog"><img src="./lockup.svg" alt="LONGYU" width="127" height="22" /><span>Blog</span></a>
+        <nav aria-label="LONGYU">
+          <a href="{{SITE_URL}}">Network</a>
+          <a href="{{EXPLORER_URL}}">Explorer</a>
+          <a href="{{SITE_URL}}/developers">Developers</a>
+          <a class="go" href="{{MINE_URL}}">Start mining</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="head">
+        <div class="wrap">
+          <div>
+            <p class="meta"><time datetime="2026-11-30">30 November 2026</time><span class="dot" aria-hidden="true"></span><span>8 min read</span></p>
+            <h1>Running a LONGYU Node</h1>
+            <p class="dek">LONGYU Nodes are live. A Node is a server that rebuilds every LONGYU block from BNB Smart Chain, proves it every five minutes and earns up to 500 LONG a day. Here is everything you need to set one up, what it does once it runs, and how community operators work for people who do not want to manage a server.</p>
+            <div class="byline"><img src="./mark.svg" alt="" width="36" height="36" /><div><b>The LONGYU team</b>Engineering</div></div>
+          </div>
+          <div class="term" aria-label="A Node's agent log">
+            <div class="p">docker compose logs -f agent</div>
+            <div>Synced to LONGYU block 2,901,727.</div>
+            <div>Proof accepted — uptime today 97%</div>
+            <div>Running 12 Nodes on this server.</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="strip" aria-label="In numbers">
+        <div class="wrap">
+          <div><b>500 LONG</b><span>up to, per Node per day</span></div>
+          <div><b>2×</b><span>mining while your Node is online</span></div>
+          <div><b>5 min</b><span>between proofs</span></div>
+          <div><b>1 B LONG</b><span>the reward pool</span></div>
+          <div><b>10%</b><span>the operator's share</span></div>
+        </div>
+      </section>
+
+      <div class="body">
+        <div class="wrap">
+          <nav class="toc" aria-label="In this post">
+            <p>In this post</p>
+            <ol>
+              <li><a href="#what">What a Node does</a></li>
+              <li><a href="#earn">What you earn</a></li>
+              <li><a href="#need">What you need</a></li>
+              <li><a href="#setup">Set it up</a></li>
+              <li><a href="#approve">Approve it</a></li>
+              <li><a href="#check">Check on it</a></li>
+              <li><a href="#operators">Community operators</a></li>
+              <li><a href="#season">The first season</a></li>
+            </ol>
+          </nav>
+
+          <article>
+            <h2 id="what">What a Node does</h2>
+            <p class="lede">A LONGYU Node does not trust LONGYU. It rebuilds every block itself.</p>
+            <p>LONGYU posts every block's data to BNB Smart Chain. Your Node reads that data, rebuilds every LONGYU block from it and holds the full chain on its own disk. Every five minutes the LONGYU API asks your server about a random address. Your server answers with a Merkle proof from its own copy of the chain. The proof is checked against the chain itself, so only a server that really holds the chain can produce it. Each five-minute slot with an accepted proof counts as uptime.</p>
+            <p>The server runs three programs in Docker:</p>
+            <figure>
+              <div class="panel">
+                <table class="data">
+                  <tbody>
+                    <tr><td><b>op-geth</b></td><td>Holds the chain's state: every account and contract, block by block.</td></tr>
+                    <tr><td><b>op-node</b></td><td>Reads LONGYU's data from BSC and turns it into blocks for op-geth.</td></tr>
+                    <tr><td><b>agent</b></td><td>This server's identity and the proofs. It tells you what it is doing in plain words.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </figure>
+            <p>Nothing is reachable from the internet. No port needs to be opened. The only page the server serves (its status at <code>http://127.0.0.1:9090/status</code>) is on the server itself.</p>
+
+            <h2 id="earn">What you earn</h2>
+            <p>A Node earns two things, every day:</p>
+            <p><b>Up to 500 LONG a day</b> in Node rewards. A day at 90% uptime or more earns the full amount. Between 50% and 90% earns in proportion. Under 50% earns nothing. The rewards are counted from a pool of 1 billion LONG set aside for Nodes. They are accounted at settlement and paid when LONG becomes transferable.</p>
+            <p><b>Double mining</b> for the Node holder. While your Node is online, your daily mining session earns twice what it normally would. Your streak, your invites and your tier still apply — the Node doubles the total. If your Node's uptime drops below 50% on a day, the double does not count for that day.</p>
+            <p>An account with 10 Nodes gets 10 times the Node rewards (each Node earns on its own), but the mining double counts once.</p>
+
+            <h2 id="need">What you need</h2>
+            <p>A server that stays on — your own computer or a rented one (a VPS or a dedicated server). It needs:</p>
+            <figure>
+              <div class="panel">
+                <table class="data">
+                  <tbody>
+                    <tr><td><b>CPU</b></td><td>2 cores (4 recommended)</td></tr>
+                    <tr><td><b>Memory</b></td><td>4 GB (8 recommended — the installer tunes its caches to what you have)</td></tr>
+                    <tr><td><b>Disk</b></td><td>100 GB of SSD to start. The chain grows about 1.7 GB a day.</td></tr>
+                    <tr><td><b>OS</b></td><td>Linux or Windows with Docker</td></tr>
+                    <tr><td><b>Network</b></td><td>A steady internet connection. No ports to open.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </figure>
+            <p>An HDD is too slow. A VPS with 4 GB and an SSD costs about $5–$10 a month from most providers. Any provider works; nothing about the server is specific to a region or a network.</p>
+
+            <h2 id="setup">Set it up</h2>
+            <p>The whole setup is one command. It checks Docker, asks for your LONGYU wallet, writes the settings and starts the server.</p>
+
+            <h3>Linux</h3>
+            <p>Install Docker if you have not (<code>curl -fsSL https://get.docker.com | sh</code> on Ubuntu), then:</p>
+            <figure>
+              <div class="panel">
+                <pre><code>git clone https://github.com/Longyu-L2/LongyuL2.git
+cd LongyuL2
+sh chain/node/install.sh</code></pre>
+              </div>
+            </figure>
+            <p>If Docker needs <code>sudo</code> on your server, run <code>sudo sh chain/node/install.sh</code>.</p>
+
+            <h3>Windows</h3>
+            <p>Install <a href="https://docs.docker.com/desktop/setup/install/windows-install/">Docker Desktop</a> and start it. Then open any terminal (right-click <b>Start</b> → <b>Terminal</b> or <b>PowerShell</b> or <b>Command Prompt</b>) and paste:</p>
+            <figure>
+              <div class="panel">
+                <pre><code>git clone https://github.com/Longyu-L2/LongyuL2.git
+cd LongyuL2
+chain\node\install.bat</code></pre>
+              </div>
+            </figure>
+            <p>If the installer says it cannot find Docker, close the terminal, open a new one, and run <code>chain\node\install.bat</code> again from the <code>LongyuL2</code> folder.</p>
+
+            <h3>What the installer does</h3>
+            <p>It checks Docker, your CPUs, your memory and your disk. It asks for your LONGYU wallet address (the one you sign in to LONGYU MINE with). It writes the settings to <code>.env</code>, tunes the caches to your RAM and builds the three programs in Docker. The first build takes a few minutes. At the end it prints the server's address — that is what you approve in the next step.</p>
+
+            <h2 id="approve">Approve it</h2>
+            <p>Right after it starts, the server introduces itself to LONGYU, even while it is still catching up with the chain. To let it run your Node:</p>
+            <ol>
+              <li>Open <a href="https://mine.longyu.network">LONGYU MINE</a> (on Android or in a browser) with the wallet you gave the installer.</li>
+              <li>Open the <b>Node</b> screen. The server is listed there as waiting, under its address.</li>
+              <li>Tap <b>Approve</b>.</li>
+            </ol>
+            <p>The server starts counting proofs and uptime right away. If it is still catching up with the chain, the first few proofs may not pass (the agent's log says why); once it is synced, every slot counts.</p>
+            <p>A new server rebuilds every LONGYU block from BNB Smart Chain. How long that takes depends on how fast the BSC endpoint answers. With the public endpoint it can take a day or two; with a keyed BSC provider it is much faster. The agent's log shows how far along it is.</p>
+
+            <h2 id="check">Check on it</h2>
+            <p>From the <code>LongyuL2/chain/node</code> folder:</p>
+            <figure>
+              <div class="panel">
+                <pre><code>docker compose logs -f agent</code></pre>
+              </div>
+            </figure>
+            <p>That is the agent's log, in plain words. What you will see:</p>
+            <figure>
+              <div class="panel">
+                <table class="data">
+                  <tbody>
+                    <tr><td><code>Syncing: at LONGYU block 1,234,567 ...</code></td><td>Still catching up. Normal for a new server.</td></tr>
+                    <tr><td><code>Synced to LONGYU block 2,901,727.</code></td><td>Caught up with the chain.</td></tr>
+                    <tr><td><code>Proof accepted — uptime today 97%</code></td><td>A slot counted. The percentage is today so far.</td></tr>
+                    <tr><td><code>Running 12 Nodes on this server.</code></td><td>Hosting Nodes for others (see below).</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </figure>
+            <p>To update the server after a new release: <code>git pull</code> from the <code>LongyuL2</code> folder and run the installer again. It keeps your settings and rebuilds what changed.</p>
+
+            <h2 id="operators">Community operators</h2>
+            <p>Not everyone wants to rent a server. Community operators run servers that host other people's Nodes.</p>
+            <p><b>If you own a Node and do not have a server</b>: on the Node screen, pick "An operator" instead of "My server." You will see a list of community operators with their uptime and how many Nodes they run. Pick one, and your Node runs on their server. You can move it to another operator, or to your own server, at any time.</p>
+            <p>The operator keeps 10% of your Node's daily LONG rewards. The double mining stays yours — always, in full.</p>
+            <p><b>If you run a server and want to host Nodes for others</b>: on the Node screen in the LONGYU app, turn on "Host Nodes for others" and give your server a public name. Your server appears in the operator list. Each server runs up to 100 Nodes. One proof counts for every Node on the server — nothing changes on the server side. You keep 10% of each hosted Node's rewards.</p>
+            <p>Running a hosting server well matters: every Node on it loses the slots it misses. For a hosting server, we recommend 16 GB of memory, 500 GB of NVMe SSD, and a BSC endpoint of your own (a keyed plan, not the public one) so rate limits never stall it.</p>
+
+            <h2 id="season">The first season</h2>
+            <p>Nodes are sold in seasons, each with a fixed price and a cap. The first season is open now:</p>
+            <figure>
+              <div class="panel">
+                <table class="data">
+                  <tbody>
+                    <tr><td><b>Price</b></td><td>15 USDT per Node</td></tr>
+                    <tr><td><b>Cap</b></td><td>1,000 Nodes</td></tr>
+                    <tr><td><b>Until</b></td><td>7 December 2026</td></tr>
+                    <tr><td><b>Limit</b></td><td>Up to 10 Nodes per wallet</td></tr>
+                    <tr><td><b>Chain</b></td><td>Paid on BNB Smart Chain (USDT or BNB)</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </figure>
+            <p>Each Node is a token on BNB Smart Chain, mirrored on LONGYU. Buy one on the Node screen in LONGYU MINE. Season 2 opens after Season 1 sells out or ends, at a higher price.</p>
+            <p>The full setup guide, with troubleshooting, BSC endpoint tuning, backups and moving to a new server, is on <a href="https://github.com/Longyu-L2/LongyuL2/blob/main/chain/node/README.md">GitHub</a>.</p>
+          </article>
+
+          <div class="end">
+            <p><b>Get started.</b> Open <a href="https://mine.longyu.network">LONGYU MINE</a>, go to the Node screen and get your first Node. Set up your server in one command, or pick a community operator. The chain verifies itself — your Node makes sure of it.</p>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap">
+        <img src="./lockup.svg" alt="LONGYU" width="104" height="18" />
+        <span>A Layer 2 on BNB Smart Chain.</span>
+        <nav aria-label="More">
+          <a href="./">Blog</a>
+          <a href="{{BLOG_URL}}/rss.xml">RSS</a>
+          <a href="{{MINE_URL}}">LONGYU MINE</a>
+          <a href="{{EXPLORER_URL}}">Explorer</a>
+          <a href="{{BRIDGE_HREF}}">Bridge</a>
+          <a href="{{SITE_URL}}/developers">Developers</a>
+          <a href="{{X_URL}}" data-optional="X_URL">X</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

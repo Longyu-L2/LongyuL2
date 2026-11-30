@@ -151,7 +151,7 @@ export const feeGas = (pay: "usdt" | "bnb" | "free", quantity = 1): bigint => bu
 
 /** The commands that set up a server (chain/node/install.sh or install.ps1), and the guide beside them. */
 export const INSTALL_COMMAND = "git clone https://github.com/Longyu-L2/LongyuL2.git && cd LongyuL2 && sh chain/node/install.sh";
-export const INSTALL_COMMAND_WIN = "git clone https://github.com/Longyu-L2/LongyuL2.git; cd LongyuL2; powershell chain/node/install.ps1";
+export const INSTALL_COMMAND_WIN = "git clone https://github.com/Longyu-L2/LongyuL2.git && cd LongyuL2 && chain\\node\\install.bat";
 export const GUIDE_URL = "https://github.com/Longyu-L2/LongyuL2/blob/main/chain/node/README.md";
 
 // ------------------------------------------------------------------ seasons and prices

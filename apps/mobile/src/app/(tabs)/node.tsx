@@ -888,7 +888,9 @@ function OperatorHint({ wide }: { wide: boolean }) {
 /** Running a server: what it needs, the install command for Linux or Windows, the wallet, and the guide. */
 function RunBlock({ wide }: { wide: boolean }) {
   const { t, me } = useApp();
-  const [os, setOs] = useState<"linux" | "windows">("linux");
+  const [os, setOs] = useState<"linux" | "windows">(() =>
+    Platform.OS === "web" && typeof navigator !== "undefined" && /Win/i.test(navigator.platform) ? "windows" : "linux",
+  );
   const [copied, setCopied] = useState<"" | "command" | "wallet">("");
   const command = os === "linux" ? INSTALL_COMMAND : INSTALL_COMMAND_WIN;
   const copy = async (what: "command" | "wallet", text: string) => {

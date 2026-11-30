@@ -364,8 +364,8 @@ export const nodeBoostOn = async (q: Queryable, deps: Deps, userId: string, day:
 
 // --------------------------------------------------------- servers and hosting
 
-/** A server is listed for others after this many closed days in a row at the full uptime. */
-export const LIST_AFTER_DAYS = 3n;
+/** A server is listed for others after this many closed days in a row at the full uptime (from config, default 0). */
+export const listAfterDays = (config: { NODE_LIST_AFTER_DAYS: number }) => BigInt(config.NODE_LIST_AFTER_DAYS);
 
 /** Each server's accepted slots on each of the closed days from..to. */
 async function serverDays(q: Queryable, servers: string[], from: bigint, to: bigint): Promise<Map<string, Map<bigint, number>>> {
@@ -380,17 +380,20 @@ async function serverDays(q: Queryable, servers: string[], from: bigint, to: big
   return out;
 }
 
-/** Of these servers, the ones whose last LIST_AFTER_DAYS closed days were each at the full uptime. */
+/** Of these servers, the ones whose last NODE_LIST_AFTER_DAYS closed days were each at the full uptime. */
 export async function listedOf(q: Queryable, deps: Deps, servers: string[]): Promise<Set<string>> {
+  const after = listAfterDays(deps.config);
   const today = currentDay(deps);
-  if (today < LIST_AFTER_DAYS || !servers.length) return new Set();
+  if (!servers.length) return new Set();
+  if (after === 0n) return new Set(servers);
+  if (today < after) return new Set();
   const perDay = Number(slotsPerDay(deps.config));
   const need = Math.ceil((deps.config.NODE_FULL_UPTIME_BPS * perDay) / BPS);
-  const days = await serverDays(q, servers, today - LIST_AFTER_DAYS, today - 1n);
+  const days = await serverDays(q, servers, today - after, today - 1n);
   const listed = new Set<string>();
   for (const s of servers) {
     let ok = true;
-    for (let d = today - LIST_AFTER_DAYS; d < today; d++) if ((days.get(s)?.get(d) ?? 0) < need) ok = false;
+    for (let d = today - after; d < today; d++) if ((days.get(s)?.get(d) ?? 0) < need) ok = false;
     if (ok) listed.add(s);
   }
   return listed;

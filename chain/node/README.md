@@ -60,17 +60,18 @@ If Docker needs `sudo` on your server, run `sudo sh chain/node/install.sh` and u
 
 ### Windows
 
-Open a **new** PowerShell window (after installing Docker Desktop, if you just did) and run:
+Install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) and
+start it. Then open any terminal (right-click the **Start** button → **Terminal** or
+**PowerShell** or **Command Prompt**) and run:
 
-```powershell
+```
 git clone https://github.com/Longyu-L2/LongyuL2.git
 cd LongyuL2
-powershell chain/node/install.ps1
+chain\node\install.bat
 ```
 
-Docker Desktop must be installed and running before you start. If the installer says it cannot
-find Docker even though Docker Desktop is open, close this PowerShell window, open a new one,
-and run the install command again from `LongyuL2`.
+If the installer says it cannot find Docker even though Docker Desktop is open, close the
+terminal, open a new one, and run `chain\node\install.bat` again from the `LongyuL2` folder.
 
 ### What the installer does
 
@@ -194,7 +195,7 @@ Most people who own a Node will not rent a server. Any approved server can run t
 
 - **Turn hosting on** for your server on the Node screen of the LONGYU app, and give it a public name.
   You do not need a Node of your own to host.
-- **It is listed after three days at 90% uptime or more.** Owners pick a server from that list, and
+- **It is listed once it is online at 90% uptime or more.** Owners pick a server from that list, and
   can move to another one, or to their own server, at any time; a move counts from the next slot.
 - **Up to 100 Nodes per server**, so the network stays spread over many servers.
 - **One proof counts for every Node the server runs.** Nothing else changes on the server: the same

@@ -117,6 +117,21 @@
       /* A last card on its own spans the row, so the grid stays even whichever pages are built. */
       .cards > .card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
+      .nodes { padding: 104px 0; background: var(--ink); color: #FFFFFF; }
+      .nodes-inner { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 56px; }
+      .nodes-lead { margin-top: 16px; max-width: 24em; color: rgba(255, 255, 255, 0.76); font-size: 18px; }
+      .nodes .actions { margin-top: 32px; }
+      .nodes .button { background: #FFFFFF; color: var(--ink); }
+      .nodes .button:hover { background: var(--sky); }
+      .nodes .button.plain { background: transparent; color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3); }
+      .nodes .button.plain:hover { background: rgba(255, 255, 255, 0.1); }
+      .nodes-facts { margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+      .nodes-facts > div { padding: 24px; border-radius: 16px; background: rgba(255, 255, 255, 0.08); }
+      .nodes-facts dt { color: rgba(255, 255, 255, 0.52); font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+      .nodes-facts dd { margin: 8px 0 0; font: 600 20px/1.3 var(--display); letter-spacing: -0.01em; }
+      @media (max-width: 980px) { .nodes-inner { grid-template-columns: minmax(0, 1fr); gap: 40px; } }
+      @media (max-width: 560px) { .nodes { padding: 72px 0; } .nodes-facts dd { font-size: 17px; } }
+
       .build { padding: 104px 0; background: var(--card); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
       .build .wrap { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 56px; }
       .build p { margin-top: 16px; max-width: 24em; color: var(--soft); font-size: 18px; }
@@ -217,6 +232,7 @@
         </button>
         <nav id="menu" aria-label="Main">
           <a href="{{MINE_URL}}/">Mine</a>
+          <a href="{{MINE_URL}}/node" data-network="mainnet">Nodes</a>
           <a href="{{BRIDGE_HREF}}">Bridge</a>
           <a href="{{SWAP_HREF}}" data-page="swap.html">Swap</a>
           <a href="{{LAUNCH_HREF}}" data-page="launch.html">Launch</a>
@@ -291,6 +307,27 @@
         </div>
       </section>
 
+      <section class="nodes" data-network="mainnet">
+        <div class="wrap">
+          <div class="nodes-inner">
+            <div>
+              <h2>Run a LONGYU Node</h2>
+              <p class="nodes-lead">Run a server, verify every block, earn up to 500 LONG a day. Your mining counts double while your Node is online.</p>
+              <div class="actions">
+                <a class="button" href="{{MINE_URL}}/node">Learn more</a>
+                <a class="button plain" href="{{GITHUB_URL}}/blob/main/chain/node/README.md" rel="noopener" data-optional="GITHUB_URL">Setup guide</a>
+              </div>
+            </div>
+            <dl class="nodes-facts">
+              <div><dt>Earn</dt><dd>Up to 500 LONG a day</dd></div>
+              <div><dt>Mining</dt><dd>2× while your Node is online</dd></div>
+              <div><dt>Server</dt><dd>Docker, 2 CPUs, 4 GB RAM</dd></div>
+              <div><dt>Hosting</dt><dd>Run Nodes for others, keep 10%</dd></div>
+            </dl>
+          </div>
+        </div>
+      </section>
+
       <section class="build" id="build">
         <div class="wrap">
           <div>
@@ -334,6 +371,7 @@
           <div>
             <h3>Network</h3>
             <a href="{{MINE_URL}}/">Mine</a>
+            <a href="{{MINE_URL}}/node" data-network="mainnet">Nodes</a>
             <a href="{{BRIDGE_HREF}}">Bridge</a>
             <a href="{{SWAP_HREF}}" data-page="swap.html">Swap</a>
             <a href="{{LAUNCH_HREF}}" data-page="launch.html">Launch</a>

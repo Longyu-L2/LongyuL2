@@ -419,7 +419,7 @@ export const en = {
   nodeRunTitle: "Run your own server",
   nodeRunBody: "Needs Docker, 2 CPUs, 4 GB RAM and 100 GB disk.",
   nodeRunOs: "Platform",
-  nodeRunWinNote: "Needs Docker Desktop for Windows. Open a new PowerShell window and run this.",
+  nodeRunWinNote: "Needs Docker Desktop for Windows. Open any terminal (PowerShell or Command Prompt) and paste this.",
   nodeRunWallet: "Your wallet address",
   nodeGuide: "Open the setup guide",
   nodeCardOnline: "Your server is online · {pct} today",

@@ -76,6 +76,8 @@ export const ConfigSchema = z.object({
    * keeps NODE_OPERATOR_FEE_BPS of the Node reward of each one it runs for someone else.
    */
   NODE_OPERATOR_MAX: z.coerce.number().int().min(1).max(1_000).default(100),
+  /** Closed days of full uptime in a row before an operator is listed for others. 0 = listed at once. */
+  NODE_LIST_AFTER_DAYS: z.coerce.number().int().min(0).max(30).default(0),
   NODE_OPERATOR_FEE_BPS: z.coerce.number().int().min(0).max(5_000).default(1_000),
   /** LongyuNodeMirror on LONGYU: every Node recorded is mirrored there, in the same wallet, by the mirror key. */
   NODE_MIRROR_ADDRESS: address.optional(),

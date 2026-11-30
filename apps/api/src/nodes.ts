@@ -380,8 +380,33 @@ async function serverDays(q: Queryable, servers: string[], from: bigint, to: big
   return out;
 }
 
-/** Of these servers, the ones whose last NODE_LIST_AFTER_DAYS closed days were each at the full uptime. */
+/** A listed server proved at least LIST_RECENT_NEED of the last LIST_RECENT_SLOTS finished slots (an hour). */
+export const LIST_RECENT_SLOTS = 12n;
+export const LIST_RECENT_NEED = 9;
+
+/** Of these servers, the ones with an accepted proof in most of the last hour's slots: owners never pick a server that is not proving. */
+async function provingNow(q: Queryable, deps: Deps, servers: string[]): Promise<Set<string>> {
+  const current = slotAt(deps, deps.clock.now());
+  const rows = (await q.query<{ node: string; up: number }>(
+    `SELECT node, count(*)::int AS up FROM node_challenges
+     WHERE node = ANY($1::text[]) AND outcome = 'accepted' AND slot >= $2 AND slot < $3 GROUP BY node`,
+    [servers, current - LIST_RECENT_SLOTS, current],
+  )).rows;
+  return new Set(rows.filter((r) => r.up >= LIST_RECENT_NEED).map((r) => r.node));
+}
+
+/**
+ * Of these servers, the ones listed for other owners: proving steadily over the last hour and, when
+ * NODE_LIST_AFTER_DAYS is set, each of that many closed days at the full uptime.
+ */
 export async function listedOf(q: Queryable, deps: Deps, servers: string[]): Promise<Set<string>> {
+  if (!servers.length) return new Set();
+  const proving = await provingNow(q, deps, servers);
+  const steady = await listedByDays(q, deps, servers.filter((s) => proving.has(s)));
+  return new Set(servers.filter((s) => proving.has(s) && steady.has(s)));
+}
+
+async function listedByDays(q: Queryable, deps: Deps, servers: string[]): Promise<Set<string>> {
   const after = listAfterDays(deps.config);
   const today = currentDay(deps);
   if (!servers.length) return new Set();

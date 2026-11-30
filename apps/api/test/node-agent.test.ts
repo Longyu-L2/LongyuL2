@@ -238,7 +238,7 @@ test("servers: real account proofs from LONGYU mainnet pass the check of package
 });
 
 test("operators: hosting under a public name, listed after three days at full uptime, room for a set number of Nodes", async () => {
-  const { env } = await nodesEnv({ NODE_OPERATOR_MAX: "2" });
+  const { env } = await nodesEnv({ NODE_OPERATOR_MAX: "2", NODE_LIST_AFTER_DAYS: "3" });
   try {
     const op = await readyUser(env, "op");
     const s = await approvedServer(env, op);
@@ -309,7 +309,7 @@ test("operators: hosting under a public name, listed after three days at full up
 });
 
 test("operators: a server that falls under the full uptime on one of the last three days is not listed", async () => {
-  const { env } = await nodesEnv();
+  const { env } = await nodesEnv({ NODE_LIST_AFTER_DAYS: "3" });
   try {
     const op = await readyUser(env, "op");
     const s = await approvedServer(env, op);
@@ -330,6 +330,33 @@ test("operators: a server that falls under the full uptime on one of the last th
     clearNodeCache(env.deps);
     const list = (await call<{ operators: { server: string; uptime7d: number }[] }>(env, "GET", "/v1/nodes/operators")).json.operators;
     assert.deepEqual(list.map((o) => [o.server, o.uptime7d]), [[s.address, Math.round(((5 * 288 - 32) / (5 * 288)) * 10_000) / 10_000]]);
+  } finally {
+    await env.close();
+  }
+});
+
+test("operators: listed only while proving, 9 of the last 12 slots, and off the list once it stops", async () => {
+  const { env } = await nodesEnv();
+  try {
+    const op = await readyUser(env, "op");
+    const s = await approvedServer(env, op);
+    await post(env, op, "/v1/nodes/hosting", { server: s.address, on: true, name: "Rack Two" });
+    const listed = async () => {
+      clearNodeCache(env.deps);
+      return (await call<{ operators: { server: string }[] }>(env, "GET", "/v1/nodes/operators")).json.operators.map((o) => o.server);
+    };
+    env.clock.at(1n, 0n);
+    // Hosting on, but no proof yet: a syncing server is not offered to owners.
+    assert.deepEqual(await listed(), []);
+    // 8 of the last 12 slots: not yet.
+    await upSlots(env, s.address, PER_DAY - 8n, PER_DAY);
+    assert.deepEqual(await listed(), []);
+    // 9 of them: listed.
+    await upSlots(env, s.address, PER_DAY - 9n, PER_DAY - 8n);
+    assert.deepEqual(await listed(), [s.address]);
+    // An hour without a proof: off the list again.
+    env.clock.at(1n, 3_600n);
+    assert.deepEqual(await listed(), []);
   } finally {
     await env.close();
   }

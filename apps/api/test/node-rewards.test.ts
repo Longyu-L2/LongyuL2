@@ -185,13 +185,14 @@ test("rewards: proofs through the API count for the Node from the slot after app
     assert.equal((await view(env, u)).boostTodayBps, 0);
     env.clock.advance(300n);
     assert.equal((await prove(env, chain, a)).json.ok, true);
-    // 1 slot of the 14 begun: under the minimum.
-    assert.equal((await view(env, u)).boostTodayBps, 0);
+    // 1 slot of the 14 begun: the boost follows the uptime, with no minimum (1/14 of double mining).
+    assert.equal((await view(env, u)).boostTodayBps, Math.floor(10_000 / 14));
     const uptime = (await env.deps.db.query<{ n: number }>("SELECT count(*)::int AS n FROM node_challenges WHERE outcome = 'accepted'")).rows[0]!.n;
     assert.equal(uptime, 2);
     // The whole day, as settlement will count it: the one slot the server ran the Node in.
     const day = (await nodeDaysOn(env.deps.db, env.deps, 0n)).licences;
-    assert.deepEqual(day.map((l) => [l.tokenId, l.slotsUp, l.boostBps, l.reward]), [[1n, 1, 0, 0n]]);
+    // Proportional to the uptime: 1 slot of the day's 288.
+    assert.deepEqual(day.map((l) => [l.tokenId, l.slotsUp, l.boostBps, l.reward]), [[1n, 1, Math.floor(10_000 / 288), BigInt(DAILY) / 288n]]);
   } finally {
     await env.close();
   }

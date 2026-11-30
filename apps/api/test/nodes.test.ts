@@ -77,7 +77,7 @@ test("nodes: settings are checked when Nodes are on", async () => {
   );
   assert.deepEqual([c.NODE_DAILY_REWARD, c.NODE_REWARD_POOL, c.NODE_OPERATOR_MAX, c.NODE_OPERATOR_FEE_BPS], [500n * 10n ** 18n, 10n ** 27n, 100, 1_000]);
   assert.throws(() => loadConfig({ ...base, NODE_SLOT_SECONDS: "7" }));
-  assert.throws(() => loadConfig({ ...base, NODE_MIN_UPTIME_BPS: "9500" }), /NODE_MIN_UPTIME_BPS/);
+  assert.throws(() => loadConfig({ ...base, NODE_FULL_UPTIME_BPS: "9000", NODE_MIN_UPTIME_BPS: "9500" }), /NODE_MIN_UPTIME_BPS/);
   assert.throws(() => loadConfig({ ...base, NODE_DISCOUNT_BPS: "3001" }));
   // The pass and mirror keys are raw keys: refused next to the signer service, as the others are.
   const key = `0x${"1d".repeat(32)}`;

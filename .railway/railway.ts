@@ -61,6 +61,8 @@ export default defineRailway(() => {
       ENGINE_JWT_SECRET: preserve(),
       // Set only to relaunch the testnet from a new genesis: its SHA-256, which erases the old chain once.
       RESET_CHAIN_FOR_GENESIS: preserve(),
+      // A chain snapshot an empty datadir starts from (Node servers use it; Railway's own op-geth never does).
+      SNAPSHOT_URL: preserve(),
     },
   });
 
@@ -377,6 +379,10 @@ export default defineRailway(() => {
       NODE_DAILY_REWARD: preserve(),
       NODE_REWARD_POOL: preserve(),
       NODE_OPERATOR_MAX: preserve(),
+      // Closed days at the full uptime a server needs to be listed, on top of proving in the last hour (default 0).
+      NODE_LIST_AFTER_DAYS: preserve(),
+      // The Node support chat's service key; without it there is no chat endpoint.
+      SUPPORT_CHAT_KEY: preserve(),
       NODE_OPERATOR_FEE_BPS: preserve(),
       NODE_MIRROR_ADDRESS: preserve(),
       // Not read by the API. Declared so that an apply leaves the variable as it is.

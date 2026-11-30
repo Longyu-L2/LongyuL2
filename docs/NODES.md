@@ -245,7 +245,7 @@ endpoint (a public one by default).
 Most owners will not rent a server. They can let a community operator's server run their Node.
 
 - Any approved server can host other people's Nodes. Its account turns hosting on in the app and
-  gives it a public name. A server is listed for others only after three days at 90% uptime or more.
+  gives it a public name. A server is listed for others only while it proves steadily: an accepted proof in at least 9 of the last 12 five-minute slots.
 - One server hosts at most `NODE_OPERATOR_MAX` Nodes (100), so the network stays spread out.
 - An owner picks an operator from the list in the app (`delegate`), and can move to another one or
   back to their own server at any time; the change counts from the next slot.

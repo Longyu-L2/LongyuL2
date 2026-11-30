@@ -109,9 +109,9 @@ test("landing: a link that is not set leaves no trace, and one that is set shows
   assert.equal(withLinks.split('href="https://github.com/Longyu-L2/LongyuL2" rel="noopener">GitHub</a>').length - 1, 2);
   assert.equal(withLinks.split('<a href="https://x.com/longyu" rel="noopener">X</a>').length - 1, 1);
   assert.ok(!withLinks.includes("data-optional"));
-  // Nothing else differs between the two.
+  // Nothing else differs between the two: the two GitHub links, the X link and the Node setup guide.
   const lines = new Set(without.split("\n"));
-  assert.equal(withLinks.split("\n").filter((line) => !lines.has(line)).length, 3);
+  assert.equal(withLinks.split("\n").filter((line) => !lines.has(line)).length, 4);
 });
 
 test("landing: a setting the page cannot use stops the build", () => {
@@ -140,7 +140,8 @@ test("landing: the published page may send requests to the chain's RPC address a
 
 test("landing: the page's own words", () => {
   // The mining page promises no rate and no price, and neither does this one.
-  assert.ok(!/1:1|guarantee|profit|\bearn\b/i.test(source));
+  // A Node's reward is only ever "up to" an amount.
+  assert.ok(!/1:1|guarantee|profit|\bearn\b(?!(?:\s|<[^>]+>)*up to)/i.test(source));
   assert.ok(source.includes("tLONG on testnet has no monetary value."));
   assert.ok(!source.includes("\u2014"));
 });

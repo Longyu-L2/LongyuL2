@@ -444,7 +444,7 @@ test("settings: the Node sale is on BNB Smart Chain in production, and the Node 
   for (const id of ["97", "31337", "668800"]) {
     assert.throws(() => loadConfig({ ...PROD, ...REMOTE, NODE_SALE_CHAIN_ID: id }), /NODE_SALE_CHAIN_ID must be 56 \(BNB Smart Chain\) in production/, id);
   }
-  for (const name of ["NODE_PASS_SIGNER_KEY", "NODE_MIRROR_KEY"]) {
+  for (const name of ["NODE_PASS_SIGNER_KEY", "NODE_MIRROR_KEY"] as const) {
     assert.throws(() => loadConfig({ ...PROD, ...KMS, [name]: key("7") }), /raw signing keys are not allowed in production/, name);
     assert.throws(() => loadConfig({ ...DEV, ...REMOTE, [name]: key("7") }), /SIGNER_URL replaces the signing keys/, name);
     assert.equal(loadConfig({ ...DEV, [name]: key("7") })[name], key("7"));

@@ -998,7 +998,7 @@ function ServerBlock({ node, now, wide, busy, onApprove, onRevoke, onHosting }: 
       <View style={styles.pad}>
         <View style={styles.line}>
           {/* The state in words, nothing more: no coloured badge or light. */}
-          <T variant="title" color={online ? colors.text : colors.textSoft}>{t(online ? "nodeOnline" : "nodeOffline")}</T>
+          <T variant="title" color={online ? colors.text : colors.textSoft}>{t(online ? "nodeOnline" : state === "syncing" ? "nodeSyncing" : "nodeOffline")}</T>
           <View style={{ flex: 1 }} />
           <Button size="sm" kind="ghost" title={t("nodeRevoke")} onPress={onRevoke} />
         </View>

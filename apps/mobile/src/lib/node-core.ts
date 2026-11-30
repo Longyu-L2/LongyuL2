@@ -287,11 +287,13 @@ export function idsText(ids: readonly number[], and: string): string {
 
 // ------------------------------------------------------------------ servers
 
-export type ServerState = "pending" | "online" | "offline" | "revoked";
+export type ServerState = "pending" | "online" | "syncing" | "offline" | "revoked";
 
 export function serverState(n: NodeServer, now: number): ServerState {
   if (n.status !== "active") return n.status;
-  return n.lastProofAt !== null && now - n.lastProofAt <= ONLINE_SECONDS ? "online" : "offline";
+  if (n.lastProofAt !== null && now - n.lastProofAt <= ONLINE_SECONDS) return "online";
+  if (n.lastProofAt === null && n.lastSeen !== null && now - n.lastSeen <= ONLINE_SECONDS) return "syncing";
+  return "offline";
 }
 
 /** The servers worth showing: the active ones first, then those waiting, newest first. Revoked ones are gone. */
@@ -351,7 +353,10 @@ export function nodeSummary(a: NodesAccount, now: number): { key: StringKey; var
     const servers = shownServers(a.nodes);
     const active = servers.find((n) => n.status === "active" && (!one.runBy || n.address.toLowerCase() === one.runBy.server.toLowerCase())) ?? servers.find((n) => n.status === "active");
     if (active) {
-      return serverState(active, now) === "online" ? { key: "nodeCardOnline", vars: { pct: percentText(active.uptimeToday) } } : { key: "nodeCardOffline" };
+      const st = serverState(active, now);
+      return st === "online" ? { key: "nodeCardOnline", vars: { pct: percentText(active.uptimeToday) } }
+        : st === "syncing" ? { key: "nodeCardSyncing" }
+        : { key: "nodeCardOffline" };
     }
     if (servers.length > 0) return { key: "nodeCardPending" };
     return { key: "nodeCardSetUp", vars: { n: String(one.tokenId) } };

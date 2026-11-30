@@ -85,10 +85,16 @@ function Valid-Wallet ($w) {
     return $w -match "^0x[0-9a-fA-F]{40}$" -and $w -ne "0x0000000000000000000000000000000000000000"
 }
 
+# The last value a setting has in .env, read line by line; "" when it has none.
+function Env-Value ($name) {
+    $value = ""
+    foreach ($line in (Get-Content .env)) { if ($line -match "^$name=(.*)$") { $value = $Matches[1].Trim() } }
+    return $value
+}
+
 if (Test-Path .env) {
-    $envContent = Get-Content .env -Raw
-    $wallet = ($envContent | Select-String "^OWNER_WALLET=(.+)" -AllMatches).Matches | ForEach-Object { $_.Groups[1].Value.Trim() } | Select-Object -Last 1
-    $secret = ($envContent | Select-String "^ENGINE_JWT_SECRET=(.+)" -AllMatches).Matches | ForEach-Object { $_.Groups[1].Value.Trim() } | Select-Object -Last 1
+    $wallet = Env-Value "OWNER_WALLET"
+    $secret = Env-Value "ENGINE_JWT_SECRET"
     if (-not (Valid-Wallet $wallet)) { Fail ".env holds no valid OWNER_WALLET. Fix that line in .env (0x and 40 hex characters), or delete .env to start over." }
     if ($secret -notmatch "^(0x)?[0-9a-fA-F]{64}$") { Fail ".env holds no valid ENGINE_JWT_SECRET. Delete that line and regenerate it." }
     Say "Keeping the settings in .env (wallet $wallet)."
@@ -144,9 +150,8 @@ else { Say "Warning: automatic updates could not be scheduled. Update by hand wi
 Say ""
 
 # The agent makes this server's node key on its first start; its address is what you approve.
-$envNow = Get-Content .env -Raw
-$port = ($envNow | Select-String "^STATUS_PORT=(\d+)" -AllMatches).Matches | ForEach-Object { $_.Groups[1].Value.Trim() } | Select-Object -Last 1
-if (-not $port) { $port = "9090" }
+$port = Env-Value "STATUS_PORT"
+if ($port -notmatch "^\d+$") { $port = "9090" }
 $address = ""
 for ($tries = 0; $tries -lt 30 -and -not $address; $tries++) {
     try {

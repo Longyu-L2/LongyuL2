@@ -24,6 +24,8 @@ export interface Balances {
   unlock?: { at: string; exact: boolean } | null;
   /** The server's clock when the figures were read, in seconds. */
   at?: string;
+  /** Node rewards already settled into the Merkle tree (from /v1/rewards). */
+  nodeRewards?: { settled: string };
 }
 
 /** One answer from the API, and the device's clock (ms) when it arrived. */
@@ -41,6 +43,8 @@ export interface Live {
   pending: bigint;
   /** A session is still adding to `pending`. */
   accruing: boolean;
+  /** Total settled node rewards (owner + operator), already included in earned/claimable. */
+  nodeRewards: bigint;
 }
 
 const big = (v: string | undefined): bigint => (v && /^\d+$/.test(v) ? BigInt(v) : 0n);
@@ -62,7 +66,8 @@ export function liveBalances(reading: Reading, nowMs: number): Live {
     }
   }
   if (reading.floor !== undefined && pending < reading.floor) pending = reading.floor;
-  return { earned: claimed + claimable + pending, claimed, claimable, pending, accruing };
+  const nodeRewards = big(b.nodeRewards?.settled);
+  return { earned: claimed + claimable + pending, claimed, claimable, pending, accruing, nodeRewards };
 }
 
 /** The same session is still counting, and nothing was settled or claimed between the two answers. */

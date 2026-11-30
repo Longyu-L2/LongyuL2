@@ -61,6 +61,26 @@ if [ -d "$DATA_DIR/datadir/geth/chaindata" ]; then
   fi
 fi
 
+if [ ! -d "$DATA_DIR/datadir/geth/chaindata" ] && [ -n "${SNAPSHOT_URL:-}" ]; then
+  echo "op-geth: downloading chain snapshot from $SNAPSHOT_URL"
+  SNAP="$DATA_DIR/_snapshot.tar.zst"
+  if ! wget -q --show-progress -O "$SNAP" "$SNAPSHOT_URL"; then
+    rm -f "$SNAP"
+    fail "snapshot download failed"
+  fi
+  echo "op-geth: extracting snapshot"
+  mkdir -p "$DATA_DIR/datadir"
+  if ! tar -I 'zstd -d' -xf "$SNAP" -C "$DATA_DIR/datadir"; then
+    rm -f "$SNAP"
+    rm -rf "$DATA_DIR/datadir"
+    fail "snapshot extraction failed"
+  fi
+  rm -f "$SNAP"
+  printf '%s' "$GENESIS_SHA" > "$MARK"
+  [ -z "$RUN" ] || chown -R geth:geth "$DATA_DIR/datadir"
+  echo "op-geth: snapshot ready"
+fi
+
 if [ ! -d "$DATA_DIR/datadir/geth/chaindata" ]; then
   echo "op-geth: initialising chain $L2_CHAIN_ID from genesis $GENESIS_SHA"
   $RUN geth init --datadir="$DATA_DIR/datadir" --state.scheme "$SCHEME" --db.engine pebble "$CHAIN_DIR/genesis.json"

@@ -5,7 +5,7 @@ FROM ghcr.io/bnb-chain/op-geth:v0.5.11@sha256:68e5a499a4318269b3f4bdf4c669d97a06
 ARG NETWORK=testnet
 USER root
 # su-exec drops from root to the geth user after the volume's ownership is fixed.
-RUN apk add --no-cache su-exec
+RUN apk add --no-cache su-exec wget zstd
 COPY chain/${NETWORK}/genesis.json /chain/genesis.json
 COPY chain/railway/op-geth/entrypoint.sh /entrypoint.sh
 RUN chmod 0555 /entrypoint.sh && chmod 0444 /chain/genesis.json

@@ -286,6 +286,58 @@ test("growth cap defers backlog releases instead of breaking the on-chain limit"
   assert.equal(next.totalEntitled, 48n * E18);
 });
 
+test("Node rewards: released into the leaf the same day when the limits allow", () => {
+  const out = settleDay(EMPTY_LEDGER, input(0n, {
+    chain: chain({ maxRewardPerDay: 1_000n * E18 }),
+    miners: [miner(1, { tier: 2 })],
+    extras: [{ account: addr(1), amount: 500n * E18 }, { account: addr(2), amount: 50n * E18 }],
+    verifiedToday: [addr(2)],
+  }));
+  assert.equal(out.ledger.accounts.get(addr(1))!.cumulative, 524n * E18);
+  assert.equal(out.ledger.accounts.get(addr(2))!.cumulative, 50n * E18, "an owner who did not mine, verified, is paid");
+  assert.equal(out.stats.extras, 550n * E18);
+  assert.equal(out.totalEntitled, 574n * E18);
+});
+
+test("Node rewards above the per-user bound wait instead of halting settlement", () => {
+  // The bound is 43 a day: 500 on day 0 cannot fit; mining still settles.
+  const out = settleDay(EMPTY_LEDGER, input(0n, {
+    miners: [miner(1, { tier: 2 }), miner(3, { tier: 2 })],
+    extras: [{ account: addr(1), amount: 500n * E18 }],
+  }));
+  assert.equal(out.ledger.accounts.get(addr(1))!.cumulative, 24n * E18);
+  assert.equal(out.ledger.accounts.get(addr(1))!.pending.length, 1);
+  assert.equal(out.ledger.accounts.get(addr(3))!.cumulative, 24n * E18, "other miners are paid as usual");
+  // Once the bound has grown past it (day 12: 43 x 13 = 559 >= 24 + 500), it is released.
+  let led = out.ledger;
+  for (let d = 1n; d <= 11n; d++) led = settleDay(led, input(d)).ledger;
+  assert.equal(led.accounts.get(addr(1))!.cumulative, 24n * E18, "day 11: 516 is still short");
+  const later = settleDay(led, input(12n));
+  assert.equal(later.ledger.accounts.get(addr(1))!.cumulative, 524n * E18);
+  assert.equal(later.stats.backlogReleased, 500n * E18);
+});
+
+test("Node rewards beyond the growth cap wait instead of halting settlement", () => {
+  const tight = chain({ maxRewardPerDay: 10_000n * E18, maxDailyIncrease: 100n * E18 });
+  const out = settleDay(EMPTY_LEDGER, input(0n, {
+    chain: tight,
+    miners: [miner(1, { tier: 2 })],
+    extras: [{ account: addr(2), amount: 500n * E18 }],
+    verifiedToday: [addr(2)],
+  }));
+  assert.equal(out.totalEntitled, 24n * E18);
+  assert.equal(out.stats.backlogDeferred, 500n * E18);
+});
+
+test("Node rewards of an unverified account wait like its mining rewards", () => {
+  const out = settleDay(EMPTY_LEDGER, input(0n, {
+    chain: chain({ maxRewardPerDay: 1_000n * E18 }),
+    extras: [{ account: addr(4), amount: 500n * E18 }],
+  }));
+  assert.equal(out.ledger.accounts.get(addr(4))!.cumulative, 0n);
+  assert.equal(out.root, null);
+});
+
 test("forfeiture freezes the entitlement at what was claimed", () => {
   let led: LedgerState = EMPTY_LEDGER;
   led = settleDay(led, input(0n, { miners: [miner(1), miner(2)] })).ledger;

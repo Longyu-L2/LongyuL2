@@ -211,7 +211,8 @@ test("a server: online while its last proof is at most 15 minutes old, uptime ne
   assert.equal(serverState(server(), NOW), "online");
   assert.equal(serverState(server({ lastProofAt: NOW - 15 * 60 }), NOW), "online");
   assert.equal(serverState(server({ lastProofAt: NOW - 15 * 60 - 1, lastSeen: NOW - 15 * 60 - 1 }), NOW), "offline");
-  assert.equal(serverState(server({ lastProofAt: null }), NOW), "online", "recently seen without a proof is online");
+  assert.equal(serverState(server({ lastProofAt: null }), NOW), "syncing", "recently seen without a proof is syncing");
+  assert.equal(serverState(server({ lastProofAt: NOW - 15 * 60 - 1, lastSeen: NOW }), NOW), "online", "stale proof but recently seen is online");
   assert.equal(serverState(server({ lastProofAt: null, lastSeen: null }), NOW), "offline");
   assert.equal(serverState(server({ lastProofAt: null, lastSeen: NOW - 15 * 60 - 1 }), NOW), "offline");
   assert.equal(serverState(server({ status: "pending" }), NOW), "pending");

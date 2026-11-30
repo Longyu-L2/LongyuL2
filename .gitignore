@@ -39,3 +39,6 @@ ops/monitor/deployment.json
 
 # Local mainnet rehearsal (chain/mainnet/rehearse.sh)
 chain/mainnet/.rehearsal/
+
+# A LONGYU Node server's own update log
+chain/node/update.log

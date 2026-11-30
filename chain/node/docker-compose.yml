@@ -37,6 +37,7 @@ services:
       DATA_DIR: /db
       ENGINE_JWT_SECRET: "${ENGINE_JWT_SECRET:?ENGINE_JWT_SECRET is missing from .env: run install.sh}"
       GETH_CACHE_MB: ${GETH_CACHE_MB:-2048}
+      SNAPSHOT_URL: ${SNAPSHOT_URL:-}
     volumes:
       - geth-data:/db
     # op-geth writes its state to disk when it stops: give it time, or the next start repairs it first.

@@ -383,8 +383,8 @@ export class Agent {
         if (this.now() >= nextHello || this.helloSoon) {
           const ok = await this.hello();
           helloFailures = ok ? 0 : helloFailures + 1;
-          // After a failure: again in 1, 2, 4 ... minutes, at most every 15 minutes, until it gets through.
-          nextHello = this.now() + (ok ? HELLO_EVERY_MS : Math.min(15 * 60_000, 60_000 * 2 ** (helloFailures - 1)));
+          // After a failure: again in 1, 2 minutes, capped well below the 15-minute online window.
+          nextHello = this.now() + (ok ? HELLO_EVERY_MS : Math.min(2 * 60_000, 60_000 * 2 ** (helloFailures - 1)));
           this.helloSoon = false;
         }
         // The first slot runs at once, so a new start shows its state straight away; then one per slot.
@@ -392,7 +392,8 @@ export class Agent {
         if (lastSlot === -1 || t >= this.nextSlotAt(lastSlot)) {
           lastSlot = Math.floor(t / this.slotMs);
           const outcome = await this.slot();
-          if (outcome === "syncing" && nextHello > this.now() + HELLO_WHILE_SYNCING_MS) {
+          // Any outcome that did not touch the API: keep sending hellos so last_seen stays fresh.
+          if (outcome !== "accepted" && outcome !== "rejected" && outcome !== "refused" && nextHello > this.now() + HELLO_WHILE_SYNCING_MS) {
             nextHello = this.now() + HELLO_WHILE_SYNCING_MS;
           }
         }

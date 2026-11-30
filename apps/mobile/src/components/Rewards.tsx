@@ -49,6 +49,26 @@ export function LiveFigure({ part, unit, size = "hero" }: { part: RewardPart; un
   return live ? <Figure value={formatTokenFixed(live[part], 4)} unit={unit} size={size} /> : <Skeleton width={210} height={size === "display" ? 36 : size === "figure" ? 62 : 46} />;
 }
 
+/** The earned total split by source: mining and Nodes. Shown only when the account has node rewards. */
+export function RewardBreakdown({ unit }: { unit: string }) {
+  const { t } = useApp();
+  const live = useLiveBalances();
+  if (!live || live.nodeRewards === 0n) return null;
+  const mining = live.earned - live.nodeRewards;
+  return (
+    <View style={{ gap: 4 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 20 }}>
+        <T variant="small" color={colors.textSoft} style={{ flex: 1 }}>{t("fromMining")}</T>
+        <T variant="small" color={colors.textSoft} style={tabular}>{`${formatTokenFixed(mining > 0n ? mining : 0n, 2)} ${unit}`}</T>
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 20 }}>
+        <T variant="small" color={colors.textSoft} style={{ flex: 1 }}>{t("fromNodes")}</T>
+        <T variant="small" color={colors.textSoft} style={tabular}>{`${formatTokenFixed(live.nodeRewards, 2)} ${unit}`}</T>
+      </View>
+    </View>
+  );
+}
+
 /** One part of what was mined, by name, with the bar's colour for it. */
 export function RewardLine({ part, label }: { part: Exclude<RewardPart, "earned">; label: string }) {
   return (

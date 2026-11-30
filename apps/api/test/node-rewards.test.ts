@@ -22,9 +22,9 @@ type View = { licences: Licence[];
 const view = async (env: TestEnv, u: TestUser) => (await call<View>(env, "GET", "/v1/nodes", undefined, auth(u))).json;
 /** What `up` slots of 288 earn of `full`: the same arithmetic as src/nodes.ts. */
 const DAILY = 500n * E18;
-const share = (full: bigint, up: bigint) => (full * (up * 10_000n < 9_000n * PER_DAY ? up * 10_000n : 9_000n * PER_DAY)) / (9_000n * PER_DAY);
+const share = (full: bigint, up: bigint) => (full * up) / PER_DAY;
 
-test("rewards: a Node doubles its holder's mining at full uptime, in proportion from 50% to 90%, nothing below; the Node reward alike", async () => {
+test("rewards: a Node doubles its holder's mining proportionally to uptime; the Node reward alike", async () => {
   const { env } = await nodesEnv();
   try {
     const [a, b, c, d] = [await readyUser(env, "a"), await readyUser(env, "b"), await readyUser(env, "c"), await readyUser(env, "d")];
@@ -48,17 +48,19 @@ test("rewards: a Node doubles its holder's mining at full uptime, in proportion 
     const computed = await nodeDaysOn(env.deps.db, env.deps, 0n);
     env.clock.at(1n, 16n * 60n);
     assert.equal(await settleNextDay(env.deps), 0n);
-    const bBoost = Number((10_000n * 202n * 10_000n) / (9_000n * PER_DAY));
-    assert.equal(bBoost, 7_793);
+    const bBoost = Number((10_000n * 202n * 10_000n) / (10_000n * PER_DAY));
+    const cBoost = Number((10_000n * 115n * 10_000n) / (10_000n * PER_DAY));
+    assert.equal(bBoost, 7_013);
+    assert.equal(cBoost, 3_993);
     assert.equal(await cumulative(env, a), (48n * E18).toString(), "twice 24");
-    assert.equal(await cumulative(env, b), ((24n * E18 * BigInt(10_000 + bBoost)) / 10_000n).toString(), "24 x 1.7793");
-    assert.equal(await cumulative(env, c), (24n * E18).toString(), "under 50%: nothing");
+    assert.equal(await cumulative(env, b), ((24n * E18 * BigInt(10_000 + bBoost)) / 10_000n).toString(), "70% uptime: proportional");
+    assert.equal(await cumulative(env, c), ((24n * E18 * BigInt(10_000 + cBoost)) / 10_000n).toString(), "40% uptime: proportional");
     assert.equal(await cumulative(env, d), (24n * E18).toString(), "no Node");
     const rows = await nodeDays(env, 0n);
     assert.deepEqual(rows.map((r) => [r.token_id, r.slots_up, r.uptime_bps, r.boost_bps, r.credited, r.reward, r.owner_reward]), [
       [1n, 288, 10_000, 10_000, true, DAILY.toString(), DAILY.toString()],
       [2n, 202, 7_013, bBoost, true, share(DAILY, 202n).toString(), share(DAILY, 202n).toString()],
-      [3n, 115, 3_993, 0, true, "0", "0"],
+      [3n, 115, 3_993, cBoost, true, share(DAILY, 115n).toString(), share(DAILY, 115n).toString()],
     ]);
     // Settled again, the day comes out the same.
     const again = await nodeDaysOn(env.deps.db, env.deps, 0n);
@@ -68,7 +70,7 @@ test("rewards: a Node doubles its holder's mining at full uptime, in proportion 
     assert.equal((await view(env, b)).rewards.total, share(DAILY, 202n).toString());
     assert.equal((await view(env, b)).licences[0]!.rewards.total, share(DAILY, 202n).toString());
     const stats = (await call<{ rewardsTotal: string }>(env, "GET", "/v1/nodes/stats")).json;
-    assert.equal(stats.rewardsTotal, (DAILY + share(DAILY, 202n)).toString());
+    assert.equal(stats.rewardsTotal, (DAILY + share(DAILY, 202n) + share(DAILY, 115n)).toString());
   } finally {
     await env.close();
   }

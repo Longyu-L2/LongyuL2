@@ -29,7 +29,7 @@ test("servers: hello lists a waiting server; approval makes it the account's and
     const listed = (await view(env, u)).nodes;
     assert.deepEqual(listed, [{
       address: a.address, status: "pending", version: "1.0.0", firstSeen: Number(env.clock.now()), lastSeen: Number(env.clock.now()), lastProofAt: null,
-      uptimeToday: 0, hosting: false, hostingName: null, hosted: 0, capacity: 100, listed: false,
+      uptimeToday: 0, hosting: false, hostingName: null, hosted: 0, capacity: 100, listed: false, sync: null,
     }]);
     const early = await a.challenge();
     assert.deepEqual([early.status, (early.json as unknown as { error: string }).error], [403, "node_not_active"]);

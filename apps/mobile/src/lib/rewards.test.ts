@@ -13,7 +13,7 @@ const reading = (over: Partial<Reading["balances"]> = {}, receivedAt = T0): Read
 test("without a running session the figures are the API's", () => {
   for (const r of [reading(), reading({ accrual: null }), reading({ at: undefined, accrual: { perHour: String(E18), until: "5000" } })]) {
     const live = liveBalances(r, T0 + 3_600_000);
-    assert.deepEqual(live, { earned: 60n * E18, claimed: 10n * E18, claimable: 20n * E18, pending: 30n * E18, accruing: false });
+    assert.deepEqual(live, { earned: 60n * E18, claimed: 10n * E18, claimable: 20n * E18, pending: 30n * E18, accruing: false, nodeRewards: 0n });
   }
 });
 
@@ -45,7 +45,7 @@ test("counting stops when the session ends, and never runs backwards", () => {
 
 test("figures that are missing or malformed count as nothing", () => {
   const live = liveBalances({ receivedAt: T0, balances: { earned: "x", claimed: "", claimable: "-5", pending: "7", at: "1", accrual: { perHour: "1e9", until: "100" } } }, T0 + 5000);
-  assert.deepEqual(live, { earned: 7n, claimed: 0n, claimable: 0n, pending: 7n, accruing: true });
+  assert.deepEqual(live, { earned: 7n, claimed: 0n, claimable: 0n, pending: 7n, accruing: true, nodeRewards: 0n });
   const broken = liveBalances({ receivedAt: T0, balances: { earned: "0", claimed: "0", claimable: "0", pending: "7", at: "now", accrual: { perHour: "5", until: "soon" } } }, T0 + 5000);
   assert.deepEqual([broken.pending, broken.accruing], [7n, false]);
 });

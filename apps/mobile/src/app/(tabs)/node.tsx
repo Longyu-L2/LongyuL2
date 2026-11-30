@@ -11,7 +11,7 @@
  * and lists the Nodes once BSC has them.
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Linking, Platform, StyleSheet, Switch, View } from "react-native";
+import { Linking, Platform, Pressable, StyleSheet, Switch, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { api, buyNode, claimFreeNode, loadWallet, nodeSale, quoteNode, sentNode, walletChains } from "@/lib/core";
@@ -19,6 +19,7 @@ import { useApp, useSymbol } from "@/lib/app-state";
 import { errorKeyOf } from "@/lib/errors";
 import { fill, formatToken, shortAddress } from "@/lib/format";
 import {
+  agentOutdated,
   agoText,
   boostText,
   checkPass,
@@ -67,10 +68,10 @@ import { useClockOffset, useResource } from "@/lib/resources";
 import { forgetReturn, keepReturn } from "@/lib/return-to";
 import { isWalletOf, PayError } from "@/lib/wallet-base";
 import type { SentTx } from "@/lib/wallet-tx";
-import { colors, radius, space, tabular } from "@/design/tokens";
+import { colors, radius, space, tabular, tones } from "@/design/tokens";
 import { useWide } from "@/design/layout";
 import { success } from "@/design/haptics";
-import { Brand, Button, Card, Col, Columns, Empty, ErrorText, Header, IconButton, Input, List, Metrics, Notice, Panel, Progress, Row, Screen, Section, Segmented, Skeleton, T, TopBar } from "@/components/ui";
+import { Brand, Button, Card, Col, Columns, Empty, ErrorText, IconButton, Input, List, Metrics, Notice, Panel, Progress, Row, Screen, Section, Segmented, Skeleton, T, TopBar, type Metric } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { Sheet } from "@/components/Sheet";
 
@@ -112,52 +113,39 @@ function PublicNode() {
   };
   const refresh = () => Promise.all([stats.refresh(), operators.refresh()]);
 
-  const get = (
-    <Block title={t("nodeBuy")} wide={wide}>
-      <T variant="body" color={colors.textSoft}>{t("nodeGetBody")}</T>
-      {season ? (
-        <View style={styles.line}>
-          <T variant="label" color={colors.textSoft} style={{ flex: 1 }}>{`${fill(t("nodeSeasonN"), { n: String(season.id) })} · ${t("nodePricePerNode")}`}</T>
-          <T variant="number" style={tabular}>{usdtText(season.priceUsd)}</T>
-        </View>
-      ) : null}
-      <Button title={t("nodeSignIn")} onPress={signIn} />
-      {Platform.OS === "web" ? (
-        // The site that serves this page also holds the app (apps/mobile/site/server.mjs).
-        <Button title={t("getAndroidApp")} kind="ghost" size="sm" icon="download" onPress={() => window.location.assign("/download/android")} />
-      ) : null}
-    </Block>
-  );
-
   let body: ReactNode;
   if (s && !s.enabled) body = <Empty icon="server" text={t("nodeOff")} />;
-  else if (!s) body = stats.error ? <Empty icon="server" text={t(errorKeyOf(stats.error))} /> : <Skeleton height={wide ? 260 : 200} rounded={radius.lg} />;
-  else if (wide) {
-    body = (
-      <Columns>
-        <Col flex={1.4}>
-          <Figures stats={s} />
-          <SeasonsBlock seasons={s.seasons} now={now} wide />
-          <OperatorsBlock operators={operators.data?.operators ?? null} wide />
-          <VaultBlock stats={s} wide />
-        </Col>
-        <Col>
-          {get}
-          <OperatorHint wide />
-          <RunBlock wide />
-        </Col>
-      </Columns>
-    );
-  } else {
+  else if (!s) body = stats.error ? <Empty icon="server" text={t(errorKeyOf(stats.error))} /> : <Skeleton height={wide ? 320 : 420} rounded={radius.lg} />;
+  else {
+    const list = operators.data?.operators ?? null;
     body = (
       <>
-        {get}
-        <Figures stats={s} />
-        <SeasonsBlock seasons={s.seasons} now={now} wide={false} />
-        <OperatorsBlock operators={operators.data?.operators ?? null} wide={false} />
-        <OperatorHint wide={false} />
-        <VaultBlock stats={s} wide={false} />
-        <RunBlock wide={false} />
+        <Hero stats={s} sold={s.licences} season={season} wide={wide} symbol={symbol} title>
+          <Button title={t("nodeSignIn")} onPress={signIn} />
+          {Platform.OS === "web" ? (
+            // The site that serves this page also holds the app (apps/mobile/site/server.mjs).
+            <Button title={t("getAndroidApp")} kind="ghost" size="sm" icon="download" onPress={() => window.location.assign("/download/android")} />
+          ) : null}
+        </Hero>
+        {wide ? (
+          <Columns>
+            <Col flex={1.75}>
+              <SeasonsBlock seasons={s.seasons} now={now} wide />
+              <OperatorsBlock operators={list} wide />
+            </Col>
+            <Col>
+              <RunBlock wide />
+              <VaultBlock stats={s} wide />
+            </Col>
+          </Columns>
+        ) : (
+          <>
+            <SeasonsBlock seasons={s.seasons} now={now} wide={false} />
+            <OperatorsBlock operators={list} wide={false} />
+            <RunBlock wide={false} />
+            <VaultBlock stats={s} wide={false} />
+          </>
+        )}
       </>
     );
   }
@@ -166,8 +154,6 @@ function PublicNode() {
     <Screen onRefresh={refresh}>
       {/* A visitor who is not signed in has no tabs or side rail: the page carries the brand itself. */}
       <View style={{ minHeight: 44, justifyContent: "center" }}><Brand /></View>
-      <Header title={t("nodeTitle")} />
-      <Intro wide={wide} symbol={symbol} />
       {body}
     </Screen>
   );
@@ -364,7 +350,8 @@ function AccountNode() {
   }, [bnbOff]);
 
   /** What the account can do: claim, buy, or why not. An account with Nodes sees this only while it may buy more. */
-  const offer = (() => {
+  /** What the account can do: claim, buy, or why not. An account with Nodes sees this only while it may buy more. */
+  const offer = ((): { title: string; body: ReactNode } | null => {
     if (!a || !step) return null;
     const owns = licences.length > 0;
     const title = t(owns ? "nodeBuyMore" : "nodeBuy");
@@ -373,65 +360,68 @@ function AccountNode() {
     else if (!keyHere) notes.push(<Notice key="key">{t("noKeyHere")}</Notice>);
     else if (!nodeSale) notes.push(<Notice key="update">{t("nodeUpdateApp")}</Notice>);
     if (step.kind === "claim") {
-      return (
-        <Block title={t("nodeFreeTitle")} wide={wide}>
-          <T variant="body" color={colors.textSoft}>{t("nodeFreeBody")}</T>
-          {notes}
-          <Button title={t("nodeClaimFree")} onPress={() => openSheet("claim")} disabled={!canPay} />
-        </Block>
-      );
+      return {
+        title: t("nodeFreeTitle"),
+        body: (
+          <>
+            <T variant="body" color={colors.textSoft}>{t("nodeFreeBody")}</T>
+            {notes}
+            <Button title={t("nodeClaimFree")} onPress={() => openSheet("claim")} disabled={!canPay} />
+          </>
+        ),
+      };
     }
     if (step.kind === "buy") {
       const label = offerKey(a.offer);
-      return (
-        <Block title={title} wide={wide}>
-          <View style={styles.line}>
-            <View style={{ flex: 1, gap: 2 }}>
-              <T variant="label" color={colors.textSoft}>{t("nodePricePerNode")}</T>
-              <T variant="display" style={tabular} numberOfLines={1}>{usdtText(step.price)}</T>
-            </View>
-            {label ? <T variant="bodyStrong" color={a.offer?.kind === "discount" ? colors.primary : colors.textSoft}>{fill(t(label), { pct: discountText(step.discountBps) })}</T> : null}
-          </View>
-          {a.offer?.kind === "discount" ? <T variant="label" color={colors.textSoft}>{fill(t("nodeDiscountBody"), { pct: discountText(step.discountBps) })}</T> : null}
-          <T variant="small" color={colors.textFaint}>{step.max > 1 ? `${t("nodePaidFrom")} ${fill(t("nodeCanBuy"), { n: String(step.max) })}` : t("nodePaidFrom")}</T>
-          {notes}
-          <Button title={title} onPress={() => openSheet("buy")} disabled={!canPay} />
-        </Block>
-      );
+      const discount = a.offer?.kind === "discount";
+      return {
+        title,
+        body: (
+          <>
+            {/* The top card already shows the season's price: the account's own shows when it differs, and in the panel. */}
+            {owns || discount ? (
+              <View style={styles.line}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T variant="label" color={colors.textSoft}>{t(discount ? "nodeYourPrice" : "nodePricePerNode")}</T>
+                  <T variant="display" style={tabular} numberOfLines={1}>{usdtText(step.price)}</T>
+                </View>
+                {label ? <T variant="bodyStrong" color={discount ? colors.primary : colors.textSoft}>{fill(t(label), { pct: discountText(step.discountBps) })}</T> : null}
+              </View>
+            ) : null}
+            {discount ? <T variant="label" color={colors.textSoft}>{fill(t("nodeDiscountBody"), { pct: discountText(step.discountBps) })}</T> : null}
+            {notes}
+            <Button title={title} onPress={() => openSheet("buy")} disabled={!canPay} />
+            <T variant="small" color={colors.textFaint} center>{step.max > 1 ? `${t("nodePaidFrom")} ${fill(t("nodeCanBuy"), { n: String(step.max) })}` : t("nodePaidFrom")}</T>
+          </>
+        ),
+      };
     }
     // Holding Nodes already, the account hears only about more it could buy.
     if (owns && !(step.kind === "blocked" && step.key === "nodeWalletFull") && step.kind !== "wait") return null;
     const why = step.kind === "off" ? t("nodeOff") : t(step.key);
     const upcoming = step.kind === "wait" && step.key === "nodeNoSeason" ? nextSeason(a.seasons, now) : null;
-    return (
-      <Block title={title} wide={wide}>
-        <T variant="body" color={colors.textSoft}>{why}</T>
-        {upcoming ? <T variant="label" color={colors.textSoft}>{fill(t("nodeNextSeason"), { n: String(upcoming.id), date: dateOf(upcoming.start) })}</T> : null}
-      </Block>
-    );
+    return {
+      title,
+      body: (
+        <>
+          <T variant="body" color={colors.textSoft}>{why}</T>
+          {upcoming ? <T variant="label" color={colors.textSoft}>{fill(t("nodeNextSeason"), { n: String(upcoming.id), date: dateOf(upcoming.start) })}</T> : null}
+        </>
+      ),
+    };
   })();
 
-  /** The account's Nodes: the totals, double mining once, and each Node with its links. */
+  /** The account's Nodes, one row each: a table in a wide window, a list on a phone. */
   const yours = (() => {
     if (!a || licences.length === 0) return null;
-    const sum = nodeTotals(licences);
+    const shown = licencesShown(licences);
+    const links = (l: NodeLicence) => nodeLinks(l, a.sale, { bsc: walletChains.bsc.explorer, longyu: walletChains.longyu.explorer });
     return (
       <Block title={t(licences.length === 1 ? "nodeYours" : "nodeYoursMany")} wide={wide} flush>
-        <View style={styles.pad}>
-          <T variant="title" style={tabular}>{fill(t(nodesKey(sum.count)), { n: countText(sum.count) })}</T>
-          <View style={styles.line}>
-            <Figure label={t("nodeRewardsTotal")} value={formatToken(sum.total, 2)} unit={symbol} />
-            <Figure label={t("nodeRewardsToday")} value={formatToken(sum.today, 2)} unit={symbol} />
-          </View>
-          <View style={styles.line}>
-            <T variant="label" color={colors.textSoft} style={{ flex: 1 }}>{t("nodeBoostToday")}</T>
-            <T variant="bodyStrong" color={a.boostTodayBps > 0 ? colors.primary : colors.textSoft} style={tabular}>{boostText(a.boostTodayBps)}</T>
-          </View>
+        {wide ? <NodesTable licences={shown} links={links} symbol={symbol} /> : shown.map((l, i) => <NodeItem key={l.tokenId} licence={l} links={links(l)} symbol={symbol} first={i === 0} />)}
+        <View style={[styles.pad, styles.rule]}>
           <T variant="small" color={colors.textFaint}>{`${t("nodeRewardsPaid")} ${t("nodeLives")}`}</T>
         </View>
-        {licencesShown(licences).map((l) => (
-          <NodeItem key={l.tokenId} licence={l} links={nodeLinks(l, a.sale, { bsc: walletChains.bsc.explorer, longyu: walletChains.longyu.explorer })} symbol={symbol} />
-        ))}
       </Block>
     );
   })();
@@ -512,7 +502,7 @@ function AccountNode() {
   const operators = operatorList.data?.operators ?? null;
   const choices = runMode === "own"
     ? ownActive.map((n) => ({ server: n.address, title: shortAddress(n.address), subtitle: n.version ? `${t("nodeVersion")} ${n.version}` : undefined, full: false }))
-    : operatorsShown((operators ?? []).filter((o) => !mine.has(o.server.toLowerCase()))).map((o) => ({
+    : operatorsShown(operators ?? []).map((o) => ({
         server: o.server,
         title: o.name,
         subtitle: `${fill(t("nodeHostedOf"), { hosted: countText(o.hosted), capacity: countText(o.capacity) })} · ${fill(t("nodeUptime7d"), { pct: percentText(o.uptime7d) })}`,
@@ -672,52 +662,58 @@ function AccountNode() {
       {sheet ? null : <ErrorText>{error}</ErrorText>}
     </>
   );
-  // The network's part, as visitors who are not signed in see it.
-  const overview = a ? (
-    <>
-      {statsLoaded.data ? <Figures stats={statsLoaded.data} /> : null}
-      <SeasonsBlock seasons={a.seasons} now={now} wide={wide} />
-      <OperatorsBlock operators={operators} wide={wide} />
-      <VaultBlock stats={a} wide={wide} />
-    </>
-  ) : null;
-
   let body: ReactNode;
   if (off || (a && !a.enabled)) {
     body = <Empty icon="server" text={t("nodeOff")} />;
   } else if (!a) {
-    body = failed ? <Empty icon="server" text={failed} /> : <Skeleton height={wide ? 260 : 200} rounded={radius.lg} />;
-  } else if (wide) {
-    body = (
-      <Columns>
-        <Col flex={1.4}>
-          {onItsWay}
-          {licences.length === 0 ? offer : null}
-          {yours}
-          {runs}
-          {serverBlocks}
-          {licences.length === 0 ? overview : null}
-        </Col>
-        <Col>
-          {licences.length > 0 ? offer : null}
-          {fees}
-          {licences.length > 0 ? overview : null}
-          <RunBlock wide />
-        </Col>
-      </Columns>
-    );
+    body = failed ? <Empty icon="server" text={failed} /> : <Skeleton height={wide ? 320 : 420} rounded={radius.lg} />;
   } else {
-    body = (
+    const owns = licences.length > 0;
+    const openSeason = a.seasons.find((x) => x.open && seasonLeft(x) > 0) ?? null;
+    // The top card: the account's own figures once it holds a Node, the sale until then.
+    const top = owns ? (
+      <AccountHero licences={licences} servers={servers} boostBps={a.boostTodayBps} pool={a} now={now} wide={wide} symbol={symbol} />
+    ) : (
+      <Hero stats={a} sold={statsLoaded.data?.licences ?? null} season={openSeason} wide={wide} symbol={symbol}>
+        {offer?.body ?? null}
+      </Hero>
+    );
+    const offerPanel = owns && offer ? <Block title={offer.title} wide={wide}>{offer.body}</Block> : null;
+    const seasonsBlock = <SeasonsBlock seasons={a.seasons} now={now} wide={wide} />;
+    const operatorsBlock = <OperatorsBlock operators={operators} wide={wide} />;
+    body = wide ? (
       <>
+        {top}
+        <Columns>
+          <Col flex={1.75}>
+            {onItsWay}
+            {yours}
+            {runs}
+            {serverBlocks}
+            {seasonsBlock}
+            {operatorsBlock}
+          </Col>
+          <Col>
+            {offerPanel}
+            {fees}
+            <RunBlock wide />
+            <VaultBlock stats={a} wide />
+          </Col>
+        </Columns>
+      </>
+    ) : (
+      <>
+        {top}
         {onItsWay}
-        {licences.length === 0 ? offer : null}
         {yours}
         {runs}
-        {licences.length > 0 ? offer : null}
+        {offerPanel}
         {serverBlocks}
         {fees}
-        {overview}
+        {seasonsBlock}
+        {operatorsBlock}
         <RunBlock wide={false} />
+        <VaultBlock stats={a} wide={false} />
       </>
     );
   }
@@ -725,7 +721,6 @@ function AccountNode() {
   return (
     <Screen onRefresh={() => Promise.all([loaded.refresh(), statsLoaded.refresh(), operatorList.refresh()])}>
       <TopBar title={t("nodeTitle")} onBack={back} backLabel={t("back")} />
-      <Intro wide={wide} symbol={symbol} />
       {feedback}
       {body}
       {sheets}
@@ -735,14 +730,145 @@ function AccountNode() {
 
 // ------------------------------------------------------------------ pieces
 
-/** What a Node is, and the rule, in two plain sentences. */
-function Intro({ wide, symbol }: { wide: boolean; symbol: string }) {
+const units = (v: string | null | undefined): bigint => (v && /^\d+$/.test(v) ? BigInt(v) : 0n);
+
+/** A large LONG amount in a few characters: "1.00B", "250.50M", "12.5K". */
+function compactLong(wei: bigint): string {
+  const n = Number(wei / 10n ** 18n);
+  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+  if (n >= 1e4) return `${(n / 1e3).toFixed(1)}K`;
+  return n.toLocaleString("en-US");
+}
+
+/** The top card's two halves side by side in a wide window, one over the other on a phone. */
+function HeroCard({ wide, main, side, metrics }: { wide: boolean; main: ReactNode; side: ReactNode; metrics: Metric[] }) {
+  return (
+    <Card padding={0} style={{ gap: 0 }}>
+      <View style={wide ? styles.heroWide : styles.heroPhone}>
+        <View style={[{ minWidth: 0, gap: space.md }, wide && { flex: 1 }]}>{main}</View>
+        <View style={[styles.heroSide, wide && { width: 360 }]}>{side}</View>
+      </View>
+      <Metrics bare columns={wide ? 4 : 2} items={metrics} />
+    </Card>
+  );
+}
+
+/** The open season: its price, how much is sold and until when. */
+function SaleFigures({ season }: { season: NodeSeason }) {
   const { t } = useApp();
   return (
-    <View style={{ gap: 6, maxWidth: wide ? 760 : undefined }}>
-      <T variant="body" color={colors.textSoft}>{fill(t("nodeIntro"), { amount: String(NODE_DAILY_REWARD), symbol })}</T>
-      <T variant="body" color={colors.textSoft}>{t("nodeRule")}</T>
+    <View style={{ gap: space.sm }}>
+      <T variant="label" color={colors.textSoft}>{fill(t("nodeSaleOpen"), { n: String(season.id) })}</T>
+      <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
+        <T variant="hero" style={tabular}>{formatToken(season.priceUsd, 2)}</T>
+        <T variant="bodyStrong" color={colors.textSoft}>USDT</T>
+        <T variant="label" color={colors.textFaint}>{t("nodePerNode")}</T>
+      </View>
+      <Progress value={soldShare(season)} />
+      <View style={styles.line}>
+        <T variant="small" color={colors.textSoft} style={[tabular, { flex: 1 }]}>{fill(t("nodeSoldLine"), { sold: countText(season.sold), cap: countText(season.cap) })}</T>
+        <T variant="small" color={colors.textSoft}>{fill(t("nodeUntil"), { date: dateOf(season.end) })}</T>
+      </View>
     </View>
+  );
+}
+
+/** The page's top card before the account holds a Node: what a Node earns, the sale with its button, the network in four figures. */
+function Hero({ stats, sold, season, wide, symbol, title, children }: {
+  stats: Pick<NodesStats, "online" | "vault" | "rewardPool" | "rewardsTotal">;
+  sold: number | null;
+  season: NodeSeason | null;
+  wide: boolean;
+  symbol: string;
+  /** The page has no bar of its own (a visitor): the card carries the title. */
+  title?: boolean;
+  children: ReactNode;
+}) {
+  const { t } = useApp();
+  const left = stats.rewardPool ? units(stats.rewardPool) - units(stats.rewardsTotal) : null;
+  return (
+    <HeroCard
+      wide={wide}
+      main={
+        <>
+          {title ? <T variant="hero">{t("nodeTitle")}</T> : null}
+          <T variant="label" color={colors.textSoft}>{t("nodeEarnsUpTo")}</T>
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+            <T variant="figure" color={colors.primary} style={tabular}>{String(NODE_DAILY_REWARD)}</T>
+            <T variant="headline" color={colors.textSoft}>{fill(t("nodeADay"), { symbol })}</T>
+          </View>
+          <T variant="body" color={colors.textSoft} style={{ maxWidth: 460 }}>{t("nodeRuleServer")}</T>
+        </>
+      }
+      side={
+        <>
+          {season ? <SaleFigures season={season} /> : null}
+          {children}
+        </>
+      }
+      metrics={[
+        { label: t("nodeNodesSold"), value: sold === null ? "–" : countText(sold) },
+        { label: t("nodeServersOnline"), value: countText(stats.online) },
+        { label: t("nodePoolLeft"), value: left === null ? "–" : compactLong(left), unit: symbol },
+        { label: t("nodeVaultUsdt"), value: stats.vault ? formatToken(stats.vault.usdt, 2) : "–", unit: "USDT" },
+      ]}
+    />
+  );
+}
+
+/** The page's top card once the account holds Nodes: what they earned, today's uptime, and where they run. */
+function AccountHero({ licences, servers, boostBps, pool, now, wide, symbol }: {
+  licences: NodeLicence[];
+  servers: NodeServer[];
+  boostBps: number;
+  pool: Pick<NodesStats, "rewardPool" | "rewardsTotal">;
+  now: number;
+  wide: boolean;
+  symbol: string;
+}) {
+  const { t } = useApp();
+  const sum = nodeTotals(licences);
+  const own = servers.find((n) => n.status === "active") ?? servers[0] ?? null;
+  const state = own ? serverState(own, now) : null;
+  const operator = licences.find((l) => l.runBy?.mode === "operator")?.runBy ?? null;
+  const where =
+    state === "online" ? t("nodeOnline")
+    : state === "syncing" ? t("nodeSyncing")
+    : state === "offline" ? t("nodeOffline")
+    : state === "pending" ? t("nodeServerWaiting")
+    : operator ? (runByText(operator).vars?.name ?? t("nodeModeOperator"))
+    : t("nodeNoServerShort");
+  const left = pool.rewardPool ? units(pool.rewardPool) - units(pool.rewardsTotal) : null;
+  return (
+    <HeroCard
+      wide={wide}
+      main={
+        <>
+          <T variant="label" color={colors.textSoft}>{t("nodeHeroLabel")}</T>
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+            <T variant="figure" style={tabular} numberOfLines={1}>{formatToken(sum.total, 2)}</T>
+            <T variant="headline" color={colors.textSoft}>{symbol}</T>
+          </View>
+          <T variant="bodyStrong" color={colors.primary} style={tabular}>{fill(t("nodeHeroToday"), { amount: formatToken(sum.today, 2), symbol })}</T>
+          <T variant="small" color={colors.textFaint}>{t("nodeRewardsPaid")}</T>
+        </>
+      }
+      side={
+        <>
+          <T variant="label" color={colors.textSoft}>{t("nodeUptimeToday")}</T>
+          <T variant="hero" style={tabular}>{percentText(sum.uptime)}</T>
+          <Progress value={sum.uptime} />
+          <T variant="small" color={colors.textFaint}>{t("nodeUptimeRule")}</T>
+        </>
+      }
+      metrics={[
+        { label: t("nodeYoursMany"), value: countText(sum.count) },
+        { label: t("nodeServerState"), value: where, color: state === "offline" ? colors.danger : colors.text },
+        { label: t("nodeBoostToday"), value: boostText(boostBps), color: boostBps > 0 ? colors.primary : colors.text },
+        { label: t("nodePoolLeft"), value: left === null ? "–" : compactLong(left), unit: symbol },
+      ]}
+    />
   );
 }
 
@@ -775,30 +901,96 @@ function Figure({ label, value, unit }: { label: string; value: string; unit?: s
   );
 }
 
-/** The network's Nodes in two numbers. */
-function Figures({ stats }: { stats: NodesStats }) {
+/** The account's Nodes as a table, for a wide window. */
+function NodesTable({ licences, links, symbol }: { licences: NodeLicence[]; links: (l: NodeLicence) => { bsc: string | null; longyu: string | null }; symbol: string }) {
   const { t } = useApp();
   return (
-    <Metrics
-      items={[
-        { label: t("nodeNodesSold"), value: countText(stats.licences) },
-        { label: t("nodeServersOnline"), value: countText(stats.online) },
-      ]}
-    />
+    <>
+      <View style={styles.tableRow}>
+        <T variant="small" color={colors.textFaint} style={{ width: 84 }}>{t("nodeCol")}</T>
+        <T variant="small" color={colors.textFaint} style={{ flex: 1 }}>{t("nodeRunsOnCol")}</T>
+        <T variant="small" color={colors.textFaint} style={styles.cellNarrow}>{t("nodeUptimeCol")}</T>
+        <T variant="small" color={colors.textFaint} style={styles.cellNarrow}>{t("nodeRewardsToday")}</T>
+        <T variant="small" color={colors.textFaint} style={styles.cellWide}>{t("nodeRewardsTotal")}</T>
+        <View style={styles.cellLinks} />
+      </View>
+      {licences.map((l) => {
+        const by = runByText(l.runBy);
+        const at = links(l);
+        return (
+          <View key={l.tokenId} style={[styles.tableRow, styles.rule]}>
+            <View style={{ width: 84 }}>
+              <T variant="bodyStrong" style={tabular}>{`#${l.tokenId}`}</T>
+              <T variant="small" color={colors.textSoft} numberOfLines={1}>{fill(t(seasonKey(l.season)), { n: String(l.season) })}</T>
+            </View>
+            <T variant="body" color={l.runBy ? colors.text : colors.textSoft} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
+              {l.runBy ? (l.runBy.mode === "own" ? t("nodeOwnServerShort") : (by.vars?.name ?? t("nodeModeOperator"))) : t("nodeNotRunning")}
+            </T>
+            <T variant="body" style={[styles.cellNarrow, tabular]}>{percentText(l.uptimeToday)}</T>
+            <T variant="body" color={colors.primary} style={[styles.cellNarrow, tabular]} numberOfLines={1}>{`+${formatToken(l.rewards?.today ?? "0", 1)}`}</T>
+            <T variant="bodyStrong" style={[styles.cellWide, tabular]} numberOfLines={1}>{`${formatToken(l.rewards?.total ?? "0", 2)} ${symbol}`}</T>
+            <View style={[styles.cellLinks, { flexDirection: "row", justifyContent: "flex-end", gap: space.md }]}>
+              {at.bsc ? <TextLink label="BscScan" onPress={() => open(at.bsc)} /> : null}
+              {at.longyu ? <TextLink label="LONGYU" onPress={() => open(at.longyu)} /> : null}
+            </View>
+          </View>
+        );
+      })}
+    </>
   );
 }
 
-/** Every season: its price, how much of it is sold, and when it sells. */
+/** A small link in the brand's blue, inside a table. */
+function TextLink({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="link" onPress={onPress} hitSlop={6}>
+      <T variant="label" color={colors.primary}>{label}</T>
+    </Pressable>
+  );
+}
+
+/** Every season: its price, how much of it is sold, and when it sells. A table in a wide window. */
 function SeasonsBlock({ seasons, now, wide }: { seasons: NodeSeason[]; now: number; wide: boolean }) {
   const { t } = useApp();
   if (seasons.length === 0) return null;
   const sorted = [...seasons].sort((a, b) => a.id - b.id);
+  const status = (s: NodeSeason): string => {
+    if (seasonLeft(s) === 0) return t("nodeSoldOutShort");
+    if (s.open) return fill(t("nodeOnSaleUntil"), { date: dateOf(s.end) });
+    return now < s.start ? fill(t("nodeOpensOn"), { date: dateOf(s.start) }) : t("nodeEnded");
+  };
+  if (wide) {
+    return (
+      <Block title={t("nodeSeasons")} wide flush>
+        <View style={styles.tableRow}>
+          <T variant="small" color={colors.textFaint} style={{ flex: 1 }}>{t("nodeSeasonCol")}</T>
+          <T variant="small" color={colors.textFaint} style={styles.cellWide}>{t("nodePriceCol")}</T>
+          <T variant="small" color={colors.textFaint} style={{ width: 200 }}>{t("nodeSoldCol")}</T>
+          <T variant="small" color={colors.textFaint} style={{ width: 170, textAlign: "right" }}>{t("nodeStatusCol")}</T>
+        </View>
+        {sorted.map((s) => {
+          const current = s.open && seasonLeft(s) > 0;
+          const tone = current ? colors.text : colors.textSoft;
+          return (
+            <View key={s.id} style={[styles.tableRow, styles.rule]}>
+              <T variant="bodyStrong" color={tone} style={{ flex: 1 }}>{fill(t(seasonKey(s.id)), { n: String(s.id) })}</T>
+              <T variant="body" color={tone} style={[styles.cellWide, tabular]}>{usdtText(s.priceUsd)}</T>
+              <View style={{ width: 200, gap: 6, paddingRight: space.xl }}>
+                <T variant="small" color={colors.textSoft} style={tabular}>{`${countText(s.sold)} / ${countText(s.cap)}`}</T>
+                <Progress value={soldShare(s)} />
+              </View>
+              <T variant="label" color={current ? colors.primary : colors.textSoft} style={{ width: 170, textAlign: "right" }}>{status(s)}</T>
+            </View>
+          );
+        })}
+      </Block>
+    );
+  }
   return (
-    <Block title={t("nodeSeasons")} wide={wide} flush>
+    <Block title={t("nodeSeasons")} wide={false} flush>
       {sorted.map((s, i) => {
-        const left = seasonLeft(s);
-        const when = left === 0 ? t("nodeSoldOut") : s.open ? fill(t("nodeOnSaleUntil"), { date: dateOf(s.end) }) : now < s.start ? fill(t("nodeOpensOn"), { date: dateOf(s.start) }) : t("nodeEnded");
-        const current = s.open && left > 0;
+        const when = status(s);
+        const current = s.open && seasonLeft(s) > 0;
         return (
           <View key={s.id} style={[styles.pad, { gap: space.sm }, i > 0 && styles.rule]}>
             <View style={styles.line}>
@@ -825,19 +1017,15 @@ function VaultBlock({ stats, wide }: { stats: Pick<NodesStats, "vault" | "reward
   const pool = stats.rewardPool ? fill(t("nodePool"), { pool: formatToken(stats.rewardPool, 0), symbol, paid: formatToken(stats.rewardsTotal ?? "0", 0) }) : "";
   return (
     <Block title={t("nodeVault")} wide={wide} flush>
-      <View style={styles.pad}>
-        <T variant="label" color={colors.textSoft}>{fill(t("nodeVaultBody"), { symbol })}</T>
-      </View>
       <List bare>
-        <Row title="BNB" value={v ? `${formatToken(v.bnb, 4)} BNB` : "–"} />
         <Row title="USDT" value={v ? usdtText(v.usdt) : "–"} />
+        <Row title="BNB" value={v ? `${formatToken(v.bnb, 4)} BNB` : "–"} />
         {v ? <Row icon="external" title={t("viewOnBscScan")} subtitle={shortAddress(v.address)} onPress={() => open(`${walletChains.bsc.explorer}/address/${v.address}`)} chevron /> : null}
       </List>
-      {pool ? (
-        <View style={[styles.pad, styles.rule]}>
-          <T variant="bodyStrong" style={tabular}>{pool}</T>
-        </View>
-      ) : null}
+      <View style={[styles.pad, styles.rule, { gap: space.sm }]}>
+        <T variant="small" color={colors.textSoft}>{fill(t("nodeVaultBody"), { symbol })}</T>
+        {pool ? <T variant="small" color={colors.textFaint} style={tabular}>{pool}</T> : null}
+      </View>
     </Block>
   );
 }
@@ -859,28 +1047,18 @@ function OperatorsBlock({ operators, wide }: { operators: NodeOperator[] | null;
         <>
           <View style={[styles.tableRow, styles.rule]}>
             <T variant="small" color={colors.textFaint} style={{ flex: 1 }}>{t("nodeOperatorCol")}</T>
-            <T variant="small" color={colors.textFaint} style={styles.cellWide}>{t("nodeHostedCol")}</T>
-            <T variant="small" color={colors.textFaint} style={styles.cell}>{t("nodeUptime7dCol")}</T>
+            <T variant="small" color={colors.textFaint} style={wide ? styles.cellWide : styles.cellNarrow}>{t("nodeHostedCol")}</T>
+            <T variant="small" color={colors.textFaint} style={wide ? styles.cell : styles.cellNarrow}>{t("nodeUptime7dCol")}</T>
           </View>
           {list.map((o) => (
             <View key={o.server} style={[styles.tableRow, styles.rule]}>
-              <T variant="bodyStrong" numberOfLines={1} style={{ flex: 1 }}>{o.name}</T>
-              <T variant="body" style={[styles.cellWide, tabular]}>{`${countText(o.hosted)} / ${countText(o.capacity)}`}</T>
-              <T variant="body" style={[styles.cell, tabular]}>{percentText(o.uptime7d)}</T>
+              <T variant="bodyStrong" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{o.name}</T>
+              <T variant="body" style={[wide ? styles.cellWide : styles.cellNarrow, tabular]}>{wide ? `${countText(o.hosted)} / ${countText(o.capacity)}` : countText(o.hosted)}</T>
+              <T variant="body" style={[wide ? styles.cell : styles.cellNarrow, tabular]}>{percentText(o.uptime7d)}</T>
             </View>
           ))}
         </>
       )}
-    </Block>
-  );
-}
-
-/** A hint for phone users: you don't need a server, let an operator handle it. */
-function OperatorHint({ wide }: { wide: boolean }) {
-  const { t } = useApp();
-  return (
-    <Block title={t("nodeOperatorsTitle")} wide={wide}>
-      <T variant="body" color={colors.textSoft}>{t("nodeOperatorHint")}</T>
     </Block>
   );
 }
@@ -899,41 +1077,48 @@ function RunBlock({ wide }: { wide: boolean }) {
     setTimeout(() => setCopied(""), 1600);
   };
   return (
-    <Block title={t("nodeRunTitle")} wide={wide}>
-      <T variant="body" color={colors.textSoft}>{t("nodeRunBody")}</T>
-      <Segmented
-        label={t("nodeRunOs")}
-        value={os}
-        onChange={(v) => { setOs(v); setCopied(""); }}
-        options={[{ key: "linux", label: "Linux" }, { key: "windows", label: "Windows" }]}
-      />
-      <View style={styles.code}>
-        <T variant="mono" selectable style={{ flex: 1, lineHeight: 20 }}>{command}</T>
-      </View>
-      <Button size="sm" kind="secondary" icon={copied === "command" ? "check" : "copy"} title={copied === "command" ? t("copied") : t("copy")} onPress={() => void copy("command", command)} />
-      {os === "windows" ? <T variant="small" color={colors.textFaint}>{t("nodeRunWinNote")}</T> : null}
-      {me?.wallet ? (
-        <View style={{ gap: 4 }}>
-          <T variant="label" color={colors.textSoft}>{t("nodeRunWallet")}</T>
-          <View style={styles.line}>
-            <T variant="mono" selectable numberOfLines={1} style={{ flex: 1 }}>{me.wallet}</T>
-            <Button size="sm" kind="ghost" icon={copied === "wallet" ? "check" : "copy"} title={copied === "wallet" ? t("copied") : t("copy")} onPress={() => void copy("wallet", me.wallet!)} />
-          </View>
+    <Block title={t("nodeRunTitle")} wide={wide} flush>
+      <List bare>
+        <Row title={t("nodeSpecCpu")} value={t("nodeSpecCpuValue")} valueColor={colors.textSoft} />
+        <Row title={t("nodeSpecRam")} value={t("nodeSpecRamValue")} valueColor={colors.textSoft} />
+        <Row title={t("nodeSpecDisk")} value={t("nodeSpecDiskValue")} valueColor={colors.textSoft} />
+        <Row title={t("nodeSpecSoftware")} value="Docker" valueColor={colors.textSoft} />
+      </List>
+      <View style={[styles.pad, styles.rule]}>
+        <Segmented
+          label={t("nodeRunOs")}
+          value={os}
+          onChange={(v) => { setOs(v); setCopied(""); }}
+          options={[{ key: "linux", label: "Linux" }, { key: "windows", label: "Windows" }]}
+        />
+        <View style={styles.code}>
+          <T variant="mono" selectable style={styles.codeText}>{command}</T>
+          <IconButton icon={copied === "command" ? "check" : "copy"} label={copied === "command" ? t("copied") : t("copy")} onPress={() => void copy("command", command)} />
         </View>
-      ) : null}
-      <Button size="sm" kind="ghost" icon="external" title={t("nodeGuide")} onPress={() => open(GUIDE_URL)} />
+        {os === "windows" ? <T variant="small" color={colors.textFaint}>{t("nodeRunWinNote")}</T> : null}
+        {me?.wallet ? (
+          <View style={{ gap: 4 }}>
+            <T variant="label" color={colors.textSoft}>{t("nodeRunWallet")}</T>
+            <View style={[styles.code, { alignItems: "center", paddingVertical: space.sm }]}>
+              <T variant="mono" selectable numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>{me.wallet}</T>
+              <IconButton icon={copied === "wallet" ? "check" : "copy"} label={copied === "wallet" ? t("copied") : t("copy")} onPress={() => void copy("wallet", me.wallet!)} />
+            </View>
+          </View>
+        ) : null}
+        <Button size="sm" kind="secondary" icon="external" title={t("nodeGuide")} onPress={() => open(GUIDE_URL)} />
+      </View>
     </Block>
   );
 }
 
 /** One of the account's Nodes: its number, season and how it runs, its uptime and rewards today, and where to see it. */
-function NodeItem({ licence: l, links, symbol }: { licence: NodeLicence; links: { bsc: string | null; longyu: string | null }; symbol: string }) {
+function NodeItem({ licence: l, links, symbol, first }: { licence: NodeLicence; links: { bsc: string | null; longyu: string | null }; symbol: string; first?: boolean }) {
   const { t } = useApp();
   const by = runByText(l.runBy);
   const kind = t(l.kind === "free" ? "nodeKindFree" : "nodeKindPaid");
   const amount = (v: string) => `${formatToken(v, 2)} ${symbol}`;
   return (
-    <View style={[styles.pad, styles.rule, { gap: space.sm }]}>
+    <View style={[styles.pad, !first && styles.rule, { gap: space.sm }]}>
       <View style={styles.line}>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <T variant="headline" style={tabular}>{fill(t("nodeNumber"), { n: String(l.tokenId) })}</T>
@@ -950,6 +1135,38 @@ function NodeItem({ licence: l, links, symbol }: { licence: NodeLicence; links: 
         {links.bsc ? <Button size="sm" kind="ghost" icon="external" title={t("viewOnBscScan")} onPress={() => open(links.bsc)} /> : null}
         {links.longyu ? <Button size="sm" kind="ghost" icon="external" title={t("viewOnLongyuScan")} onPress={() => open(links.longyu)} /> : <T variant="small" color={colors.textFaint}>{t("nodeMirrorSoon")}</T>}
       </View>
+    </View>
+  );
+}
+
+/** A command on one line in a code box, with its copy button. */
+function CommandLine({ label, command }: { label: string; command: string }) {
+  const { t } = useApp();
+  const [copied, setCopied] = useState(false);
+  return (
+    <View style={{ gap: 4 }}>
+      <T variant="small" color={colors.textSoft}>{label}</T>
+      <View style={styles.code}>
+        <T variant="mono" selectable style={styles.codeText}>{command}</T>
+        <IconButton
+          icon={copied ? "check" : "copy"}
+          label={copied ? t("copied") : t("copy")}
+          onPress={() => void Clipboard.setStringAsync(command).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); })}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** What to paste on a server that stopped reporting or runs old node software: one command updates it for good. */
+function FixServer({ offline }: { offline: boolean }) {
+  const { t } = useApp();
+  return (
+    <View style={[styles.pad, styles.rule, offline ? styles.fixOffline : styles.fix]}>
+      <T variant="bodyStrong" color={offline ? colors.danger : colors.text}>{t(offline ? "nodeFixOffline" : "nodeFixUpdate")}</T>
+      <T variant="label" color={colors.textSoft}>{t("nodeFixBody")}</T>
+      <CommandLine label="Linux" command={INSTALL_COMMAND} />
+      <CommandLine label="Windows" command={INSTALL_COMMAND_WIN} />
     </View>
   );
 }
@@ -1011,7 +1228,9 @@ function ServerBlock({ node, now, wide, busy, onApprove, onRevoke, onHosting }: 
           <T variant="small" color={colors.textFaint}>{t("nodeUptimeRule")}</T>
         </View>
       </View>
+      {state === "offline" || agentOutdated(node.version) ? <FixServer offline={state === "offline"} /> : null}
       <List bare>
+        <Row title={t("nodeRunningFor")} value={agoText(now, node.firstSeen) ?? "< 1m"} valueColor={colors.textSoft} />
         <Row title={t("nodeLastProof")} value={last} valueColor={colors.textSoft} />
         <Row title={t("nodeServerAddress")} right={<T variant="mono" color={colors.textSoft}>{shortAddress(node.address)}</T>} />
         {node.version ? <Row title={t("nodeVersion")} value={node.version} valueColor={colors.textSoft} /> : null}
@@ -1059,8 +1278,17 @@ const styles = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   stepper: { flexDirection: "row", alignItems: "center", gap: space.md },
   count: { minWidth: 36, textAlign: "center" },
-  tableRow: { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.lg, paddingVertical: 12 },
-  cellWide: { width: 92, textAlign: "right" },
+  tableRow: { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.xl, paddingVertical: 14 },
+  cellWide: { width: 110, textAlign: "right" },
   cell: { width: 84, textAlign: "right" },
+  cellLinks: { width: 124 },
+  cellNarrow: { width: 64, textAlign: "right" },
+  fix: { backgroundColor: tones.primary.bg },
+  fixOffline: { backgroundColor: tones.danger.bg },
+  // A command has long words (the repository's address): it breaks anywhere rather than widen the page.
+  codeText: { flex: 1, minWidth: 0, lineHeight: 20, ...({ wordBreak: "break-all" } as object) },
+  heroWide: { flexDirection: "row", alignItems: "center", gap: 48, paddingHorizontal: 40, paddingVertical: 36 },
+  heroPhone: { gap: space.xl, padding: space.xl },
+  heroSide: { gap: space.md, padding: space.xl, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.bg },
   code: { flexDirection: "row", borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surfaceHigh, paddingHorizontal: space.md, paddingVertical: space.md },
 });

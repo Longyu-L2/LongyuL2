@@ -24,6 +24,7 @@ import { registerHealth } from "./modules/health.ts";
 import { registerTokenLogos } from "./modules/token-logos.ts";
 import { registerGenesis } from "./modules/genesis.ts";
 import { registerNodes } from "./modules/nodes.ts";
+import { registerNodeChat } from "./modules/node-chat.ts";
 
 /**
  * What is logged about a request: Fastify's usual fields, except that the sign-in callback's query
@@ -152,6 +153,7 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean; rateLimit?:
   registerTokenLogos(app, deps);
   registerGenesis(app, deps);
   registerNodes(app, deps);
+  registerNodeChat(app, deps);
   registerAdminConsole(app);
   return app;
 }

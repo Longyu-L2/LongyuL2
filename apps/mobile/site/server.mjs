@@ -97,6 +97,15 @@ export function lightOnly(html) {
 
 const escapeAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+export function injectChat(html, apiUrl) {
+  if (!apiUrl) return html;
+  const text = html.toString("utf8");
+  const at = text.lastIndexOf("</body>");
+  if (at < 0) return html;
+  const tag = `<script src="/chat-widget.js" data-api="${escapeAttr(apiUrl)}"></script>`;
+  return Buffer.from(`${text.slice(0, at)}${tag}${text.slice(at)}`);
+}
+
 /**
  * The page's card when a link to it is shared (X, Telegram, WhatsApp read these): its title, words and
  * the invite image (public/invite.png, 1200 by 630). Written only with SITE_URL, the site's address.
@@ -136,10 +145,10 @@ const etagOf = (body) => `"${createHash("sha256").update(body).digest("base64url
  * Prepares what is served. `files` maps each built file's path ("index.html", "_expo/static/js/web/x.js")
  * to its bytes; `downloads` maps the names in downloads/ to theirs (only an .apk is served).
  */
-export function loadSite(files, downloads = new Map(), siteUrl = null) {
+export function loadSite(files, downloads = new Map(), siteUrl = null, apiUrl = null) {
   const site = new Map();
   for (const [name, built] of files) {
-    const body = name === "index.html" ? shareTags(lightOnly(built), siteUrl) : built;
+    const body = name === "index.html" ? injectChat(shareTags(lightOnly(built), siteUrl), apiUrl) : built;
     const ext = name.split(".").pop();
     if (!Object.hasOwn(TYPES, ext)) throw new Error(`the build holds a file of an unknown type: ${name}`);
     site.set(`/${name}`, {
@@ -294,7 +303,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   built.delete("metadata.json");
   const siteUrl = process.env.SITE_URL?.trim() || null;
   if (siteUrl !== null && !/^https:\/\/[a-z0-9.-]+\/?$/.test(siteUrl)) throw new Error("SITE_URL must be the site's https address");
-  const site = loadSite(built, readTree(fileURLToPath(new URL("./downloads", import.meta.url))), siteUrl);
+  const chatWidget = fileURLToPath(new URL("./chat-widget.js", import.meta.url));
+  try { built.set("chat-widget.js", readFileSync(chatWidget)); } catch { /* chat widget not present: skip */ }
+  const site = loadSite(built, readTree(fileURLToPath(new URL("./downloads", import.meta.url))), siteUrl, process.env.EXPO_PUBLIC_API_URL);
   const server = createServer(createHandler(site, policy, originSecret, movedTo));
   // Limits on receiving a request; sending the answer (the app's download can be slow) has none.
   server.headersTimeout = 10_000;

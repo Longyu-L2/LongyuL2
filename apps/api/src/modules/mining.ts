@@ -446,14 +446,22 @@ export function registerMining(app: FastifyInstance, deps: Deps): void {
       rootsNow(deps),
     ]);
     if (!wallet) throw forbidden("wallet_required");
-    const [rewards, claims] = await Promise.all([
+    // Node rewards are part of these figures only once they are claimed with mining.
+    const claimable = deps.config.NODE_REWARDS_CLAIMABLE;
+    const sum = (sql: string) => (claimable ? deps.db.query<{ s: string }>(sql, [auth.userId]).then((r) => toBig(r.rows[0]?.s ?? "0")) : Promise.resolve(0n));
+    const [rewards, claims, nodeSettled, opSettled] = await Promise.all([
       rewardsOf(deps, user, wallet.address, roots),
       deps.db.query(
         "SELECT id, status, cumulative, tx_hash, created_at FROM claims WHERE address = $1 ORDER BY created_at DESC LIMIT 20",
         [wallet.address],
       ),
+      sum("SELECT COALESCE(sum(owner_reward), 0)::text AS s FROM node_days WHERE user_id = $1"),
+      sum("SELECT COALESCE(sum(reward), 0)::text AS s FROM node_day_operators WHERE user_id = $1"),
     ]);
-    return { address: wallet.address, activeRootDay: roots.active?.day ?? null, ...rewards, claims: claims.rows, restricted: isRestricted(deps, user) };
+    return {
+      address: wallet.address, activeRootDay: roots.active?.day ?? null, ...rewards, claims: claims.rows, restricted: isRestricted(deps, user),
+      ...(claimable ? { nodeRewards: { settled: (nodeSettled + opSettled).toString() } } : {}),
+    };
   });
 
   /** Public: the proof anyone needs to claim directly from the contract, even without LONGYU. */

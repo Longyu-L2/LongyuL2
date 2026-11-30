@@ -19,8 +19,10 @@ export type ProofBody = {
   sync: { l1Head: number; safeL2: number; unsafeL2: number };
 };
 
+export type SyncReport = { l1Head: number; safeL2: number; unsafeL2: number };
+
 export type Api = {
-  hello(): Promise<HelloAnswer>;
+  hello(sync?: SyncReport): Promise<HelloAnswer>;
   challenge(): Promise<Challenge>;
   proof(body: ProofBody): Promise<ProofAnswer>;
   /** The API's clock minus this server's, in seconds, as last measured (0 until then). */
@@ -130,7 +132,7 @@ export function apiClient(opts: ApiOptions): Api {
   }
 
   return {
-    hello: () => send("hello", { owner: opts.owner, version: opts.version }, HelloSchema),
+    hello: (sync?) => send("hello", { owner: opts.owner, version: opts.version, ...(sync ? { sync } : {}) }, HelloSchema),
     challenge: () => send("challenge", {}, ChallengeSchema),
     proof: (p) => send("proof", { ...p }, ProofAnswerSchema),
     clockOffsetSeconds: () => Math.round(offsetMs / 1000),

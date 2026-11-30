@@ -358,6 +358,8 @@ export default defineRailway(() => {
       // Vault and ops addresses shown, the boost and Node reward rules, the free and discount lists, community
       // operators, and the Node mirror on LONGYU. The signing keys are on the signer service.
       NODES_ENABLED: preserve(),
+      // true once the mining distributor's per-user bound covers Node rewards: they are then claimed with mining.
+      NODE_REWARDS_CLAIMABLE: preserve(),
       NODE_SALE_ADDRESS: preserve(),
       NODE_SALE_CHAIN_ID: preserve(),
       NODE_LICENCE_ADDRESS: preserve(),

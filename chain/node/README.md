@@ -12,9 +12,8 @@ has everything that server needs, started with one command.
   your server answers with a proof from its own copy of the chain. The proof is checked against the
   chain itself, so only a server that really holds the chain can give it. Each five-minute slot with
   an accepted proof counts as up.
-- **Your Node earns by that uptime.** A day at 90% uptime or more counts in full, between 50% and 90%
-  in part, under 50% not at all. Your Node's rewards for the day, and the double mining it gives you,
-  follow that.
+- **Your Node earns by that uptime.** Rewards are proportional to your server's uptime that day.
+  More uptime means more reward. Your Node's rewards and the double mining it gives you follow that.
 
 The server runs three programs in Docker:
 
@@ -185,9 +184,37 @@ LONGYU, and only one of them is ever counted. On the new server, after `git clon
 `node-key.backup` into `LongyuL2/chain/node/`, then run `sh chain/node/install.sh`: it takes the key
 into `.env` (as `NODE_KEY`). Delete `node-key.backup` once the new server runs.
 
-A new server rebuilds the chain from BSC. To skip that, you can copy the chain over while op-geth
-is stopped on both sides (the volume is `longyu-node_geth-data`), with any tool you use to copy
-Docker volumes.
+A new server rebuilds the chain from BSC. To skip that, use a snapshot (see below).
+
+## Start from a snapshot
+
+A snapshot is a compressed copy of the chain at a point in time. Starting from one takes minutes
+instead of the hours a full sync needs; the server catches up the remaining blocks itself.
+
+### Use a snapshot
+
+Set `SNAPSHOT_URL` in `chain/node/.env` before the first start:
+
+```sh
+SNAPSHOT_URL=https://snapshots.longyu.network/mainnet-latest.tar.zst
+```
+
+Then start the server as usual (`docker compose up -d`). op-geth downloads the snapshot once,
+extracts it, and picks up from there. The URL is ignored on every start after the first.
+
+### Export a snapshot from your server
+
+If you run a server and want to share its chain (for another server of your own, or to host
+the snapshot for others):
+
+```sh
+cd LongyuL2/chain/node
+docker compose stop op-geth        # flush the state to disk
+sh snapshot-export.sh               # creates longyu-snapshot-YYYYMMDD.tar.zst
+docker compose start op-geth        # back online
+```
+
+Upload the file to any HTTPS host and give the URL as `SNAPSHOT_URL`.
 
 ## Host Nodes for others
 

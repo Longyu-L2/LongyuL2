@@ -39,6 +39,12 @@ export const ConfigSchema = z.object({
    * block and L1_RPC_URL (BSC, with eth_getLogs).
    */
   NODES_ENABLED: bool,
+  /**
+   * Node owner rewards and operator fees join the daily mining root and are claimed with mining. Only
+   * once the mining distributor's per-user bound covers them (10,100 LONG a day); off, they are counted
+   * per Node and paid at the TGE.
+   */
+  NODE_REWARDS_CLAIMABLE: bool,
   NODE_SALE_ADDRESS: address.optional(),
   NODE_LICENCE_ADDRESS: address.optional(),
   /** The chain the sale is on: BNB Smart Chain (56), the only one allowed in production; another id points at a local chain. */
@@ -49,13 +55,12 @@ export const ConfigSchema = z.object({
   /** Signs Node passes (development only; refused in production like the other raw keys). With SIGNER_URL it is the signer's. */
   NODE_PASS_SIGNER_KEY: privateKey.optional(),
   /**
-   * The boost a Node adds to its holder's mining on a day, in bps: all of it at NODE_FULL_UPTIME_BPS
-   * uptime or more, in proportion down to NODE_MIN_UPTIME_BPS, nothing below. The reward rules' boost
-   * cap still applies.
+   * The boost a Node adds to its holder's mining on a day, in bps: proportional to the day's uptime,
+   * full at NODE_FULL_UPTIME_BPS, nothing only at zero. The reward rules' boost cap still applies.
    */
   NODE_BOOST_BPS: z.coerce.number().int().min(0).max(10_000).default(10_000),
-  NODE_FULL_UPTIME_BPS: z.coerce.number().int().min(1).max(10_000).default(9_000),
-  NODE_MIN_UPTIME_BPS: z.coerce.number().int().min(0).max(10_000).default(5_000),
+  NODE_FULL_UPTIME_BPS: z.coerce.number().int().min(1).max(10_000).default(10_000),
+  NODE_MIN_UPTIME_BPS: z.coerce.number().int().min(0).max(10_000).default(0),
   /** One proof slot, in seconds; a day holds a whole number of them. */
   NODE_SLOT_SECONDS: z.coerce.number().int().min(60).max(3_600).refine((v) => 86_400 % v === 0, "a number of seconds that divides a day").default(300),
   /** How far behind LONGYU's safe head a proof's block may be (2,400 blocks: 10 minutes). */
@@ -391,6 +396,9 @@ export const ConfigSchema = z.object({
   GOOGLE_SERVICE_ACCOUNT_JSON: z.string().optional(),
   APPLE_TEAM_ID: z.string().optional(),
   APPLE_BUNDLE_ID: z.string().default("app.longyu.mine"),
+  /** The Node support chat's service key (optional; without it the chat endpoint is not registered). */
+  SUPPORT_CHAT_KEY: z.string().min(10).optional(),
+
   /** Accept "dev:<nonce>" attestation tokens. Refused in production. */
   ALLOW_DEV_ATTESTATION: bool,
   /** Enable the development identity-verification provider. Refused in production. */

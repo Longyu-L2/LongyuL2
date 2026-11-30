@@ -86,6 +86,8 @@ export interface SettleInput {
    * pending rewards and verified status, moves to the new address. Totals do not change.
    */
   rebind?: readonly { from: Address; to: Address }[];
+  /** Rewards from outside the mining engine (Node owner rewards, operator fees) added after mining. */
+  extras?: readonly { account: Address; amount: bigint }[];
   pendingExpiryDays?: bigint;
 }
 
@@ -104,6 +106,8 @@ export interface SettleStats {
   reserved: bigint;
   forfeitedAccounts: number;
   leaves: number;
+  /** Extra rewards (Node rewards) added to the ledger alongside mining. */
+  extras: bigint;
   /** Inconsistencies that were repaired instead of halting settlement; each needs a look. */
   alerts: string[];
 }
@@ -276,6 +280,20 @@ export function settleDay(prev: LedgerState, input: SettleInput): SettleOutput {
     }
   }
 
+  // 4b. Extra rewards (Node owner rewards, operator fees). They always join the backlog, so step 6
+  // releases them only within the budget, the growth cap and the per-user bound: they wait rather
+  // than halt settlement.
+  let extrasTotal = 0n;
+  for (const r of input.extras ?? []) {
+    if (r.amount === 0n) continue;
+    const a = account(accounts, r.account);
+    if (a.frozen) continue;
+    earned.push({ account: r.account, amount: r.amount });
+    a.pending.push({ day, amount: r.amount });
+    toPending += r.amount;
+    extrasTotal += r.amount;
+  }
+
   // 5. Expire old pending rewards of accounts that never verified.
   let expired = 0n;
   for (const a of accounts.values()) {
@@ -308,6 +326,7 @@ export function settleDay(prev: LedgerState, input: SettleInput): SettleOutput {
     if (a.verified && !a.frozen) for (const p of a.pending) backlog.push({ addr, a, p });
   }
   backlog.sort((x, y) => (x.p.day !== y.p.day ? (x.p.day < y.p.day ? -1 : 1) : x.addr < y.addr ? -1 : 1));
+  const userBound = chain.maxRewardPerDay * (day + 1n);
   let backlogReleased = 0n;
   let blocked = false;
   const released = new Set<PendingReward>();
@@ -316,6 +335,8 @@ export function settleDay(prev: LedgerState, input: SettleInput): SettleOutput {
       blocked = true; // strict first-in, first-out: nothing jumps the queue
       continue;
     }
+    // Above the contract's per-user bound the claim would be refused: it waits for the bound to grow.
+    if (a.cumulative + p.amount > userBound) continue;
     a.cumulative += p.amount;
     total += p.amount;
     backlogReleased += p.amount;
@@ -328,7 +349,6 @@ export function settleDay(prev: LedgerState, input: SettleInput): SettleOutput {
   }
 
   // 7. Safety checks that mirror the contract.
-  const userBound = chain.maxRewardPerDay * (day + 1n);
   let totalClaimed = 0n;
   for (const [addr, a] of accounts) {
     if (a.cumulative > userBound) throw new Error(`${addr} entitlement ${a.cumulative} above per-user bound`);
@@ -362,6 +382,7 @@ export function settleDay(prev: LedgerState, input: SettleInput): SettleOutput {
     reserved,
     forfeitedAccounts: input.forfeit.length,
     leaves: entries.length,
+    extras: extrasTotal,
     alerts,
   };
   const dataJson = canonicalJson({

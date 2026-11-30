@@ -19,7 +19,7 @@ import { Pearl, type PearlState } from "@/components/Pearl";
 import { PulseCheck } from "@/components/PulseCheck";
 import { UpdateNotice } from "@/components/UpdateNotice";
 import { TASKS_PATH, Tasks } from "@/components/Tasks";
-import { LiveAmount, LiveFigure, RewardBar, RewardLine } from "@/components/Rewards";
+import { LiveAmount, LiveFigure, RewardBar, RewardBreakdown, RewardLine } from "@/components/Rewards";
 import { FreeBoost, bonusesOffered, type Bonuses } from "@/components/FreeBoost";
 import { checkChain, solvePuzzle, type RootParts } from "@/lib/chain-work";
 import { MAINNET } from "@/lib/variant";
@@ -251,9 +251,7 @@ export default function MineScreen() {
   const verify = network?.verificationOpen && me && me.tier < 2 ? <Callout icon="shield" title={t("verifyIdentity")} body={t("verifyBody")} onPress={() => router.push("/profile")} /> : null;
   const nodeSaid = nodes?.enabled ? nodeSummary(nodes, Math.floor(now)) : null;
   const nodeRow = nodeSaid ? (
-    <List>
-      <Row icon="server" title={t("nodeTitle")} subtitle={fill(t(nodeSaid.key), { amount: String(NODE_DAILY_REWARD), symbol, ...nodeSaid.vars })} onPress={() => router.push("/node")} chevron />
-    </List>
+    <Callout icon="server" title={t("nodeTitle")} body={fill(t(nodeSaid.key), { amount: String(NODE_DAILY_REWARD), symbol, ...nodeSaid.vars })} onPress={() => router.push("/node")} />
   ) : null;
   const pulseCheck = (
     <PulseCheck
@@ -283,6 +281,7 @@ export default function MineScreen() {
             <T variant="label" color={colors.textSoft}>{t("mined")}</T>
             <LiveFigure part="earned" unit={symbol} size="display" />
           </View>
+          <RewardBreakdown unit={symbol} />
           <RewardBar />
           <View style={{ gap: space.sm }}>
             <RewardLine part="claimable" label={t("available")} />
@@ -345,6 +344,7 @@ export default function MineScreen() {
 
         <UpdateNotice />
         {verify}
+        {nodeRow}
 
         {roomy ? (
           <Columns stretch>
@@ -361,8 +361,6 @@ export default function MineScreen() {
             </Col>
           </Columns>
         )}
-
-        {nodeRow}
 
         <Tasks panel />
 
@@ -384,9 +382,9 @@ export default function MineScreen() {
         <Col>
           <Metrics columns={metrics.length === 3 ? 3 : 2} items={metrics} />
 
-          {bonuses ? <FreeBoost bonuses={bonuses} /> : null}
-
           {nodeRow}
+
+          {bonuses ? <FreeBoost bonuses={bonuses} /> : null}
 
           {status?.balances ? (
             <Section title={t("rewards")}>
@@ -395,6 +393,7 @@ export default function MineScreen() {
                 <Row title={t("available")} right={<LiveAmount part="claimable" unit={symbol} />} onPress={() => router.push("/wallet")} chevron />
                 <Row title={t("pending")} right={<LiveAmount part="pending" unit={symbol} color={colors.textSoft} />} />
               </List>
+              <RewardBreakdown unit={symbol} />
             </Section>
           ) : null}
 

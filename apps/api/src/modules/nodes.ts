@@ -358,7 +358,7 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
     const owners = [...new Set([wallet, ...licences.map((l) => getAddress(l.wallet))])];
     const nodes = (await deps.db.query<{
       address: string; status: "pending" | "active" | "revoked"; version: string | null; first_seen: bigint; last_seen: bigint | null; last_proof_at: bigint | null;
-      hosting: boolean; hosting_name: string | null; sync: string | null;
+      hosting: boolean; hosting_name: string | null; sync: unknown;
     }>(
       `SELECT address, status, version, first_seen, last_seen, last_proof_at, hosting, hosting_name, sync FROM nodes
        WHERE user_id = $1 OR owner_wallet = ANY($2::text[]) ORDER BY first_seen DESC LIMIT 20`,
@@ -404,7 +404,8 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
         address: n.address, status: n.status, version: n.version, firstSeen: Number(n.first_seen), lastSeen: num(n.last_seen),
         lastProofAt: num(n.last_proof_at), uptimeToday: uptime.get(n.address) ?? 0,
         hosting: n.hosting, hostingName: n.hosting_name, hosted: load.get(n.address)!.hosted, capacity: deps.config.NODE_OPERATOR_MAX,
-        listed: listed.has(n.address), sync: n.sync ? JSON.parse(n.sync) : null,
+        // JSONB comes back parsed; a string only from a driver that leaves it as text.
+        listed: listed.has(n.address), sync: typeof n.sync === "string" ? JSON.parse(n.sync) : (n.sync ?? null),
       })),
       // Double mining is one for the account, however many of its Nodes are up: the best of them.
       boostTodayBps: deps.config.NODES_ENABLED ? figures.reduce((m, f) => Math.max(m, f.boostBps), 0) : 0,
@@ -676,7 +677,7 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
     }
     if (!existing) {
       await deps.db.query(
-        `INSERT INTO nodes (address, owner_wallet, user_id, status, version, first_seen, last_seen, sync) VALUES ($1,$2,$3,'pending',$4,$5,$5,COALESCE($6::jsonb, sync))
+        `INSERT INTO nodes (address, owner_wallet, user_id, status, version, first_seen, last_seen, sync) VALUES ($1,$2,$3,'pending',$4,$5,$5,$6::jsonb)
          ON CONFLICT (address) DO UPDATE SET version = $4, last_seen = $5, sync = COALESCE($6::jsonb, nodes.sync)`,
         [node, owner, accountId, b.version, now, helloSync],
       );

@@ -156,6 +156,17 @@ export const INSTALL_COMMAND = "git clone https://github.com/Longyu-L2/LongyuL2.
 export const INSTALL_COMMAND_WIN = "git clone https://github.com/Longyu-L2/LongyuL2.git 2>nul & cd LongyuL2 & git pull & chain\\node\\install.bat";
 export const GUIDE_URL = "https://github.com/Longyu-L2/LongyuL2/blob/main/chain/node/README.md";
 
+/** The node software that keeps reporting through any trouble and updates itself. */
+export const AGENT_LATEST = "0.2.0";
+/** A server on node software older than AGENT_LATEST (or that never said which). */
+export function agentOutdated(version: string | null): boolean {
+  const parts = (v: string) => v.split(".").map((x) => Number.parseInt(x, 10) || 0);
+  if (!version) return true;
+  const [a, b] = [parts(version), parts(AGENT_LATEST)];
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
+  return false;
+}
+
 // ------------------------------------------------------------------ seasons and prices
 
 /** The season on sale now, as the API says: the first one open. */
@@ -294,7 +305,7 @@ export type ServerState = "pending" | "online" | "syncing" | "offline" | "revoke
 export function serverState(n: NodeServer, now: number): ServerState {
   if (n.status !== "active") return n.status;
   if (n.lastProofAt !== null && now - n.lastProofAt <= ONLINE_SECONDS) return "online";
-  if (n.lastSeen !== null && now - n.lastSeen <= ONLINE_SECONDS) return "online";
+  if (n.lastSeen !== null && now - n.lastSeen <= ONLINE_SECONDS) return n.lastProofAt === null ? "syncing" : "online";
   return "offline";
 }
 

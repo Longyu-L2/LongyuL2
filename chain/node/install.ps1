@@ -135,6 +135,14 @@ Say "Building and starting the node (the first build downloads and builds three 
 docker compose up -d --build
 Say ""
 
+# ---- Updates: every 6 hours the server takes the latest node software and restarts anything stopped.
+$updater = Join-Path (Get-Location) "update.ps1"
+$action = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$updater`""
+schtasks /Create /F /SC HOURLY /MO 6 /TN "LONGYU Node update" /TR $action *> $null
+if ($LASTEXITCODE -eq 0) { Say "Automatic updates: on (every 6 hours; the log is update.log in this folder)." }
+else { Say "Warning: automatic updates could not be scheduled. Update by hand with: powershell -ExecutionPolicy Bypass -File `"$updater`"" }
+Say ""
+
 # The agent makes this server's node key on its first start; its address is what you approve.
 $envNow = Get-Content .env -Raw
 $port = ($envNow | Select-String "^STATUS_PORT=(\d+)" -AllMatches).Matches | ForEach-Object { $_.Groups[1].Value.Trim() } | Select-Object -Last 1

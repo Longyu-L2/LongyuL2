@@ -130,6 +130,18 @@ say "Building and starting the node (the first build downloads and builds three 
 docker compose up -d --build
 say ""
 
+# ---- Updates: every 6 hours the server takes the latest node software and restarts anything stopped.
+here=$(pwd)
+if command -v crontab >/dev/null 2>&1; then
+  minute=$(( $(od -An -N1 -tu1 /dev/urandom | tr -d ' ') % 60 ))
+  line="$minute */6 * * * cd '$here' && sh update.sh >> '$here/update.log' 2>&1 # longyu-node-update"
+  { crontab -l 2>/dev/null | grep -v 'longyu-node-update' || true; printf '%s\n' "$line"; } | crontab -
+  say "Automatic updates: on (every 6 hours; the log is $here/update.log)."
+else
+  warn "cron is not installed, so this server will not update by itself. Install it (on Ubuntu: sudo apt install cron), then run this again; until then update by hand with: sh $here/update.sh"
+fi
+say ""
+
 # The agent makes this server's node key on its first start; its address is what you approve.
 port=$(sed -n 's/^STATUS_PORT=//p' .env | tail -n 1 | tr -d '[:space:]')
 port="${port:-9090}"

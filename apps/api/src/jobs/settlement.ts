@@ -172,6 +172,41 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
     ),
   );
 
+  // Node owner rewards and operator fees: each one's wallet pays the same way as mining.
+  const nodeUserIds = new Set<string>();
+  for (const l of deps.config.NODE_REWARDS_CLAIMABLE ? nodeDays.licences : []) {
+    if (l.userId) nodeUserIds.add(l.userId);
+    for (const o of l.operators) if (o.userId) nodeUserIds.add(o.userId);
+  }
+  // Banned or restricted accounts earn nothing here either. An account at the entitled tier counts as
+  // verified even if it never mined, so its Node rewards are released rather than left to expire.
+  const nodeWallets = new Map<string, Address>();
+  if (nodeUserIds.size > 0) {
+    const wRows = (await deps.db.query<{ user_id: string; address: string; tier: number }>(
+      `SELECT w.user_id, w.address, u.tier FROM wallets w JOIN users u ON u.id = w.user_id
+       WHERE w.user_id = ANY($1::uuid[]) AND NOT u.banned AND u.restricted_at IS NULL`,
+      [[...nodeUserIds]],
+    )).rows;
+    for (const w of wRows) {
+      const address = payee(getAddress(w.address));
+      nodeWallets.set(w.user_id, address);
+      if (w.tier >= deps.rewards.entitledFromTier) verifiedToday.push(address);
+    }
+  }
+  const extras: { account: Address; amount: bigint }[] = [];
+  for (const l of nodeDays.licences) {
+    if (l.ownerReward > 0n && l.userId) {
+      const w = nodeWallets.get(l.userId);
+      if (w) extras.push({ account: w, amount: l.ownerReward });
+    }
+    for (const o of l.operators) {
+      if (o.reward > 0n && o.userId) {
+        const w = nodeWallets.get(o.userId);
+        if (w) extras.push({ account: w, amount: o.reward });
+      }
+    }
+  }
+
   const out = settleDay(ledger, {
     day,
     schedule: deps.schedule,
@@ -189,6 +224,7 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
     verifiedToday,
     forfeit,
     rebind,
+    extras,
   });
 
   const filePath = rootFilePath(day, out.dataHash);
@@ -232,7 +268,7 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
       });
       await q.query(`INSERT INTO mining_rewards (user_id, day, amount) VALUES ${values.join(",")} ON CONFLICT DO NOTHING`, params);
     }
-    // What each Node earned that day. Its reward is accounted here only: it is in no mining root.
+    // What each Node earned that day, recorded per-token for the Node screen's breakdown.
     await recordNodeDays(q, day, nodeDays.licences, minedUsers);
     // Keep proofs for every root that is or may become claimable; drop older ones.
     const keepFrom = liveDays.length ? liveDays.reduce((a, b) => (a < b ? a : b)) : day;

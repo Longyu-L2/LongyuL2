@@ -40,18 +40,17 @@ This document is the design: what each part does, the numbers, and how the parts
   one week; Season 3 from L+14 days for one week; Season 4 from about L+60 days for 30 days. Nodes a
   season leaves unsold are freed for the next one (`endSeason`).
   A season's price never changes once it has started.
-- Node reward: +100% mining (10,000 bps of boost) for a day with 90% uptime or more; between 50% and
-  90%, in proportion (uptime / 90%); under 50%, nothing. The boost goes through the reward engine
-  like every other boost: it raises a miner's share of the fixed daily budget and never creates LONG.
-  The engine's boost cap still applies.
+- Node reward: +100% mining (10,000 bps of boost), proportional to the day's uptime. The boost goes
+  through the reward engine like every other boost: it raises a miner's share of the fixed daily
+  budget and never creates LONG. The engine's boost cap still applies.
 
 ### Node rewards
 
 On top of double mining, every Node earns its own LONG for the work its server does, whether or not
 the owner opens the app that day.
 
-- 500 LONG a day per Node, by the same uptime rule as the boost (full at 90% uptime or more, in
-  proportion from 50% to 90%, nothing under 50%). Counted per mining day by the API and shown in the app.
+- 500 LONG a day per Node, proportional to the day's uptime (same rule as the boost). Counted per
+  mining day by the API and shown in the app.
 - Paid from a Node reward pool of 1,000,000,000 LONG (10% of the supply), created once at the TGE from
   the part of the 10 billion that mining does not use, and claimed then with a proof, like mining.
   All LONG is locked until the TGE anyway, so this changes nothing for a holder's timing.

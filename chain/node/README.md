@@ -196,7 +196,7 @@ instead of the hours a full sync needs; the server catches up the remaining bloc
 Set `SNAPSHOT_URL` in `chain/node/.env` before the first start:
 
 ```sh
-SNAPSHOT_URL=https://snapshots.longyu.network/mainnet-latest.tar.zst
+SNAPSHOT_URL=https://api.longyu.network/v1/node-snapshot
 ```
 
 Then start the server as usual (`docker compose up -d`). op-geth downloads the snapshot once,
@@ -257,7 +257,7 @@ You can use an endpoint of your own: a keyed plan from a BSC provider, or your o
 ```sh
 L1_RPC_URL=https://your-bsc-endpoint.example/your-key
 L1_RPC_RATE_LIMIT=100     # requests a second your plan allows
-L1_RPC_KIND=              # blank for most; some providers need theirs (alchemy, quicknode, erigon ...)
+L1_RPC_KIND=              # blank = standard; only some providers need theirs (alchemy, quicknode, erigon ...)
 ```
 
 Then apply it with `docker compose up -d`. The endpoint must be for BSC mainnet (chain 56).
@@ -306,7 +306,7 @@ All in `chain/node/.env`, explained in [.env.example](.env.example). After a cha
 | `L1_RPC_URL` | BNB Chain's public endpoint | The BSC endpoint op-node reads from. |
 | `L1_RPC_RATE_LIMIT` | 28 | Requests a second op-node may send it. |
 | `L1_RPC_MAX_CACHE_SIZE` | 3000 | BSC blocks op-node keeps in memory while catching up. Raise it only on a server with more than 8 GB of memory. |
-| `L1_RPC_KIND` | blank | Only for providers that need it. |
+| `L1_RPC_KIND` | standard | How BSC receipts are read: a whole block in one call. Change only for a provider that needs it. |
 | `GETH_CACHE_MB` | 2048 | op-geth's memory cache; 4096 with 16 GB of memory or more. |
 | `STATUS_PORT` | 9090 | The status page's port on 127.0.0.1. |
 | `NODE_KEY` | blank | Blank: the key the agent made on first start. Set it only to bring a key from another server. |

@@ -45,6 +45,15 @@ export const ConfigSchema = z.object({
    * per Node and paid at the TGE.
    */
   NODE_REWARDS_CLAIMABLE: bool,
+  /**
+   * The chain snapshot new Node servers start from: an object in an S3-compatible bucket (R2), handed out
+   * by GET /v1/node-snapshot as a link signed for an hour. Without the endpoint and keys there is none.
+   */
+  SNAPSHOT_S3_ENDPOINT: z.string().url().optional(),
+  SNAPSHOT_S3_BUCKET: z.string().default("longyu-snapshots"),
+  SNAPSHOT_S3_KEY_ID: z.string().min(8).optional(),
+  SNAPSHOT_S3_SECRET: z.string().min(16).optional(),
+  SNAPSHOT_OBJECT: z.string().default("mainnet-latest.tar.zst"),
   NODE_SALE_ADDRESS: address.optional(),
   NODE_LICENCE_ADDRESS: address.optional(),
   /** The chain the sale is on: BNB Smart Chain (56), the only one allowed in production; another id points at a local chain. */

@@ -63,6 +63,8 @@ export default defineRailway(() => {
       RESET_CHAIN_FOR_GENESIS: preserve(),
       // A chain snapshot an empty datadir starts from (Node servers use it; Railway's own op-geth never does).
       SNAPSHOT_URL: preserve(),
+      // Set once on a verifier to export a snapshot for Node servers (with RCLONE_CONFIG_R2_*), then removed.
+      SNAPSHOT_EXPORT_TO: preserve(),
     },
   });
 
@@ -383,6 +385,12 @@ export default defineRailway(() => {
       NODE_LIST_AFTER_DAYS: preserve(),
       // The Node support chat's service key; without it there is no chat endpoint.
       SUPPORT_CHAT_KEY: preserve(),
+      // The chain snapshot for new Node servers (R2), handed out signed by GET /v1/node-snapshot.
+      SNAPSHOT_S3_ENDPOINT: preserve(),
+      SNAPSHOT_S3_BUCKET: preserve(),
+      SNAPSHOT_S3_KEY_ID: preserve(),
+      SNAPSHOT_S3_SECRET: preserve(),
+      SNAPSHOT_OBJECT: preserve(),
       NODE_OPERATOR_FEE_BPS: preserve(),
       NODE_MIRROR_ADDRESS: preserve(),
       // Not read by the API. Declared so that an apply leaves the variable as it is.

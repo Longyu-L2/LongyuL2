@@ -13,6 +13,7 @@ import { assertCountryAllowed, authenticate, clientIp, currentDay, loadUser, typ
 import type { Queryable } from "../db/index.ts";
 import { HttpError, badRequest, conflict, forbidden, isUniqueViolation, notFound, toBig, tooMany, unauthorized, uuid } from "../lib/util.ts";
 import { isRestricted } from "../restrictions.ts";
+import { presignGet } from "../lib/presign.ts";
 import { BSC_USD, signNodePass, type SaleSeason, type SaleSnapshot } from "../services/node-chain.ts";
 import {
   candidates, currentRun, dayOfSlot, firstSlotOf, licencesOn, listedOf, nodeRewardsTotal, operatorDayOf, operatorRewardsOf, ownerRewardsByToken,
@@ -338,6 +339,18 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
   app.get("/v1/nodes/stats", async () => publicStats(deps));
 
   app.get("/v1/nodes/operators", async () => operators(deps));
+
+  // The chain snapshot a new Node server starts from (chain/node, SNAPSHOT_URL): a redirect to the
+  // object, signed for an hour, so the download goes straight to the bucket.
+  app.get("/v1/node-snapshot", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (_req, reply) => {
+    const c = deps.config;
+    if (!c.SNAPSHOT_S3_ENDPOINT || !c.SNAPSHOT_S3_KEY_ID || !c.SNAPSHOT_S3_SECRET) throw notFound("no_snapshot");
+    const url = presignGet({
+      endpoint: c.SNAPSHOT_S3_ENDPOINT, bucket: c.SNAPSHOT_S3_BUCKET, key: c.SNAPSHOT_OBJECT,
+      accessKeyId: c.SNAPSHOT_S3_KEY_ID, secretAccessKey: c.SNAPSHOT_S3_SECRET, expiresSeconds: 3600, now: new Date(Number(deps.clock.now()) * 1000),
+    });
+    return reply.code(302).header("location", url).header("cache-control", "no-store").send();
+  });
 
   app.get("/v1/nodes", async (req) => {
     const auth = await authenticate(deps, req);

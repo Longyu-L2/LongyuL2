@@ -37,7 +37,9 @@ services:
       DATA_DIR: /db
       ENGINE_JWT_SECRET: "${ENGINE_JWT_SECRET:?ENGINE_JWT_SECRET is missing from .env: run install.sh}"
       GETH_CACHE_MB: ${GETH_CACHE_MB:-2048}
-      SNAPSHOT_URL: ${SNAPSHOT_URL:-}
+      # A new server starts from LONGYU's snapshot (minutes) instead of rebuilding every block from BSC
+      # (days); an existing chain is never touched. Without a usable snapshot it syncs from the start.
+      SNAPSHOT_URL: ${SNAPSHOT_URL:-https://api.longyu.network/v1/node-snapshot}
     volumes:
       - geth-data:/db
     # op-geth writes its state to disk when it stops: give it time, or the next start repairs it first.
@@ -59,7 +61,9 @@ services:
       L1_RPC_RATE_LIMIT: ${L1_RPC_RATE_LIMIT:-28}
       # BSC blocks of receipts kept in memory while catching up: 3,000 fits an 8 GB server.
       L1_RPC_MAX_CACHE_SIZE: ${L1_RPC_MAX_CACHE_SIZE:-3000}
-      L1_RPC_KIND: ${L1_RPC_KIND:-}
+      # standard: a whole BSC block's receipts in one call (eth_getBlockReceipts). Without it op-node asks for
+      # each transaction's, and BSC blocks hold hundreds: too slow to keep up with the chain.
+      L1_RPC_KIND: ${L1_RPC_KIND:-standard}
       L2_ENGINE_HOST: op-geth
       ENGINE_JWT_SECRET: "${ENGINE_JWT_SECRET:?ENGINE_JWT_SECRET is missing from .env: run install.sh}"
     depends_on:

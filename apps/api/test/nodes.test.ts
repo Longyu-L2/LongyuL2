@@ -6,7 +6,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { clearNodeCache } from "../src/modules/nodes.ts";
 import { nodePassTypedData } from "../src/services/node-chain.ts";
 import {
-  ADMIN_KEYS, DAY, NODE_LICENCE, NODE_MIRROR, NODE_OPS, NODE_PASS_KEY, NODE_SALE, NODE_VAULT, START, auth, call, makeEnv, readyUser, type TestEnv, type TestUser,
+  ADMIN_KEYS, DAY, NODE_LICENCE, NODE_MIRROR, NODE_OPS, NODE_PASS_KEY, NODE_SALE, NODE_VAULT, START, auth, call, makeEnv, raw, readyUser, type TestEnv, type TestUser,
 } from "./helpers.ts";
 import { USDT, agent, giveNode, member, minedOn, nodesEnv, ownerOf, userIdOf } from "./node-helpers.ts";
 
@@ -437,6 +437,33 @@ test("candidates: plain facts about each account with a wallet, a page at a time
     assert.deepEqual([...p2.rows, ...p3.rows].map((r) => r.userId), sorted.slice(2).map((m) => m.id));
     assert.equal(p3.next, null);
     assert.equal((await page("?limit=5001")).status, 400);
+  } finally {
+    await env.close();
+  }
+});
+
+test("nodes: the chain snapshot is a redirect to the object, signed for an hour; none without the bucket's keys", async () => {
+  const off = await nodesEnv();
+  try {
+    assert.equal((await raw(off.env, "/v1/node-snapshot")).status, 404);
+  } finally {
+    await off.env.close();
+  }
+  const { env } = await nodesEnv({
+    SNAPSHOT_S3_ENDPOINT: "https://example-account.r2.cloudflarestorage.com",
+    SNAPSHOT_S3_KEY_ID: "test-key-id-0001",
+    SNAPSHOT_S3_SECRET: "test-secret-not-a-real-one-0000",
+  });
+  try {
+    const r = await raw(env, "/v1/node-snapshot");
+    assert.equal(r.status, 302);
+    const to = new URL(String(r.headers.location));
+    assert.equal(`${to.origin}${to.pathname}`, "https://example-account.r2.cloudflarestorage.com/longyu-snapshots/mainnet-latest.tar.zst");
+    assert.equal(to.searchParams.get("X-Amz-Expires"), "3600");
+    assert.match(to.searchParams.get("X-Amz-Credential")!, /^test-key-id-0001\/\d{8}\/auto\/s3\/aws4_request$/);
+    assert.match(to.searchParams.get("X-Amz-Signature")!, /^[0-9a-f]{64}$/);
+    // The secret never leaves the API.
+    assert.ok(!String(r.headers.location).includes("test-secret"));
   } finally {
     await env.close();
   }

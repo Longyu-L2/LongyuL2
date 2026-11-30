@@ -64,21 +64,41 @@ fi
 if [ ! -d "$DATA_DIR/datadir/geth/chaindata" ] && [ -n "${SNAPSHOT_URL:-}" ]; then
   echo "op-geth: downloading chain snapshot from $SNAPSHOT_URL"
   SNAP="$DATA_DIR/_snapshot.tar.zst"
+  # Without a usable snapshot the node still starts: it rebuilds the chain from BSC, only slower.
   if ! wget -q --show-progress -O "$SNAP" "$SNAPSHOT_URL"; then
     rm -f "$SNAP"
-    fail "snapshot download failed"
-  fi
-  echo "op-geth: extracting snapshot"
-  mkdir -p "$DATA_DIR/datadir"
-  if ! tar -I 'zstd -d' -xf "$SNAP" -C "$DATA_DIR/datadir"; then
+    echo "op-geth: the snapshot could not be downloaded; syncing from the start instead" >&2
+  else
+    echo "op-geth: extracting snapshot"
+    mkdir -p "$DATA_DIR/datadir"
+    if tar -I 'zstd -d' -xf "$SNAP" -C "$DATA_DIR/datadir"; then
+      printf '%s' "$GENESIS_SHA" > "$MARK"
+      [ -z "$RUN" ] || chown -R geth:geth "$DATA_DIR/datadir"
+      echo "op-geth: snapshot ready"
+    else
+      rm -rf "$DATA_DIR/datadir"
+      echo "op-geth: the snapshot could not be extracted; syncing from the start instead" >&2
+    fi
     rm -f "$SNAP"
-    rm -rf "$DATA_DIR/datadir"
-    fail "snapshot extraction failed"
   fi
-  rm -f "$SNAP"
-  printf '%s' "$GENESIS_SHA" > "$MARK"
-  [ -z "$RUN" ] || chown -R geth:geth "$DATA_DIR/datadir"
-  echo "op-geth: snapshot ready"
+fi
+
+# A chain snapshot for Node servers (chain/node, SNAPSHOT_URL): set SNAPSHOT_EXPORT_TO to an rclone
+# destination (for R2, r2:<bucket>/<file>.tar.zst with the RCLONE_CONFIG_R2_* settings). geth is not
+# running yet, so its database is closed and consistent. Exported once per destination; then the node
+# starts as usual. Remove the settings afterwards.
+if [ -n "${SNAPSHOT_EXPORT_TO:-}" ] && [ -d "$DATA_DIR/datadir/geth/chaindata" ]; then
+  DONE="$DATA_DIR/.snapshot-exported"
+  if [ "$(cat "$DONE" 2>/dev/null)" != "$SNAPSHOT_EXPORT_TO" ]; then
+    echo "op-geth: exporting a chain snapshot to $SNAPSHOT_EXPORT_TO"
+    apk add --no-cache rclone >/dev/null 2>&1 || fail "rclone could not be installed for the snapshot export"
+    if tar -C "$DATA_DIR/datadir" -cf - geth/chaindata | zstd -T0 -3 -q | rclone rcat --s3-chunk-size 64M --s3-upload-concurrency 8 "$SNAPSHOT_EXPORT_TO"; then
+      printf '%s' "$SNAPSHOT_EXPORT_TO" > "$DONE"
+      echo "op-geth: snapshot exported"
+    else
+      echo "op-geth: snapshot export failed; starting as usual" >&2
+    fi
+  fi
 fi
 
 if [ ! -d "$DATA_DIR/datadir/geth/chaindata" ]; then

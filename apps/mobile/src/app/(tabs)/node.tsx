@@ -200,6 +200,12 @@ function AccountNode() {
     const id = setInterval(() => setClock(Date.now()), 30_000);
     return () => clearInterval(id);
   }, []);
+  // A server's state changes while the page is open: read it again every minute.
+  const refreshNodes = loaded.refresh;
+  useEffect(() => {
+    const id = setInterval(() => void refreshNodes(), 60_000);
+    return () => clearInterval(id);
+  }, [refreshNodes]);
 
   useFocusEffect(useCallback(() => {
     if (!me) return;

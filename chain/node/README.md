@@ -60,7 +60,7 @@ If Docker needs `sudo` on your server, run `sudo sh chain/node/install.sh` and u
 
 ### Windows
 
-Open PowerShell and run:
+Open a **new** PowerShell window (after installing Docker Desktop, if you just did) and run:
 
 ```powershell
 git clone https://github.com/Longyu-L2/LongyuL2.git
@@ -68,7 +68,9 @@ cd LongyuL2
 powershell chain/node/install.ps1
 ```
 
-Docker Desktop must be running before you start.
+Docker Desktop must be installed and running before you start. If the installer says it cannot
+find Docker even though Docker Desktop is open, close this PowerShell window, open a new one,
+and run the install command again from `LongyuL2`.
 
 ### What the installer does
 

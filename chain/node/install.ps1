@@ -29,7 +29,21 @@ Say "LONGYU Node server setup"
 Say ""
 
 # ---- Docker Desktop
-try { $null = Get-Command docker -ErrorAction Stop } catch { Fail "Docker is not installed. Install Docker Desktop first (https://docs.docker.com/desktop/setup/install/windows-install/), then run this again." }
+$dockerInPath = $false
+try { $null = Get-Command docker -ErrorAction Stop; $dockerInPath = $true } catch {}
+if (-not $dockerInPath) {
+    # Docker Desktop may be installed but this terminal was opened before it, so docker is not in PATH yet.
+    $knownPaths = @(
+        "$env:ProgramFiles\Docker\Docker\resources\bin\docker.exe",
+        "$env:LOCALAPPDATA\Docker\Docker\resources\bin\docker.exe"
+    )
+    $found = $knownPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($found) {
+        Fail "Docker Desktop is installed but this terminal does not see it yet. Close this PowerShell window, open a new one, and run this again."
+    } else {
+        Fail "Docker is not installed. Install Docker Desktop first (https://docs.docker.com/desktop/setup/install/windows-install/), then close this window, open a new PowerShell, and run this again."
+    }
+}
 try { docker compose version | Out-Null; if (-not $?) { throw "fail" } } catch { Fail "Docker Compose is missing. Make sure Docker Desktop is installed and running." }
 try { docker info | Out-Null; if (-not $?) { throw "fail" } } catch { Fail "Docker is installed but not running. Start Docker Desktop, wait for it to finish loading, then run this again." }
 $composeVer = (docker compose version --short 2>$null)

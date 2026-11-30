@@ -71,7 +71,8 @@ if [ ! -d "$DATA_DIR/datadir/geth/chaindata" ] && [ -n "${SNAPSHOT_URL:-}" ]; th
   else
     echo "op-geth: extracting snapshot"
     mkdir -p "$DATA_DIR/datadir"
-    if tar -I 'zstd -d' -xf "$SNAP" -C "$DATA_DIR/datadir"; then
+    # BusyBox tar has no -I: zstd unpacks, tar reads the stream.
+    if zstd -dc -q "$SNAP" | tar -xf - -C "$DATA_DIR/datadir" && [ -d "$DATA_DIR/datadir/geth/chaindata" ]; then
       printf '%s' "$GENESIS_SHA" > "$MARK"
       [ -z "$RUN" ] || chown -R geth:geth "$DATA_DIR/datadir"
       echo "op-geth: snapshot ready"

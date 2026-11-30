@@ -136,7 +136,8 @@ docker compose up -d --build
 Say ""
 
 # The agent makes this server's node key on its first start; its address is what you approve.
-$port = ($envContent | Select-String "^STATUS_PORT=(\d+)" -AllMatches).Matches | ForEach-Object { $_.Groups[1].Value.Trim() } | Select-Object -Last 1
+$envNow = Get-Content .env -Raw
+$port = ($envNow | Select-String "^STATUS_PORT=(\d+)" -AllMatches).Matches | ForEach-Object { $_.Groups[1].Value.Trim() } | Select-Object -Last 1
 if (-not $port) { $port = "9090" }
 $address = ""
 for ($tries = 0; $tries -lt 30 -and -not $address; $tries++) {

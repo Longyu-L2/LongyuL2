@@ -71,7 +71,7 @@ import type { SentTx } from "@/lib/wallet-tx";
 import { colors, radius, space, tabular, tones } from "@/design/tokens";
 import { useWide } from "@/design/layout";
 import { success } from "@/design/haptics";
-import { Brand, Button, Card, Col, Columns, Empty, ErrorText, IconButton, Input, List, Metrics, Notice, Panel, Progress, Row, Screen, Section, Segmented, Skeleton, T, TopBar, type Metric } from "@/components/ui";
+import { Brand, Button, Card, Col, Columns, Empty, ErrorText, Header, IconButton, Input, List, Metrics, Notice, Panel, Progress, Row, Screen, Section, Segmented, Skeleton, T, TopBar, type Metric } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { Sheet } from "@/components/Sheet";
 
@@ -726,7 +726,8 @@ function AccountNode() {
 
   return (
     <Screen onRefresh={() => Promise.all([loaded.refresh(), statsLoaded.refresh(), operatorList.refresh()])}>
-      <TopBar title={t("nodeTitle")} onBack={back} backLabel={t("back")} />
+      {/* A tab of its own; opened from another screen, it has the way back. */}
+      {from ? <TopBar title={t("nodeTitle")} onBack={back} backLabel={t("back")} /> : <Header title={t("nodeTitle")} />}
       {feedback}
       {body}
       {sheets}

@@ -5,6 +5,7 @@ import { onReminderOpened } from "@/lib/reminders";
 import { colors } from "@/design/tokens";
 import { useWide } from "@/design/layout";
 import { NavBar } from "@/components/NavBar";
+import { NodePromo } from "@/components/NodePromo";
 import { SignedIn } from "@/components/SignedIn";
 
 export default function TabsLayout() {
@@ -26,14 +27,19 @@ export default function TabsLayout() {
       }}
     >
       <Tabs.Screen name="mine" options={{ title: t("tabMine") }} />
+      <Tabs.Screen name="node" options={{ title: t("tabNodes") }} />
       <Tabs.Screen name="wallet" options={{ title: t("tabWallet") }} />
       <Tabs.Screen name="network" options={{ title: t("tabNetwork") }} />
       <Tabs.Screen name="profile" options={{ title: t("tabProfile") }} />
-      {/* Opened from Profile (activity also from Wallet, the Node from Mine too); the bar keeps that tab lit (see NavBar). */}
+      {/* Opened from Profile (activity also from Wallet); the bar keeps that tab lit (see NavBar). */}
       <Tabs.Screen name="invites" options={{ title: t("invitesTitle") }} />
       <Tabs.Screen name="activity" options={{ title: t("activity") }} />
-      <Tabs.Screen name="node" options={{ title: t("nodeTitle") }} />
     </Tabs>
   );
-  return open ? tabs : <SignedIn setUp>{tabs}</SignedIn>;
+  return open ? tabs : (
+    <SignedIn setUp>
+      {tabs}
+      <NodePromo />
+    </SignedIn>
+  );
 }

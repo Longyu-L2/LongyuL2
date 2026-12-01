@@ -667,6 +667,27 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
     return { ok: true };
   });
 
+  /**
+   * An admin turns hosting off for a server that does not run (an operator that stopped proving): the
+   * Nodes it runs for others stop from the next slot and their holders choose again, as when its owner
+   * turns hosting off. Its own Nodes are not touched.
+   */
+  app.post("/v1/admin/nodes/hosting-off", async (req) => {
+    const admin = adminName(deps, req);
+    const { server } = ServerBody.parse(req.body);
+    const address = getAddress(server);
+    const s = (await deps.db.query<{ hosting: boolean }>("SELECT hosting FROM nodes WHERE address = $1", [address])).rows[0];
+    if (!s) throw notFound("node_not_found");
+    if (!s.hosting) return { ok: true, changed: false };
+    await deps.db.tx(async (q) => {
+      await q.query("UPDATE nodes SET hosting = FALSE WHERE address = $1", [address]);
+      await stopServer(q, deps, address, true);
+    });
+    operatorLists.delete(deps);
+    req.log.info({ admin, server: address }, "hosting turned off by an admin");
+    return { ok: true, changed: true };
+  });
+
   // ------------------------------------------------------------ the servers' endpoints
 
   app.post("/v1/node-agent/hello", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req) => {

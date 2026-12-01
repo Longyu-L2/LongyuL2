@@ -18,13 +18,14 @@ type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>["tabBar"]>
 
 const TABS: { name: string; icon: IconName; label: StringKey }[] = [
   { name: "mine", icon: "pearl", label: "tabMine" },
+  { name: "node", icon: "server", label: "tabNodes" },
   { name: "wallet", icon: "wallet", label: "tabWallet" },
   { name: "network", icon: "globe", label: "tabNetwork" },
   { name: "profile", icon: "user", label: "tabProfile" },
 ];
 
 /** Screens that are opened from a tab and keep it lit: this one, or the tab named by their `from` parameter. */
-const UNDER: Record<string, string> = { invites: "profile", activity: "profile", node: "mine" };
+const UNDER: Record<string, string> = { invites: "profile", activity: "profile" };
 
 const hoveredIn = (state: { pressed: boolean }) => Boolean((state as { hovered?: boolean }).hovered);
 

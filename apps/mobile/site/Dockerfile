@@ -29,6 +29,7 @@ WORKDIR /app
 COPY --from=build /app/dist dist
 COPY apps/mobile/site/server.mjs server.mjs
 COPY apps/mobile/site/chat-widget.js chat-widget.js
+COPY apps/mobile/site/app-guard.js app-guard.js
 # The chain check's RPC addresses for the build's network, which the page may call (server.mjs).
 COPY --from=build /chain-check.json /chain-check.json
 ENV LONGYU_CHAIN_CHECK=/chain-check.json

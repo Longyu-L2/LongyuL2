@@ -97,6 +97,24 @@ export function lightOnly(html) {
 
 const escapeAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+/**
+ * The release guard (app-guard.js, first in the head) and every screen's file as a prefetch: the browser
+ * fetches them while idle, so opening a tab needs no download. `screens` are the built JS file names.
+ */
+export function injectRelease(html, screens) {
+  const text = html.toString("utf8");
+  const at = text.indexOf("<head>");
+  if (at < 0) return html;
+  const loaded = new Set([...text.matchAll(/src="\/(_expo\/static\/js\/web\/[^"]+\.js)"/g)].map((m) => m[1]));
+  const links = screens
+    .filter((name) => /^_expo\/static\/js\/web\/[\w.-]+\.js$/.test(name) && !loaded.has(name))
+    .sort()
+    .map((name) => `<link rel="prefetch" as="script" href="/${escapeAttr(name)}">`)
+    .join("");
+  const cut = at + "<head>".length;
+  return Buffer.from(`${text.slice(0, cut)}<script src="/app-guard.js"></script>${links}${text.slice(cut)}`);
+}
+
 export function injectChat(html, apiUrl) {
   if (!apiUrl) return html;
   const text = html.toString("utf8");
@@ -148,7 +166,10 @@ const etagOf = (body) => `"${createHash("sha256").update(body).digest("base64url
 export function loadSite(files, downloads = new Map(), siteUrl = null, apiUrl = null) {
   const site = new Map();
   for (const [name, built] of files) {
-    const body = name === "index.html" ? injectChat(shareTags(lightOnly(built), siteUrl), apiUrl) : built;
+    const page = name === "index.html" ? lightOnly(built) : built;
+    const body = name === "index.html"
+      ? injectChat(shareTags(files.has("app-guard.js") ? injectRelease(page, [...files.keys()]) : page, siteUrl), apiUrl)
+      : built;
     const ext = name.split(".").pop();
     if (!Object.hasOwn(TYPES, ext)) throw new Error(`the build holds a file of an unknown type: ${name}`);
     site.set(`/${name}`, {
@@ -305,6 +326,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (siteUrl !== null && !/^https:\/\/[a-z0-9.-]+\/?$/.test(siteUrl)) throw new Error("SITE_URL must be the site's https address");
   const chatWidget = fileURLToPath(new URL("./chat-widget.js", import.meta.url));
   try { built.set("chat-widget.js", readFileSync(chatWidget)); } catch { /* chat widget not present: skip */ }
+  // The release guard: a page from before a release reloads once instead of showing an empty screen.
+  built.set("app-guard.js", readFileSync(fileURLToPath(new URL("./app-guard.js", import.meta.url))));
   const site = loadSite(built, readTree(fileURLToPath(new URL("./downloads", import.meta.url))), siteUrl, process.env.EXPO_PUBLIC_API_URL);
   const server = createServer(createHandler(site, policy, originSecret, movedTo));
   // Limits on receiving a request; sending the answer (the app's download can be slow) has none.

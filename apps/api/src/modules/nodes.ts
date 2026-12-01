@@ -340,6 +340,20 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
 
   app.get("/v1/nodes/operators", async () => operators(deps));
 
+  // A released Android app in the same bucket (android/<file>), for the mine image's build
+  // (site/fetch-apk.mjs, APK_URL): too large to upload with the code. It checks the SHA-256 itself.
+  app.get<{ Params: { name: string } }>("/v1/release/:name", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const c = deps.config;
+    const name = req.params.name;
+    if (!/^longyu-mine-\d{1,3}\.\d{1,3}\.\d{1,3}-\d{1,6}\.apk$/.test(name)) throw notFound("no_release");
+    if (!c.SNAPSHOT_S3_ENDPOINT || !c.SNAPSHOT_S3_KEY_ID || !c.SNAPSHOT_S3_SECRET) throw notFound("no_release");
+    const url = presignGet({
+      endpoint: c.SNAPSHOT_S3_ENDPOINT, bucket: c.SNAPSHOT_S3_BUCKET, key: `android/${name}`,
+      accessKeyId: c.SNAPSHOT_S3_KEY_ID, secretAccessKey: c.SNAPSHOT_S3_SECRET, expiresSeconds: 3600, now: new Date(Number(deps.clock.now()) * 1000),
+    });
+    return reply.code(302).header("location", url).header("cache-control", "no-store").send();
+  });
+
   // The chain snapshot a new Node server starts from (chain/node, SNAPSHOT_URL): a redirect to the
   // object, signed for an hour, so the download goes straight to the bucket.
   app.get("/v1/node-snapshot", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (_req, reply) => {

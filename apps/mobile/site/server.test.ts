@@ -329,3 +329,24 @@ test("the share card: written with SITE_URL, once, escaped, and the image is ser
   assert.equal(png.readUInt32BE(16), 1200);
   assert.equal(png.readUInt32BE(20), 630);
 });
+
+test("the page carries the release guard first, and prefetches every screen it does not load at once", () => {
+  const page = Buffer.from('<!doctype html><html><head><title>x</title></head><body><script src="/_expo/static/js/web/entry-1.js" defer></script></body></html>');
+  const files = new Map<string, Buffer>([
+    ["index.html", page],
+    ["app-guard.js", Buffer.from("/* guard */")],
+    ["_expo/static/js/web/entry-1.js", Buffer.from("1")],
+    ["_expo/static/js/web/node-2.js", Buffer.from("2")],
+    ["_expo/static/js/web/wallet-3.js", Buffer.from("3")],
+  ]);
+  const html = loadSite(files).files.get("/index.html")!.raw.toString("utf8");
+  const head = html.slice(html.indexOf("<head>"), html.indexOf("</head>"));
+  assert.ok(head.startsWith('<head><script src="/app-guard.js"></script>'), head);
+  assert.ok(head.includes('<link rel="prefetch" as="script" href="/_expo/static/js/web/node-2.js">'));
+  assert.ok(head.includes('<link rel="prefetch" as="script" href="/_expo/static/js/web/wallet-3.js">'));
+  // What the page already loads is not fetched twice.
+  assert.ok(!head.includes("entry-1.js"));
+  // Without the guard file nothing is added (a build for a test, or a site without it).
+  const plain = loadSite(new Map([["index.html", page]])).files.get("/index.html")!.raw.toString("utf8");
+  assert.ok(!plain.includes("app-guard") && !plain.includes("prefetch"));
+});

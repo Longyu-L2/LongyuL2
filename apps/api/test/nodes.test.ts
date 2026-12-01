@@ -1,7 +1,7 @@
 /** LONGYU Nodes: the sale's figures, the pass, the admins' account facts and the free and discount lists (docs/NODES.md). */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { concat, encodeAbiParameters, keccak256, recoverAddress, stringToBytes, verifyTypedData, type Hex } from "viem";
+import { concat, encodeAbiParameters, getAddress, keccak256, recoverAddress, stringToBytes, verifyTypedData, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { clearNodeCache } from "../src/modules/nodes.ts";
 import { nodePassTypedData } from "../src/services/node-chain.ts";
@@ -464,6 +464,52 @@ test("nodes: the chain snapshot is a redirect to the object, signed for an hour;
     assert.match(to.searchParams.get("X-Amz-Signature")!, /^[0-9a-f]{64}$/);
     // The secret never leaves the API.
     assert.ok(!String(r.headers.location).includes("test-secret"));
+  } finally {
+    await env.close();
+  }
+});
+
+test("nodes: an admin turns hosting off for a server that stopped, and the Nodes it hosted are free to move", async () => {
+  const { env } = await nodesEnv();
+  try {
+    const op = await readyUser(env, "op");
+    // Stored as the API stores servers: checksummed.
+    const server = getAddress("0x00000000000000000000000000000000000000c1");
+    const opId = await userIdOf(env, op);
+    await env.deps.db.query(
+      `INSERT INTO nodes (address, owner_wallet, user_id, status, version, first_seen, last_seen, hosting, hosting_name, hosting_since, approved_at)
+       VALUES ($1, $2, $3, 'active', '0.2.0', 0, 0, TRUE, 'Rack One', 0, 0)`,
+      [server, op.wallet.address, opId],
+    );
+    const hostingOff = (headers: Record<string, string>, body: unknown = { server }) => call<{ ok?: boolean; changed?: boolean; error?: string }>(env, "POST", "/v1/admin/nodes/hosting-off", body, headers);
+    // Not for anyone else.
+    assert.equal((await hostingOff({})).status, 401);
+    assert.equal((await hostingOff(auth(op))).status, 401);
+    // An admin: hosting off, once.
+    assert.deepEqual((await hostingOff(admin("alice"))).json, { ok: true, changed: true });
+    assert.equal((await env.deps.db.query<{ hosting: boolean }>("SELECT hosting FROM nodes WHERE address = $1", [server])).rows[0]!.hosting, false);
+    assert.deepEqual((await hostingOff(admin("alice"))).json, { ok: true, changed: false });
+    assert.equal((await hostingOff(admin("alice"), { server: "0x00000000000000000000000000000000000000c2" })).status, 404);
+  } finally {
+    await env.close();
+  }
+});
+
+test("nodes: a released Android app is a signed redirect into the bucket's android/ folder, by its file name only", async () => {
+  const { env } = await nodesEnv({
+    SNAPSHOT_S3_ENDPOINT: "https://example-account.r2.cloudflarestorage.com",
+    SNAPSHOT_S3_KEY_ID: "test-key-id-0001",
+    SNAPSHOT_S3_SECRET: "test-secret-not-a-real-one-0000",
+  });
+  try {
+    const r = await raw(env, "/v1/release/longyu-mine-1.1.3-14.apk");
+    assert.equal(r.status, 302);
+    const to = new URL(String(r.headers.location));
+    assert.equal(`${to.origin}${to.pathname}`, "https://example-account.r2.cloudflarestorage.com/longyu-snapshots/android/longyu-mine-1.1.3-14.apk");
+    // Nothing else in the bucket can be asked for.
+    for (const bad of ["mainnet-latest.tar.zst", "..%2Fmainnet-latest.tar.zst", "longyu-mine-1.1.3-14.apk.zst", "other.apk"]) {
+      assert.equal((await raw(env, `/v1/release/${bad}`)).status, 404, bad);
+    }
   } finally {
     await env.close();
   }

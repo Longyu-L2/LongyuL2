@@ -263,17 +263,12 @@ test("nodes: a pass is refused for every reason the design lists", async () => {
     await env.deps.db.query("UPDATE devices SET attested_at = NULL WHERE user_id = $1", [id]);
     await refused("not_eligible", 403);
     await env.deps.db.query("UPDATE devices SET attested_at = $2 WHERE user_id = $1", [id, env.clock.now()]);
-    // One account per device: the same phone signing in to a second account gets no pass for it.
+    // A buy at the season's price has no device or daily limit: a second account on the same phone
+    // buys too, and an account may ask again and again (a buy that did not go through is tried again).
     assert.equal((await pass(env, u)).status, 200);
     const b = await readyUser(env, "b", true, u.installId);
-    const second = await pass(env, b);
-    assert.deepEqual([second.status, second.json.error], [403, "not_eligible"]);
-    // At most ten passes an account a day.
-    for (let i = 1; i < 10; i++) assert.equal((await pass(env, u)).status, 200);
-    await refused("node_pass_limit", 429);
-    env.clock.advance(86_401n);
-    clearNodeCache(env.deps);
-    assert.equal((await pass(env, u)).status, 200);
+    assert.equal((await pass(env, b)).status, 200);
+    for (let i = 1; i < 15; i++) assert.equal((await pass(env, u)).status, 200);
   } finally {
     await env.close();
   }
@@ -334,6 +329,10 @@ test("lists: one admin submits the free and discount lists, another approves; on
     assert.deepEqual([two.json.pass.discountBps, two.json.price?.usdt], [0, (30n * USDT).toString()]);
     assert.equal((await pass(env, a, "free")).json.error, "not_eligible");
     assert.equal((await pass(env, b)).json.pass.discountBps, 0);
+    // The daily limit guards only what is given away: past it the discount is dropped, a buy still goes ahead.
+    for (let i = 2; i < 10; i++) await pass(env, a, "buy", 2);
+    const capped = await pass(env, a);
+    assert.deepEqual([capped.status, capped.json.pass.discountBps], [200, 0]);
     // Once the discounted Node is recorded the discount is used: more are at the full price.
     await giveNode(env, await ownerOf(env, a), 7n);
     await env.deps.db.query("UPDATE node_licenses SET discount_bps = 3000 WHERE token_id = 7");

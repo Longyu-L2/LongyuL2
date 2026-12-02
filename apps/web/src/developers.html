@@ -476,7 +476,7 @@ const fee = await client.estimateTotalFee({
               <h3>Timings</h3>
               <ul class="points">
                 <li><b>Deposits</b> arrive on LONGYU after 15 BSC confirmations, usually within a minute.</li>
-                <li data-network="mainnet"><b>Withdrawals</b> take three steps: start on LONGYU, prove on BSC once a state root covers the withdrawal (state roots are posted every 15 minutes), then finalize on BSC after a one-hour wait. About 75 minutes in all.</li>
+                <li data-network="mainnet"><b>Withdrawals</b> take three steps: start on LONGYU, prove on BSC once a state root covers the withdrawal (state roots are posted every 15 minutes), then finalize on BSC after a one-hour wait. LONGYU finishes it for you; about 1 to 1.5 hours in all.</li>
                 <li data-network="testnet"><b>Withdrawals</b> take three steps: start on LONGYU, prove on BSC testnet once a state root covers the withdrawal (state roots are posted every 15 minutes), then finalize after a 10-minute wait.</li>
                 <li><b>Prove and finalize</b> any withdrawal, BNB or token, by pasting its LONGYU transaction hash under Track on the <a class="inline" href="{{BRIDGE_HREF}}">bridge page</a>.</li>
                 <li><b>From contracts and Safes,</b> use <code>depositETHTo</code> or <code>depositERC20To</code> with the LONGYU recipient: the plain deposit functions accept ordinary accounts only. A direct <code>depositTransaction</code> from a contract is credited to its aliased address (the sender plus <code>0x1111000000000000000000000000000000001111</code>).</li>

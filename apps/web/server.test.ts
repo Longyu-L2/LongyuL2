@@ -523,6 +523,8 @@ test("the blog has names of its own: its index, its posts by name, its feed and 
     "blog-building-on-longyu.html": '<!doctype html><title>second</title><link rel="stylesheet" href="./blog.css" />',
     "blog-cover-building-on-longyu.png": "png ".repeat(100),
     "blog-running-a-longyu-node.html": '<!doctype html><title>third</title><link rel="stylesheet" href="./blog.css" />',
+    "blog-getting-started-on-longyu.html": '<!doctype html><title>fourth</title><link rel="stylesheet" href="./blog.css" />',
+    "blog-cover-getting-started-on-longyu.png": "png ".repeat(100),
   };
   const read = (name: string) => Buffer.from(blogBuilt[name]!);
 
@@ -557,9 +559,10 @@ test("the blog has names of its own: its index, its posts by name, its feed and 
   assert.match(post.body, /<title>post<\/title>/);
   assert.match((await ask("blog.longyu.network", "/building-on-longyu")).body, /<title>second<\/title>/);
   assert.match((await ask("blog.longyu.network", "/running-a-longyu-node")).body, /<title>third<\/title>/);
+  assert.match((await ask("blog.longyu.network", "/getting-started-on-longyu")).body, /<title>fourth<\/title>/);
   const feed = await ask("blog.longyu.network", "/rss.xml");
   assert.deepEqual([feed.status, feed.type], [200, "application/rss+xml; charset=utf-8"]);
-  for (const path of ["/blog.css", "/blog-cover-mainnet-is-live.png", "/Sora-SemiBold.woff2", "/lockup.svg", "/favicon.svg"]) {
+  for (const path of ["/blog.css", "/blog-cover-mainnet-is-live.png", "/blog-cover-getting-started-on-longyu.png", "/Sora-SemiBold.woff2", "/lockup.svg", "/favicon.svg"]) {
     assert.equal((await ask("blog.longyu.network", path)).status, 200, path);
   }
   // Pages by their file names, the claim page and the landing page's addresses are not the blog's.

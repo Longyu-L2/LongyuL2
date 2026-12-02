@@ -133,8 +133,12 @@ export const OPERATORS_PATH = "/v1/nodes/operators";
 export const OPERATOR_FEE_BPS = 1_000;
 /** The most a Node earns in a day (the API's NODE_DAILY_REWARD), in whole LONG: it depends on uptime and on the pool. */
 export const NODE_DAILY_REWARD = 500;
-/** The most Nodes a pass may buy: the sale's maxPerWallet as it starts. The API's canBuy says what is left. */
-export const MAX_PER_PASS = 10;
+/**
+ * The most Nodes one purchase buys (the signer's NODE_PASS_MAX_QUANTITY): a wallet has no limit of its
+ * own and buys again for more. 50 mints, with the estimate's margin, stay under the 16,777,216 gas a
+ * transaction may use. The API's canBuy says what is left.
+ */
+export const MAX_PER_PASS = 50;
 /** A server is online while its last accepted proof is at most this old (the API's own window). */
 export const ONLINE_SECONDS = 15 * 60;
 /** The most a pass takes off the price: the sale's maxDiscountBps. */
@@ -181,6 +185,11 @@ export function nextSeason(seasons: readonly NodeSeason[], now: number): NodeSea
 }
 
 export const seasonLeft = (s: NodeSeason): number => Math.max(0, s.cap - s.sold);
+/** Days, hours, minutes and seconds from `nowMs` until `end` (the chain's seconds), each at least 0. */
+export function countdownParts(end: number, nowMs: number): { d: number; h: number; m: number; s: number } {
+  const left = Number.isFinite(end) && Number.isFinite(nowMs) ? Math.max(0, Math.floor(end - nowMs / 1000)) : 0;
+  return { d: Math.floor(left / 86_400), h: Math.floor((left % 86_400) / 3600), m: Math.floor((left % 3600) / 60), s: left % 60 };
+}
 /** How much of the season is sold, 0..1, for its progress line. */
 export const soldShare = (s: { cap: number; sold?: number; claimed?: number }): number => {
   const done = s.sold ?? s.claimed ?? 0;

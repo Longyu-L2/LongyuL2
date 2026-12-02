@@ -79,6 +79,24 @@ export interface XOptions {
   timeoutMs?: number;
 }
 
+/**
+ * X's short code for a refusal, such as " (client-not-enrolled)" or " (usage-capped)": its `reason`,
+ * or the last part of its problem `type`. Only a plain lowercase slug is passed on, never other text.
+ */
+export function xProblem(text: string): string {
+  if (text.length > X_MAX_BODY) return "";
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return "";
+  }
+  if (typeof body !== "object" || body === null) return "";
+  const { reason, type } = body as { reason?: unknown; type?: unknown };
+  const code = typeof reason === "string" ? reason : typeof type === "string" ? type.split("/").pop() : undefined;
+  return typeof code === "string" && /^[a-z][a-z0-9-]{0,59}$/i.test(code) ? ` (${code.toLowerCase()})` : "";
+}
+
 export function xOAuth(o: XOptions, fetchImpl: typeof fetch = fetch): XProvider {
   const api = (o.apiBaseUrl ?? "https://api.x.com").replace(/\/$/, "");
   const timeoutMs = o.timeoutMs ?? 10_000;
@@ -96,7 +114,7 @@ export function xOAuth(o: XOptions, fetchImpl: typeof fetch = fetch): XProvider 
       // A network error can carry request details; only its kind (such as TimeoutError) is passed on.
       throw new Error(`X ${step} failed: ${(e as Error).name}`);
     }
-    if (status !== 200) throw new Error(`X ${step} failed: ${status}`);
+    if (status !== 200) throw new Error(`X ${step} failed: ${status}${xProblem(text)}`);
     if (text.length > X_MAX_BODY) throw new Error(`X ${step} failed: response too large`);
     let body: unknown;
     try {

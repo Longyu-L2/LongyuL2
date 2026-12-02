@@ -18,6 +18,7 @@ import { api, buyNode, claimFreeNode, loadWallet, nodeSale, quoteNode, sentNode,
 import { useApp, useSymbol } from "@/lib/app-state";
 import { errorKeyOf } from "@/lib/errors";
 import { fill, formatToken, shortAddress } from "@/lib/format";
+import { SeasonCountdown } from "@/components/SeasonCountdown";
 import {
   agentOutdated,
   agoText,
@@ -777,6 +778,7 @@ function SaleFigures({ season }: { season: NodeSeason }) {
         <T variant="small" color={colors.textSoft} style={[tabular, { flex: 1 }]}>{fill(t("nodeSoldLine"), { sold: countText(season.sold), cap: countText(season.cap) })}</T>
         <T variant="small" color={colors.textSoft}>{fill(t("nodeUntil"), { date: dateOf(season.end) })}</T>
       </View>
+      <SeasonCountdown season={season} />
     </View>
   );
 }

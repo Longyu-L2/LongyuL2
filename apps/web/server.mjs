@@ -32,8 +32,8 @@ const PAGE_FILES = { claim: ["index.html", "main.js"], pay: ["pay.html", "pay.js
 const SHARED_FILES = ["favicon.svg", "mark.svg", "app.css", "lockup.svg", "Inter-Regular.woff2", "Inter-SemiBold.woff2", "Sora-SemiBold.woff2", "JetBrainsMono-Medium.woff2", "OFL.txt", "bnb.png", "wallet-metamask.png", "wallet-trust.svg", "wallet-coinbase.png", "wallet-okx.png", "wallet-rabby.png"];
 const LANDING_FILES = ["landing.html", "landing.js", "developers.html", "developers.js", "share.png", "card-claim.png", "card-bridge.png", "card-swap.png", "card-scan.png", "card-explorer.png", "card-genesis.png"];
 // The blog: each post's address and its built file, and every file the blog serves besides the shared ones.
-export const BLOG_POSTS = { "/mainnet-is-live": "blog-mainnet-is-live.html", "/building-on-longyu": "blog-building-on-longyu.html", "/running-a-longyu-node": "blog-running-a-longyu-node.html" };
-const BLOG_FILES = ["blog.html", "blog.css", "blog-rss.xml", "blog-cover-mainnet-is-live.png", "blog-cover-building-on-longyu.png", ...Object.values(BLOG_POSTS)];
+export const BLOG_POSTS = { "/mainnet-is-live": "blog-mainnet-is-live.html", "/building-on-longyu": "blog-building-on-longyu.html", "/running-a-longyu-node": "blog-running-a-longyu-node.html", "/getting-started-on-longyu": "blog-getting-started-on-longyu.html" };
+const BLOG_FILES = ["blog.html", "blog.css", "blog-rss.xml", "blog-cover-mainnet-is-live.png", "blog-cover-building-on-longyu.png", "blog-cover-getting-started-on-longyu.png", ...Object.values(BLOG_POSTS)];
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", png: "image/png", woff2: "font/woff2", txt: "text/plain; charset=utf-8", xml: "application/rss+xml; charset=utf-8" };
 // Compressed as they are: packing them again saves nothing.
 const PACKED = new Set(["png", "woff2"]);

@@ -86,11 +86,11 @@ fi
 
 # A chain snapshot for Node servers (chain/node, SNAPSHOT_URL): set SNAPSHOT_EXPORT_TO to an rclone
 # destination (for R2, r2:<bucket>/<file>.tar.zst with the RCLONE_CONFIG_R2_* settings). geth is not
-# running yet, so its database is closed and consistent. Exported once per destination; then the node
-# starts as usual. Remove the settings afterwards.
+# running yet, so its database is closed and consistent. Exported once per destination, or at every
+# start when SNAPSHOT_EXPORT_EVERY_HOURS also refreshes it while the node runs (below).
 if [ -n "${SNAPSHOT_EXPORT_TO:-}" ] && [ -d "$DATA_DIR/datadir/geth/chaindata" ]; then
   DONE="$DATA_DIR/.snapshot-exported"
-  if [ "$(cat "$DONE" 2>/dev/null)" != "$SNAPSHOT_EXPORT_TO" ]; then
+  if [ -n "${SNAPSHOT_EXPORT_EVERY_HOURS:-}" ] || [ "$(cat "$DONE" 2>/dev/null)" != "$SNAPSHOT_EXPORT_TO" ]; then
     echo "op-geth: exporting a chain snapshot to $SNAPSHOT_EXPORT_TO"
     apk add --no-cache rclone >/dev/null 2>&1 || fail "rclone could not be installed for the snapshot export"
     if tar -C "$DATA_DIR/datadir" -cf - geth/chaindata | zstd -T0 -3 -q | rclone rcat --s3-chunk-size 64M --s3-upload-concurrency 8 "$SNAPSHOT_EXPORT_TO"; then
@@ -117,11 +117,24 @@ fi
 if [ "$ROLE" = archive ]; then
   set -- "$@" --gcmode=archive --state.scheme=hash --rpc.gascap=50000000 --rpc.evmtimeout=5s
 else
-  set -- "$@" --ws --ws.addr=0.0.0.0 --ws.port=8546 --ws.origins="*" --ws.api=eth,net,web3,debug,txpool \
-    --gcmode=full --journalfile --pathdb.nodebuffer=list --pathdb.proposeblock=3600 --pathdb.enableproofkeeper
+  # WS_RPC=off (LONGYU Node servers): the agent reads plain HTTP only, so no WebSocket server and no
+  # debug or txpool API at all.
+  if [ "${WS_RPC:-on}" != off ]; then
+    set -- "$@" --ws --ws.addr=0.0.0.0 --ws.port=8546 --ws.origins="*" --ws.api=eth,net,web3,debug,txpool
+  fi
+  set -- "$@" --gcmode=full --journalfile --pathdb.nodebuffer=list --pathdb.proposeblock=3600 --pathdb.enableproofkeeper
+fi
+# PEERS=off (LONGYU Node servers): there are no peers (--maxpeers 0), and geth's peer port refuses any
+# address but its own.
+if [ "${PEERS:-on}" = off ]; then
+  set -- "$@" --netrestrict=127.0.0.1/32
+fi
+# METRICS=off (LONGYU Node servers): nothing there reads them.
+if [ "${METRICS:-on}" != off ]; then
+  set -- "$@" --metrics --metrics.addr=0.0.0.0 --metrics.port=6060
 fi
 
-exec $RUN geth \
+set -- \
   --datadir "$DATA_DIR/datadir" \
   --http --http.addr=0.0.0.0 --http.port=8545 --http.vhosts="*" --http.corsdomain="*" --http.api=eth,net,web3 \
   --syncmode=full \
@@ -134,5 +147,48 @@ exec $RUN geth \
   --cache="$CACHE_MB" --cache.preimages \
   --rollup.disabletxpoolgossip=false \
   --history.transactions=0 \
-  --metrics --metrics.addr=0.0.0.0 --metrics.port=6060 \
   --verbosity=3
+
+# A fresh snapshot every SNAPSHOT_EXPORT_EVERY_HOURS (with SNAPSHOT_EXPORT_TO): geth runs that long,
+# stops cleanly so its database is consistent, the snapshot is uploaded over the last one, and geth
+# starts again. A stop of the container stops geth the same way.
+EVERY="${SNAPSHOT_EXPORT_EVERY_HOURS:-}"
+if [ -n "$EVERY" ] && [ -n "${SNAPSHOT_EXPORT_TO:-}" ]; then
+  case "$EVERY" in *[!0-9]* | 0) fail "SNAPSHOT_EXPORT_EVERY_HOURS must be a whole number of hours" ;; esac
+  apk add --no-cache rclone >/dev/null 2>&1 || fail "rclone could not be installed for the snapshot export"
+  GETH=""
+  WAIT=""
+  stop_all() {
+    [ -z "$WAIT" ] || kill "$WAIT" 2>/dev/null
+    [ -z "$GETH" ] || { kill -TERM "$GETH" 2>/dev/null; wait "$GETH"; }
+    exit 0
+  }
+  trap stop_all TERM INT
+  while :; do
+    $RUN geth "$@" &
+    GETH=$!
+    sleep "$((EVERY * 3600))" &
+    WAIT=$!
+    # Whichever ends first: the timer, or geth on its own (then the container ends with it).
+    while kill -0 "$WAIT" 2>/dev/null; do
+      if ! kill -0 "$GETH" 2>/dev/null; then
+        kill "$WAIT" 2>/dev/null
+        wait "$GETH"
+        exit $?
+      fi
+      sleep 5
+    done
+    WAIT=""
+    echo "op-geth: stopping for the scheduled snapshot"
+    kill -TERM "$GETH" 2>/dev/null
+    wait "$GETH" || true
+    GETH=""
+    if tar -C "$DATA_DIR/datadir" -cf - geth/chaindata | zstd -T0 -3 -q | rclone rcat --s3-chunk-size 64M --s3-upload-concurrency 8 "$SNAPSHOT_EXPORT_TO"; then
+      echo "op-geth: snapshot exported"
+    else
+      echo "op-geth: snapshot export failed; trying again next time" >&2
+    fi
+  done
+fi
+
+exec $RUN geth "$@"

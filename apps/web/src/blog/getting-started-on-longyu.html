@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" />
+    <title>Getting started on LONGYU · LONGYU Blog</title>
+    <meta name="description" content="A first guide to LONGYU: add the network to your wallet, bring BNB over from BNB Smart Chain, look things up on the explorer, swap, mine, claim, run a Node and stay safe." />
+    <link rel="canonical" href="{{BLOG_URL}}/getting-started-on-longyu" />
+    <link rel="alternate" type="application/rss+xml" title="LONGYU Blog" href="{{BLOG_URL}}/rss.xml" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="LONGYU Blog" />
+    <meta property="og:title" content="Getting started on LONGYU" />
+    <meta property="og:description" content="A first guide to LONGYU: add the network to your wallet, bring BNB over from BNB Smart Chain, look things up on the explorer, swap, mine, claim, run a Node and stay safe." />
+    <meta property="og:url" content="{{BLOG_URL}}/getting-started-on-longyu" />
+    <meta property="og:image" content="{{BLOG_URL}}/blog-cover-getting-started-on-longyu.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@LongyuNetwork" />
+    <meta name="theme-color" content="#F4F9FE" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="./Inter-Regular.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./Sora-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./blog.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="wrap">
+        <a class="brand" href="./" aria-label="LONGYU Blog"><img src="./lockup.svg" alt="LONGYU" width="127" height="22" /><span>Blog</span></a>
+        <nav aria-label="LONGYU">
+          <a href="{{SITE_URL}}">Network</a>
+          <a href="{{EXPLORER_URL}}">Explorer</a>
+          <a href="{{SITE_URL}}/developers">Developers</a>
+          <a class="go" href="{{MINE_URL}}">Start mining</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="head">
+        <div class="wrap">
+          <div>
+            <p class="meta"><time datetime="2026-12-01">1 December 2026</time><span class="dot" aria-hidden="true"></span><span>12 min read</span></p>
+            <h1>Getting started on LONGYU</h1>
+            <p class="dek">New to LONGYU? This guide takes you from nothing to your first transaction. Add the network to your wallet, bring BNB over from BNB Smart Chain, find your way around the explorer, swap, mine, claim, run a Node, and keep your funds safe along the way.</p>
+            <div class="byline"><img src="./mark.svg" alt="" width="36" height="36" /><div><b>The LONGYU team</b>Guides</div></div>
+          </div>
+          <div class="term" aria-label="The settings a wallet asks for">
+            <div>Network&nbsp;&nbsp;LONGYU</div>
+            <div>Chain ID&nbsp;668800</div>
+            <div>Currency&nbsp;BNB</div>
+            <div class="gap"></div>
+            <div>RPC URL</div>
+            <div>https://rpc.longyu.network</div>
+            <div class="gap"></div>
+            <div>Explorer</div>
+            <div>https://explorer.longyu.network</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="strip" aria-label="In numbers">
+        <div class="wrap">
+          <div><b>668800</b><span>the chain ID</span></div>
+          <div><b>BNB</b><span>pays for every transaction</span></div>
+          <div><b>1 to 3 min</b><span>for a deposit from BSC</span></div>
+          <div><b>1 to 1.5 h</b><span>for a withdrawal, finished for you</span></div>
+          <div><b>24 h</b><span>one mining session</span></div>
+        </div>
+      </section>
+
+      <div class="body">
+        <div class="wrap">
+          <nav class="toc" aria-label="In this post">
+            <p>In this post</p>
+            <ol>
+              <li><a href="#what">What LONGYU is</a></li>
+              <li><a href="#wallet">Add LONGYU to your wallet</a></li>
+              <li><a href="#bnb">Bring BNB over</a></li>
+              <li><a href="#explorer">Look things up</a></li>
+              <li><a href="#swap">Swap</a></li>
+              <li><a href="#mine">Mine with LONGYU MINE</a></li>
+              <li><a href="#claim">Claim your rewards</a></li>
+              <li><a href="#genesis">LONGYU Genesis</a></li>
+              <li><a href="#nodes">LONGYU Nodes</a></li>
+              <li><a href="#build">For builders</a></li>
+              <li><a href="#safe">Stay safe</a></li>
+            </ol>
+          </nav>
+
+          <article>
+            <h2 id="what">What LONGYU is</h2>
+            <p class="lede">LONGYU is a Layer 2 on BNB Smart Chain. It runs its own chain, 668800, and pays for everything in BNB.</p>
+            <p>LONGYU makes a block every 250 milliseconds, four a second. Its transactions are posted to BNB Smart Chain (BSC) in batches, and every 15 minutes a commitment to its state is posted there too, so BSC holds the record of what happened on LONGYU. Mainnet has been live since 21 November 2026.</p>
+            <p>For you, this means three things. Any wallet that works on BSC works on LONGYU once the network is added. Gas is paid in BNB, the same BNB you already know, and there is no separate gas token to buy. And transactions are cheap: a plain BNB transfer uses 21,000 gas, which at the 0.001 gwei price the network suggested on 1 December comes to 0.000000021 BNB, plus a very small share of the cost of posting the data to BSC.</p>
+            <p>The network's own token is LONG. It is created only by mining, it started at zero, and it stays locked in wallets until the TGE. More on that below.</p>
+
+            <h2 id="wallet">Add LONGYU to your wallet</h2>
+            <p>If you only want to mine, you can skip this step: the LONGYU MINE app makes a wallet for you. You need it to use the bridge, the swap, the Claim page or your own contracts with MetaMask, Rabby, Trust Wallet, OKX Wallet or any other EVM wallet.</p>
+            <p>The quickest way is the <b>Add to wallet</b> button on <a href="{{SITE_URL}}">longyu.network</a>, on the <a href="{{SITE_URL}}/developers">developer page</a> or at the bottom of the <a href="{{EXPLORER_URL}}">explorer</a>. Your wallet shows the settings and asks you to approve them. The bridge, swap, Claim and Genesis pages also add and switch the network for you when they need it.</p>
+            <p>To add it by hand, open your wallet's network list, choose to add a custom network, and enter:</p>
+            <figure>
+              <div class="panel scroll">
+                <table>
+                  <tbody>
+<tr><td>Network name</td><td class="mono">LONGYU</td></tr>
+<tr><td>RPC URL</td><td class="mono">https://rpc.longyu.network</td></tr>
+<tr><td>Chain ID</td><td class="mono">668800</td></tr>
+<tr><td>Currency symbol</td><td class="mono">BNB</td></tr>
+<tr><td>Block explorer</td><td class="mono">https://explorer.longyu.network</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <figcaption><b>Table 1.</b> LONGYU mainnet. If your wallet warns that the chain ID does not match, check that you typed 668800 and the RPC URL exactly as above.</figcaption>
+            </figure>
+            <p>Your address on LONGYU is the same as your address on BSC, because both use the same kind of account. The balances are separate: BNB on BSC is not BNB on LONGYU until you bridge it.</p>
+
+            <h2 id="bnb">Bring BNB over</h2>
+            <p>You need a little BNB on LONGYU to send anything. It comes from BNB Smart Chain through the <a href="{{BRIDGE_HREF}}">LONGYU Bridge</a>.</p>
+            <p>Exchanges send BNB on BNB Smart Chain, not on LONGYU. Withdraw from your exchange to your own wallet on BNB Smart Chain (BEP-20) first, then bridge from there.</p>
+
+            <h3>Deposit: BSC to LONGYU</h3>
+            <figure class="wide">
+              <div class="panel">
+                <ol class="steps">
+                  <li><b>Open the bridge</b><span>bridge.longyu.network, then Connect wallet.</span></li>
+                  <li><b>Choose Deposit</b><span>From BSC, to LONGYU, in BNB.</span></li>
+                  <li><b>Enter an amount</b><span>Keep a little BNB on BSC for its gas.</span></li>
+                  <li><b>Confirm on BSC</b><span>The page switches your wallet to BSC for you.</span></li>
+                  <li><b>Wait 1 to 3 minutes</b><span>The BNB arrives at the same address on LONGYU.</span></li>
+                </ol>
+              </div>
+              <figcaption><b>Figure 1.</b> A deposit. LONGYU picks it up after 15 BSC confirmations, and the page follows it until it lands.</figcaption>
+            </figure>
+
+            <h3>Withdraw: LONGYU to BSC</h3>
+            <p>On the same page, choose <b>Withdraw</b>, enter an amount and confirm. Your wallet asks you twice: once for the bridge fee of 0.0001 BNB and once for the withdrawal itself, both on LONGYU. Then you are done. LONGYU proves and finalizes the withdrawal on BSC for you, and the BNB arrives in your wallet on BSC by itself in about 1 to 1.5 hours. You do not need BNB on BSC to receive it.</p>
+            <p>Why the wait? A withdrawal can only be completed on BSC once a state root that covers it has been posted, which happens every 15 minutes, and after that root has stood for one hour. That hour is when anything wrong can be caught. Your withdrawals are listed under <b>Withdrawals</b> on the bridge page, and you can paste any LONGYU transaction hash under <b>Track</b> to follow it.</p>
+
+            <h3>In the LONGYU MINE app</h3>
+            <p>The app's wallet can do the same. On the <b>Wallet</b> tab, <b>Deposit</b> shows your address: send BNB on BNB Smart Chain (BEP-20) to it, then use <b>Move to LONGYU</b>, up to 1 BNB at a time. It arrives in a few minutes. <b>Move to BNB Smart Chain</b> goes the other way, with the same 0.0001 BNB fee, and arrives in about 1.5 hours. The app wallet is meant for small amounts, so keep larger sums in a wallet you control fully and have backed up.</p>
+            <p class="keep"><b>The bridge moves BNB only for now.</b> LONG cannot be bridged or sent until the TGE. The bridge page says so, and keeps that choice switched off.</p>
+
+            <h2 id="explorer">Look things up</h2>
+            <p><a href="{{EXPLORER_URL}}">LONGYU Scan</a> at explorer.longyu.network shows everything that happens on the chain. Its search box takes an address, a transaction hash, a block number or a token name:</p>
+            <figure>
+              <div class="panel scroll">
+                <table>
+                  <thead><tr><th>Type in</th><th>You get</th></tr></thead>
+                  <tbody>
+<tr><td>An address <span class="note">0x and 40 characters</span></td><td>Its BNB balance, its transactions, token transfers and the tokens it holds. A token's address opens the token's page instead, with its transfers and holders.</td></tr>
+<tr><td>A transaction hash <span class="note">0x and 64 characters</span></td><td>Whether it succeeded, who sent it, what it called, the fee and the block it is in.</td></tr>
+<tr><td>A block number</td><td>The block, its time and its transactions.</td></tr>
+<tr><td>A name or symbol</td><td>Matching tokens.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <figcaption><b>Table 2.</b> The explorer's search. The top bar also links to all blocks, all transactions, the token list and the bridge activity between BSC and LONGYU.</figcaption>
+            </figure>
+            <p>A contract's page has a <b>Contract</b> tab. When the source has been verified, that tab shows the code, the compiler settings and the ABI, so you can read what a contract does before you use it. The official LONG token is marked <b>Official</b>, and LONGYU's own contracts carry a tick. You can see this on <a href="{{EXPLORER_URL}}/address/0xc6D2B2483EC93C15109FCe43d21Ac05919031655">LONG's page</a>.</p>
+
+            <h2 id="swap">Swap</h2>
+            <p><a href="{{SWAP_HREF}}">LONGYU Swap</a> at dex.longyu.network is the exchange on LONGYU. It runs the Uniswap V2 contracts, and every pool pairs a token with BNB.</p>
+            <ol>
+              <li>Open the page and connect your wallet.</li>
+              <li>Choose the token you want from the list, or paste its contract address. The page shows the token's contract and its pool so you can check them on the explorer.</li>
+              <li>Enter what you pay. The page shows the rate, the price impact and the minimum you will receive.</li>
+              <li>Pick your maximum slippage: 0.5%, 1% or 3%.</li>
+              <li>Confirm. Selling a token first asks you to approve exactly that amount, then the swap.</li>
+            </ol>
+            <p>Each trade is checked before it reaches your wallet, and it carries a 20-minute deadline, so it cannot fill much later at a stale price. Pools charge 0.3% per trade, which goes to the people who provide the liquidity. You can provide liquidity yourself on the <b>Add liquidity</b> tab and take it back on <b>Remove</b>.</p>
+            <p>LONG is listed on the page but cannot be traded until the TGE. If you see LONG for sale anywhere today, it is not ours.</p>
+
+            <h2 id="mine">Mine with LONGYU MINE</h2>
+            <p>LONGYU MINE is how LONG is created. It runs in the browser of any phone or computer at <a href="{{MINE_URL}}">mine.longyu.network</a>, and Android has an app, downloaded from <a href="{{MINE_URL}}/download/android">mine.longyu.network/download/android</a>.</p>
+
+            <h3>Set up</h3>
+            <ol>
+              <li><b>Continue with X.</b> Your X account is your LONGYU account. If a friend sent you an invite link, it fills in the invite code for you; the code is optional.</li>
+              <li><b>Device check.</b> On Android, the app checks that it is running unmodified on your phone. No personal data leaves your phone.</li>
+              <li><b>Create your wallet.</b> The app makes a new wallet whose key stays on your phone, or in your browser on the web. You can also import a private key you already have.</li>
+              <li><b>Back it up.</b> Go to <b>Wallet</b>, then <b>Export private key</b>, and store it somewhere safe and offline. The private key is the only way to restore this wallet; there is no recovery phrase. In a browser, clearing the site's data or using private browsing deletes the key, so export it first.</li>
+            </ol>
+
+            <h3>Mine every day</h3>
+            <p>On the <b>Mine</b> tab, tap the pearl. The app spends a few seconds checking the chain, and on the web it asks for a quick human check first. Then the session runs for 24 hours, whether the app is open or not.</p>
+            <figure>
+              <div class="panel scroll">
+                <table>
+                  <tbody>
+<tr><td><b>A session</b></td><td>Lasts 24 hours and is worth 24 LONG.</td></tr>
+<tr><td><b>The next one</b></td><td>Can start 20 hours after you started the last, so your start time does not drift later each day.</td></tr>
+<tr><td><b>One a day</b></td><td>A session counts for the UTC day it starts in, and one counts per day.</td></tr>
+<tr><td><b>Streak</b></td><td>+2% for each day in a row, up to +20%.</td></tr>
+<tr><td><b>Invites</b></td><td>+5% for each invited miner who mines that day, up to five, on days you mine too.</td></tr>
+<tr><td><b>A LONGYU Node</b></td><td>Doubles your mining while it is online. See below.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <figcaption><b>Table 3.</b> How mining adds up. The full rules, with the daily ceiling, are in <a href="./mainnet-is-live">LONGYU mainnet is live</a>.</figcaption>
+            </figure>
+            <p>Lost your phone or your key? Sign in with X again and choose <b>Replace wallet</b>. Rewards you have earned move over to the new wallet within about two days.</p>
+
+            <h2 id="claim">Claim your rewards</h2>
+            <p>When a UTC day ends, LONGYU settles it and posts that day's rewards to the MiningDistributor contract. After a 12-hour review window they become claimable, around 12:15 UTC the next day. The app shows the exact time.</p>
+            <p>On the <b>Wallet</b> tab you see your rewards as <b>Pending</b>, <b>Available</b> and <b>Claimed</b>. Tap <b>Claim to my wallet</b>. You pay no gas: LONGYU sends the claim for you, and it usually arrives within a minute. The LONG lands in your app wallet.</p>
+            <p>There is a second way. <a href="{{APP_URL}}">app.longyu.network</a> claims straight from the distributor contract with any browser wallet that holds your LONGYU MINE key, for example after you import the exported key into MetaMask. You pay the gas in BNB yourself. The same page has a <b>Show LONG in my wallet</b> button that adds the token to your wallet.</p>
+            <p class="keep"><b>LONG is locked until the TGE.</b> You can earn, claim and hold it, but it cannot be sent, approved or traded yet. The lock lifts at the TGE, and on 19 November 2029 at the latest, a date written into the token contract. The only official LONG is <a class="mono" href="{{EXPLORER_URL}}/address/0xc6D2B2483EC93C15109FCe43d21Ac05919031655">0xc6D2B2483EC93C15109FCe43d21Ac05919031655</a>.</p>
+
+            <h2 id="genesis">LONGYU Genesis</h2>
+            <p>LONGYU Genesis is the first collection on LONGYU, at <a href="{{APP_URL}}/genesis">app.longyu.network/genesis</a>. It is free to mint, one per wallet, and you pay only the network fee. It has no utility and no price: it is just a record that you were here early. More than 1,000 have been minted so far.</p>
+            <p>To mint, connect a wallet on LONGYU that holds at least 0.001 BNB. That amount is only checked, not taken. Minting closes on <b>11 December 2026 at 13:17 UTC</b>, and the contract is <a class="mono" href="{{EXPLORER_URL}}/address/0xeAfd490DA1a0e7970f9869D3ae3df4CA63CA1e9F">0xeAfd490DA1a0e7970f9869D3ae3df4CA63CA1e9F</a>.</p>
+
+            <h2 id="nodes">LONGYU Nodes</h2>
+            <p>A LONGYU Node is a server that rebuilds every LONGYU block from the data posted to BSC and proves every five minutes that it holds the chain. It checks the chain rather than trusting it, and you are paid for it:</p>
+            <ul>
+              <li><strong>Up to 500 LONG a day</strong> for each Node, in proportion to its server's uptime that day.</li>
+              <li><strong>Double mining</strong> on the owner's account while the Node is online.</li>
+            </ul>
+            <p>Node rewards are counted every day and become claimable with your mining once daily Node claims open.</p>
+            <p>Get a Node on the <b>Nodes</b> tab in LONGYU MINE, at <a href="{{MINE_URL}}/node">mine.longyu.network/node</a>. Nodes are sold in seasons and paid on BSC in USDT or BNB. Season 1 is 15 USDT per Node, up to 10 per wallet, until 7 December 2026.</p>
+            <p>Then pick who runs it:</p>
+            <ul>
+              <li><strong>Your own server.</strong> A computer or VPS that stays on, with Docker, 4 CPU cores, 8 GB of memory and 250 GB of SSD. Setup is one command; the server then shows up on the Nodes tab, and you tap <b>Approve</b>.</li>
+              <li><strong>A community operator.</strong> On the Nodes tab, choose <b>An operator</b> and pick one from the list, such as the Official Operator. The operator keeps 10% of your Node rewards, and the double mining stays yours in full. You can move your Node at any time.</li>
+            </ul>
+            <p>The whole setup, step by step, is in <a href="./running-a-longyu-node">Running a LONGYU Node</a>.</p>
+
+            <h2 id="build">For builders</h2>
+            <p>LONGYU runs the Cancun EVM, so Foundry, Hardhat, viem and ethers work without plugins. Point your tools at <span class="mono">https://rpc.longyu.network</span> with chain ID 668800, deploy as you would anywhere, and publish your source so users can read it on the explorer:</p>
+<pre>forge verify-contract <span class="k">&lt;address&gt;</span> src/Token.sol:Token \
+  --chain-id 668800 \
+  --verifier blockscout \
+  --verifier-url https://explorer.longyu.network/api \
+  --watch</pre>
+            <p>If you would rather not use a terminal, the explorer has a <a href="{{EXPLORER_URL}}/verify">Verify contract</a> form that takes a single file or standard JSON input. The <a href="{{SITE_URL}}/developers">developer page</a> has the settings, the RPC limits, every contract address and a testnet with a faucet, and <a href="./building-on-longyu">Building on LONGYU</a> walks through Foundry, Hardhat, viem, fees and where LONGYU differs from Ethereum.</p>
+
+            <h2 id="safe">Stay safe</h2>
+            <ul>
+              <li><strong>Never share your private key or recovery phrase.</strong> Anyone who has it controls your wallet. LONGYU staff will never ask for it.</li>
+              <li><strong>Check the address bar.</strong> Our sites are longyu.network and its subdomains: mine, app, bridge, dex, explorer and blog, each ending in <span class="mono">.longyu.network</span>. A link that looks close but is spelled differently is not ours.</li>
+              <li><strong>There is one LONG.</strong> The official token is <span class="mono">0xc6D2…1655</span>. Any other token called LONG or LONGYU was not made by us, and since LONG cannot be traded before the TGE, anyone selling it now is not selling ours.</li>
+              <li><strong>Read before you sign.</strong> Check the network, the amount and the contract in your wallet before you confirm. Use the explorer's Contract tab to see what a contract is.</li>
+              <li><strong>Keep the app wallet small.</strong> It is a wallet for mining, claiming and small moves. Keep larger amounts in a wallet you have backed up and control fully.</li>
+              <li><strong>Use the official channels.</strong> News and help come from this blog and the accounts below. If a link reaches you any other way, check it against this list first.</li>
+            </ul>
+            <figure>
+              <div class="panel scroll">
+                <table>
+                  <tbody>
+<tr><td>Website</td><td><a href="{{SITE_URL}}">longyu.network</a></td></tr>
+<tr data-optional="X_URL"><td>X</td><td><a href="{{X_URL}}">@LongyuNetwork</a></td></tr>
+<tr data-optional="TELEGRAM_URL"><td>Telegram</td><td><a href="{{TELEGRAM_URL}}">The LONGYU community group</a></td></tr>
+<tr><td>Code</td><td><a href="https://github.com/Longyu-L2/LongyuL2">github.com/Longyu-L2/LongyuL2</a></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <figcaption><b>Table 4.</b> Where LONGYU speaks. Found a security problem? Report it privately through <a href="https://github.com/Longyu-L2/LongyuL2/security">GitHub</a>, and never test against other people's funds.</figcaption>
+            </figure>
+
+            <div class="end">
+              <a href="{{MINE_URL}}"><span>Start</span><b>LONGYU MINE</b></a>
+              <a href="{{BRIDGE_HREF}}"><span>Bring BNB</span><b>LONGYU Bridge</b></a>
+              <a href="{{EXPLORER_URL}}"><span>Look up</span><b>LONGYU Scan</b></a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap">
+        <img src="./lockup.svg" alt="LONGYU" width="104" height="18" />
+        <span>A Layer 2 on BNB Smart Chain.</span>
+        <nav aria-label="More">
+          <a href="./">Blog</a>
+          <a href="{{BLOG_URL}}/rss.xml">RSS</a>
+          <a href="{{MINE_URL}}">LONGYU MINE</a>
+          <a href="{{EXPLORER_URL}}">Explorer</a>
+          <a href="{{BRIDGE_HREF}}">Bridge</a>
+          <a href="{{SITE_URL}}/developers">Developers</a>
+          <a href="{{X_URL}}" data-optional="X_URL">X</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

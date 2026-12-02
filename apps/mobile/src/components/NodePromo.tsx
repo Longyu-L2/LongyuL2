@@ -12,6 +12,7 @@ import { fill, formatToken } from "@/lib/format";
 import { NODE_DAILY_REWARD, countText, seasonLeft, soldShare, type NodesStats } from "@/lib/node-core";
 import { colors, radius, space, tabular } from "@/design/tokens";
 import { Brand, Button, IconButton, Progress, T } from "./ui";
+import { SeasonCountdown } from "./SeasonCountdown";
 
 /** Once a launch: a module-level flag outlives screens and lasts until the app is opened again. */
 let shownThisLaunch = false;
@@ -65,6 +66,7 @@ export function NodePromo() {
                 <T variant="small" color={colors.textSoft} style={[tabular, { flex: 1 }]}>{fill(t("nodeSoldLine"), { sold: countText(season.sold), cap: countText(season.cap) })}</T>
                 {next ? <T variant="small" color={colors.primary}>{fill(t("nodePromoNext"), { n: String(next.id), price: `${formatToken(next.priceUsd, 2)} USDT` })}</T> : null}
               </View>
+              <SeasonCountdown season={season} center />
             </View>
             <T variant="body" color={colors.textSoft} center style={{ maxWidth: 380, alignSelf: "center" }}>{t("nodePromoBody")}</T>
           </View>

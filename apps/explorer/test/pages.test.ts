@@ -219,7 +219,7 @@ test("a block's transactions come a page at a time, and lists leave out the inpu
   await s.close();
 });
 
-test("counts of holders, transfers and an address's transactions stop at 10,000", async () => {
+test("counts of transfers and an address's transactions stop at 10,000, holders are exact", async () => {
   const chain = new FakeChain();
   chain.add([]);
   chain.add([{ from: ALICE, to: ALICE, amount: 5n }]);
@@ -243,21 +243,24 @@ test("counts of holders, transfers and an address's transactions stop at 10,000"
   await txs(CAROL, 1000, 11049);
   await txs(BOB, 20000, 20029);
 
+  const held = (await s.db.query<{ n: bigint }>("SELECT count(*)::bigint AS n FROM token_balances WHERE token = $1 AND balance > 0", [TOKEN])).rows[0]!.n;
+  assert.ok(held >= 10_050n);
   const token = await Q.token(s.db, TOKEN);
-  assert.deepEqual([token?.holders, token?.transfers], [10_000n, 10_000n]);
+  assert.deepEqual([token?.holders, token?.transfers], [held, 10_000n]);
   assert.equal(await Q.addressTxCount(s.db, CAROL), 10_000n);
   assert.equal(await Q.addressTxCount(s.db, BOB), 30n, "a transaction from and to the address is counted once");
   assert.equal(await Q.addressTxCount(s.db, ALICE), 1n);
   assert.equal(await Q.addressTxCount(s.db, ZERO), 0n);
 
   const page = (await s.get(`/token/${TOKEN}`)).body;
-  assert.ok(page.includes("<span>Holders</span><strong>10,000+</strong>") && page.includes("<span>Transfers</span><strong>10,000+</strong>"));
-  assert.ok((await s.get("/tokens")).body.includes(`<td class="r num">10,000+</td><td class="r num">10,000+</td>`));
+  const exact = Number(held).toLocaleString("en-US");
+  assert.ok(page.includes(`<span>Holders</span><strong>${exact}</strong>`) && page.includes("<span>Transfers</span><strong>10,000+</strong>"));
+  assert.ok((await s.get("/tokens")).body.includes(`<td class="r num">${exact}</td><td class="r num">10,000+</td>`));
   assert.ok((await s.get(`/address/${CAROL}`)).body.includes("<span>Transactions</span><strong>10,000+</strong>"));
   assert.ok((await s.get(`/address/${BOB}`)).body.includes("<span>Transactions</span><strong>30</strong>"));
   // The API answers keep their shape.
   const json = (await s.get(`/api/v1/token/${TOKEN}`)).json();
-  assert.deepEqual([json.holders, json.transfers], ["10000", "10000"]);
+  assert.deepEqual([json.holders, json.transfers], [String(held), "10000"]);
   assert.equal((await s.get(`/api/v1/address/${CAROL}`)).json().transactions, "10000");
   await s.close();
 });

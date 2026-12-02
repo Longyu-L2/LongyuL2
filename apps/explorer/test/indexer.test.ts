@@ -200,6 +200,19 @@ test("transfers that add up past any uint256 are indexed, and undone, like the r
   await db.close();
 });
 
+test("holders are ranked by amount, not by the amount's digits", async () => {
+  const db = await createPgliteDb();
+  await migrate(db);
+  // 99.8976 and 248.3333 with 18 decimals: as text "99…" sorts above "248…".
+  await db.query("INSERT INTO token_balances (token, holder, balance) VALUES ($1, $2, 99897600000000000000), ($1, $3, 248333328000000000000), ($1, $4, 5)", [TOKEN, ALICE, BOB, CAROL]);
+  assert.deepEqual((await Q.tokenHolders(db, TOKEN, 10)).map((h) => [h.holder, h.balance]), [
+    [BOB, "248333328000000000000"],
+    [ALICE, "99897600000000000000"],
+    [CAROL, "5"],
+  ]);
+  await db.close();
+});
+
 test("token metadata the node did not give is read again later, a few tokens a pass", async () => {
   const db = await createPgliteDb();
   await migrate(db);

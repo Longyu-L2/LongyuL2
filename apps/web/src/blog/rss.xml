@@ -7,6 +7,13 @@
     <description>Notes from the team building LONGYU, a Layer 2 on BNB Smart Chain.</description>
     <language>en</language>
     <item>
+      <title>Getting started on LONGYU</title>
+      <link>{{BLOG_URL}}/getting-started-on-longyu</link>
+      <guid isPermaLink="true">{{BLOG_URL}}/getting-started-on-longyu</guid>
+      <pubDate>Tue, 01 Dec 2026 12:00:00 GMT</pubDate>
+      <description>A first guide to LONGYU: add the network to your wallet, bring BNB over from BNB Smart Chain, look things up on the explorer, swap, mine, claim, run a Node and stay safe.</description>
+    </item>
+    <item>
       <title>Running a LONGYU Node</title>
       <link>{{BLOG_URL}}/running-a-longyu-node</link>
       <guid isPermaLink="true">{{BLOG_URL}}/running-a-longyu-node</guid>

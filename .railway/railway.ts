@@ -65,6 +65,7 @@ export default defineRailway(() => {
       SNAPSHOT_URL: preserve(),
       // Set once on a verifier to export a snapshot for Node servers (with RCLONE_CONFIG_R2_*), then removed.
       SNAPSHOT_EXPORT_TO: preserve(),
+      SNAPSHOT_EXPORT_EVERY_HOURS: preserve(),
     },
   });
 

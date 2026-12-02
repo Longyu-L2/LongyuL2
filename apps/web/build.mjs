@@ -364,7 +364,7 @@ export function landingPage(html, settings, page = "landing.html", profile = PRO
 }
 
 /** The blog's sources (src/blog/) and the names they are built as (BLOG_FILES in server.mjs). */
-export const BLOG_PAGES = { "index.html": "blog.html", "mainnet-is-live.html": "blog-mainnet-is-live.html", "building-on-longyu.html": "blog-building-on-longyu.html", "running-a-longyu-node.html": "blog-running-a-longyu-node.html", "rss.xml": "blog-rss.xml" };
+export const BLOG_PAGES = { "index.html": "blog.html", "mainnet-is-live.html": "blog-mainnet-is-live.html", "building-on-longyu.html": "blog-building-on-longyu.html", "running-a-longyu-node.html": "blog-running-a-longyu-node.html", "getting-started-on-longyu.html": "blog-getting-started-on-longyu.html", "rss.xml": "blog-rss.xml" };
 
 /**
  * The blog's pages and feed with the build's addresses written in, the landing page's and BLOG_URL,
@@ -544,7 +544,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (landing !== null) for (const name of ["share.png", "card-claim.png", "card-bridge.png", "card-swap.png", "card-scan.png", "card-explorer.png", "card-genesis.png"]) copyFileSync(`src/${name}`, `${out}/${name}`);
   if (blog) {
     copyFileSync("src/blog/blog.css", `${out}/blog.css`);
-    for (const post of ["mainnet-is-live", "building-on-longyu"]) copyFileSync(`src/blog/cover-${post}.png`, `${out}/blog-cover-${post}.png`);
+    for (const post of ["mainnet-is-live", "building-on-longyu", "getting-started-on-longyu"]) copyFileSync(`src/blog/cover-${post}.png`, `${out}/blog-cover-${post}.png`);
   }
   console.log(`built ${out}/ for ${profile.network}${landing === null ? " (without the landing and developer pages: their addresses are not all set)" : ""}`);
 }

@@ -66,8 +66,9 @@ if [ "$ROLE" = verifier ]; then
     --l1.rpc-max-cache-size="$L1_RPC_MAX_CACHE_SIZE" --l1.rpc-rate-limit="$L1_RPC_RATE_LIMIT" \
     --rollup.config="$CHAIN_DIR/rollup.json" \
     --rpc.addr=0.0.0.0 --rpc.port=8547 \
-    --p2p.disable \
-    --metrics.enabled --metrics.addr=0.0.0.0 --metrics.port=7070
+    --p2p.disable
+  # METRICS=off (LONGYU Node servers): nothing there reads them.
+  if [ "${METRICS:-on}" != off ]; then set -- "$@" --metrics.enabled --metrics.addr=0.0.0.0 --metrics.port=7070; fi
   if [ -n "${L1_RPC_KIND:-}" ]; then set -- "$@" --l1.rpckind="$L1_RPC_KIND"; fi
 fi
 

@@ -82,8 +82,8 @@ export const ConfigSchema = z.object({
   NODE_PASS_SIGNER_KEY: privateKey.optional(),
   /** A pass lasts at most this long. The API gives 15 minutes; the rest is room for the two clocks. */
   NODE_PASS_MAX_TTL_SECONDS: z.coerce.number().int().positive().max(3600).default(1200),
-  /** The most Nodes one pass buys: the sale's maxPerWallet at launch. */
-  NODE_PASS_MAX_QUANTITY: z.coerce.number().int().min(1).max(1000).default(10),
+  /** The most Nodes one pass buys (the app's MAX_PER_PASS); a wallet has no limit and buys again for more. */
+  NODE_PASS_MAX_QUANTITY: z.coerce.number().int().min(1).max(1000).default(50),
   /**
    * Passes signed in one UTC day, all kinds, and those with a discount. A pass that was not used may be
    * asked for again, so both are well above the Nodes there are (6,200) and the discounts (1,000):

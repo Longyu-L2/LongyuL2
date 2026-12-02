@@ -482,7 +482,7 @@ export function tokensPage(site: Site, rows: TokenRow[], page: number): SafeHtml
   return html`<h1>Tokens</h1>
   <div class="table"><table><thead><tr><th>Token</th><th>Type</th><th class="r">Holders</th><th class="r">Transfers</th><th>Contract</th></tr></thead>
   <tbody>${rows.map((t) => html`<tr><td>${tokenLogo(site, t.address)}<a href="${tokenPath(t.address)}"><strong>${t.name ?? "Unnamed"}</strong></a> <span class="muted">${t.symbol ?? ""}</span>${tokenMark(site, t)}</td>
-    <td>${t.kind === "erc721" ? "ERC-721" : "ERC-20"}</td><td class="r num">${count(t.holders)}</td><td class="r num">${count(t.transfers)}</td>
+    <td>${t.kind === "erc721" ? "ERC-721" : "ERC-20"}</td><td class="r num">${formatNumber(t.holders)}</td><td class="r num">${count(t.transfers)}</td>
     <td>${addr(site, t.address)}</td></tr>`)}</tbody></table></div>
   ${pager("/tokens", page, rows.length === PAGE_SIZE)}`;
 }
@@ -502,7 +502,7 @@ export function tokenPage(
   ${d.launched && s !== "imitation" ? html`<section class="card note">Made with LONGYU Launch: a fixed supply minted once to its creator. It has no owner, and nobody can mint more or change it.</section>` : ""}
   <section class="stats compact">
     <div><span>Total supply</span><strong class="num">${d.supply === null ? "–" : formatUnits(d.supply, t.kind === "erc721" ? 0 : t.decimals, 2)}</strong></div>
-    <div><span>Holders</span><strong>${count(t.holders)}</strong></div>
+    <div><span>Holders</span><strong>${formatNumber(t.holders)}</strong></div>
     <div><span>Transfers</span><strong>${count(t.transfers)}</strong></div>
     <div><span>Type</span><strong>${t.kind === "erc721" ? "ERC-721" : `ERC-20 · ${t.decimals ?? "?"} dp`}</strong></div>
   </section>
@@ -584,7 +584,7 @@ export function apiDocsPage(site: Site): SafeHtml {
     ["GET /api?module=contract&action=checkverifystatus&guid=", "Etherscan-compatible. The state of a verification, kept for an hour"],
   ];
   return html`<h1>API</h1>
-  <p class="muted">JSON over HTTPS, no key. ${site.chainName}, chain ID ${site.chainId}. Amounts are integers in the smallest unit, as strings. Lists leave out a transaction's input data, except the Etherscan-compatible txlist, which gives its first ${formatNumber(DATA_BYTES)} bytes and at most 100 transactions a page. Counts of transactions, holders and transfers stop at ${formatNumber(COUNT_CAP)}.</p>
+  <p class="muted">JSON over HTTPS, no key. ${site.chainName}, chain ID ${site.chainId}. Amounts are integers in the smallest unit, as strings. Lists leave out a transaction's input data, except the Etherscan-compatible txlist, which gives its first ${formatNumber(DATA_BYTES)} bytes and at most 100 transactions a page. Counts of an address's transactions and of a token's transfers stop at ${formatNumber(COUNT_CAP)}; holder counts are exact.</p>
   <div class="table"><table><tbody>${rows.map(([e, d]) => html`<tr><td class="mono">${e}</td><td>${d}</td></tr>`)}</tbody></table></div>`;
 }
 

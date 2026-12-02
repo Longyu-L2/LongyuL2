@@ -441,7 +441,7 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
     };
   });
 
-  app.post("/v1/nodes/pass", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => {
+  app.post("/v1/nodes/pass", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => {
     const auth = await authenticate(deps, req);
     assertCountryAllowed(deps, req);
     const body = z.object({ kind: z.enum(["buy", "free"]), quantity: z.number().int().min(1).max(1_000).optional() }).parse(req.body);
@@ -474,12 +474,20 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
               EXISTS (SELECT 1 FROM node_passes WHERE user_id = $2 AND kind = 1 AND wallet <> $5) AS free_elsewhere`,
       [device.install_id, user.id, since, ip, wallet],
     )).rows[0]!;
-    // One account per device: a phone that got a pass for one account gets none for another.
-    if (seen.other_account) throw forbidden("not_eligible", "This device was already used to get a Node for another account");
-    if (seen.this_account >= BigInt(PASSES_PER_ACCOUNT_PER_DAY)) throw tooMany("node_pass_limit", "Too many passes for this account today");
-    if (seen.other_accounts >= BigInt(PASS_ACCOUNTS_PER_NETWORK_PER_DAY)) throw tooMany("node_pass_ip_limit", "Daily limit reached for this network");
-
     const places = await placesOf(deps, user.id, licences, snap, onChain.freeClaimed);
+    // The device and daily checks guard only what is given away: a free Node, or the one discounted
+    // Node. A Node bought at the season's price has no limit here beyond the wallet's own.
+    // One account per device: a phone that got a pass for one account gets none for another.
+    const refusal = seen.other_account
+      ? forbidden("not_eligible", "This device was already used to get a Node for another account")
+      : seen.this_account >= BigInt(PASSES_PER_ACCOUNT_PER_DAY)
+        ? tooMany("node_pass_limit", "Too many passes for this account today")
+        : seen.other_accounts >= BigInt(PASS_ACCOUNTS_PER_NETWORK_PER_DAY)
+          ? tooMany("node_pass_ip_limit", "Daily limit reached for this network")
+          : null;
+    // A buy those checks would refuse goes ahead at the full price, without the discount.
+    if (refusal && body.kind === "free") throw refusal;
+    const discountAllowed = refusal === null;
     let passKind: 0 | 1 = 0;
     let quantity = 1;
     let discountBps = 0;
@@ -496,7 +504,7 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
       const most = Math.min(room, season.cap - season.sold);
       if (quantity > most) throw badRequest("quantity_too_large", `At most ${most} now`);
       // The discount is for one Node: a pass for several carries none, and the discount waits for a single one.
-      discountBps = quantity === 1 ? places.discountBps : 0;
+      discountBps = quantity === 1 && discountAllowed ? places.discountBps : 0;
       seasonId = season.id;
       const q = await deps.nodes!.quote(season.id, discountBps, quantity).catch(() => {
         throw bscDown();

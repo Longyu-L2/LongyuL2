@@ -93,7 +93,10 @@ export const ERC20_BRIDGE_FINALIZED_TOPIC = "0xd59c65b35445225835c83f50b6ede06a7
 
 /** Most events and token transfers of one transaction that a page or an API answer carries. */
 export const TX_ITEMS = 200;
-/** Counts of an address's or a token's rows stop here instead of reading every row; pages show "10,000+". */
+/**
+ * Counts of an address's transactions and of a token's transfers stop here instead of reading every
+ * row; pages show "10,000+". Holders are counted in full: one small index row each.
+ */
 export const COUNT_CAP = 10_000;
 /**
  * Most bytes of calldata or of event data that a row of a list carries. One transaction can hold
@@ -116,7 +119,7 @@ const firstBytes = (column: string) => `left(${column}, ${2 + 2 * DATA_BYTES})`;
 const logColumns = (p = "") =>
   `${p}log_index, ${p}address, ${p}topic0, ${p}topic1, ${p}topic2, ${p}topic3, ${firstBytes(`${p}data`)} AS data, (octet_length(${p}data) - 2) / 2 AS data_bytes`;
 const TOKEN_COLUMNS = `t.address, t.kind, t.name, t.symbol, t.decimals, t.first_block,
-  (SELECT count(*) FROM (SELECT 1 FROM token_balances b WHERE b.token = t.address AND b.balance > 0 LIMIT ${COUNT_CAP}) c)::bigint AS holders,
+  (SELECT count(*) FROM token_balances b WHERE b.token = t.address AND b.balance > 0)::bigint AS holders,
   (SELECT count(*) FROM (SELECT 1 FROM token_transfers x WHERE x.token = t.address LIMIT ${COUNT_CAP}) c)::bigint AS transfers`;
 
 export async function stats(q: Queryable) {
@@ -258,7 +261,7 @@ export async function creation(q: Queryable, address: string) {
   )).rows[0] ?? null;
 }
 
-/** A token with its holders and its transfers, each counted up to COUNT_CAP. */
+/** A token with all its holders counted and its transfers counted up to COUNT_CAP. */
 export async function token(q: Queryable, address: string): Promise<TokenRow | null> {
   return (await q.query<TokenRow>(`SELECT ${TOKEN_COLUMNS} FROM tokens t WHERE t.address = $1`, [address])).rows[0] ?? null;
 }
@@ -277,7 +280,8 @@ export async function tokenTransfers(q: Queryable, address: string, limit: numbe
 
 export async function tokenHolders(q: Queryable, address: string, limit: number, offset = 0) {
   return (await q.query<{ holder: string; balance: string }>(
-    "SELECT holder, balance::text AS balance FROM token_balances WHERE token = $1 AND balance > 0 ORDER BY balance DESC, holder LIMIT $2 OFFSET $3",
+    // Ordered by the stored number: "balance" alone would name the text column below and sort 99 above 248.
+    "SELECT b.holder, b.balance::text AS balance FROM token_balances b WHERE b.token = $1 AND b.balance > 0 ORDER BY b.balance DESC, b.holder LIMIT $2 OFFSET $3",
     [address, limit, offset],
   )).rows;
 }

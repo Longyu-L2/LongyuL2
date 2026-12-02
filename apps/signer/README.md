@@ -1,4 +1,4 @@
-# Signer
+﻿# Signer
 
 The service that holds LONGYU's backend keys. It runs on the private network with no public address, and the API reaches it with a bearer token. It signs only what its policy allows, so a compromised API cannot move funds or sign anything else.
 
@@ -42,7 +42,7 @@ Each transaction is also held to limits on gas, fee per gas and data size, and e
 | `FAUCET_MAX_AMOUNT_WEI`, `FAUCET_MAX_DAILY_WEI`, `VOUCHER_MAX_TTL_SECONDS` | Voucher limits, kept at or under the faucet contract's own |
 | `NODE_SALE_ADDRESS`, `NODE_SALE_CHAIN_ID` | The Node sale and its chain (56 by default): the only sale and chain Node passes are signed for |
 | `NODE_PASS_SIGNER_KEY` | The Node pass key. Without it, or without the sale's address, no Node pass is signed |
-| `NODE_PASS_MAX_TTL_SECONDS`, `NODE_PASS_MAX_QUANTITY` | The longest a pass may last (1,200 s) and the most Nodes one pass buys (10, the sale's `maxPerWallet` at launch) |
+| `NODE_PASS_MAX_TTL_SECONDS`, `NODE_PASS_MAX_QUANTITY` | The longest a pass may last (1,200 s) and the most Nodes one pass buys (50, under a transaction's gas cap; a wallet has no limit and buys again for more) |
 | `NODE_PASS_MAX_DAILY`, `NODE_PASS_MAX_DAILY_DISCOUNTED` | Node passes signed in one UTC day (50,000), and those with a discount (5,000) |
 | `NODE_MIRROR_ADDRESS`, `NODE_MIRROR_KEY` | The Node mirror on this chain and the mirror minter's key. It is held to the transaction limits above and its own daily fee allowance |
 | `NODE_MIRROR_MAX_DAILY_TXS` | Mirror transactions signed in one UTC day (10,000) |

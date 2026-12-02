@@ -209,7 +209,7 @@ test("configuration: the Node keys are keys of their own, and the mirror is a co
   const key = (n: string) => `0x${n.repeat(64)}`;
   const env = { SIGNER_TOKEN: "t".repeat(32), CHAIN_ID: "668800", PUBLISHER_KEY: key("1"), RELAYER_KEY: key("2") };
   const c = loadConfig({ ...env, NODE_SALE_ADDRESS: NODE_SALE, NODE_PASS_SIGNER_KEY: key("7"), NODE_MIRROR_ADDRESS: NODE_MIRROR, NODE_MIRROR_KEY: key("8") });
-  assert.deepEqual([c.NODE_SALE_CHAIN_ID, c.NODE_PASS_MAX_TTL_SECONDS, c.NODE_PASS_MAX_QUANTITY, c.NODE_PASS_MAX_DAILY, c.NODE_PASS_MAX_DAILY_DISCOUNTED, c.NODE_MIRROR_MAX_DAILY_TXS], [56, 1200, 10, 50_000, 5_000, 10_000]);
+  assert.deepEqual([c.NODE_SALE_CHAIN_ID, c.NODE_PASS_MAX_TTL_SECONDS, c.NODE_PASS_MAX_QUANTITY, c.NODE_PASS_MAX_DAILY, c.NODE_PASS_MAX_DAILY_DISCOUNTED, c.NODE_MIRROR_MAX_DAILY_TXS], [56, 1200, 50, 50_000, 5_000, 10_000]);
   for (const k of ["NODE_PASS_SIGNER_KEY", "NODE_MIRROR_KEY"]) {
     assert.throws(() => loadConfig({ ...env, [k]: key("1") }), /its own key/, k);
   }

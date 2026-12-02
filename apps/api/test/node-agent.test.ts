@@ -273,7 +273,10 @@ test("operators: hosting under a public name, listed after three days at full up
     env.clock.at(3n, 600n);
     clearNodeCache(env.deps);
     const list = (await call<{ operators: Record<string, unknown>[] }>(env, "GET", "/v1/nodes/operators")).json.operators;
-    assert.deepEqual(list, [{ server: s.address, name: "Shenzhen Rack", hosted: 0, capacity: 2, uptime7d: 1, version: "1.0.0", since: Number(env.deps.schedule.startTime + 3_600n) }]);
+    // Counted from the slot after its first hello up to the last finished slot (two of day 3 not proved).
+    const first = await firstSlot(env, s.address);
+    const shown = Math.round(Number((3n * PER_DAY - first) * 10_000n) / Number(3n * PER_DAY + 2n - first)) / 10_000;
+    assert.deepEqual(list, [{ server: s.address, name: "Shenzhen Rack", hosted: 0, capacity: 2, uptime7d: shown, version: "1.0.0", since: Number(env.deps.schedule.startTime + 3_600n) }]);
 
     assert.deepEqual((await post(env, h, "/v1/nodes/delegate", { server: s.address })).json, { ok: true });
     assert.deepEqual((await view(env, h)).licences[0]!.runBy, { mode: "operator", server: s.address, operatorName: "Shenzhen Rack" });
@@ -308,6 +311,12 @@ test("operators: hosting under a public name, listed after three days at full up
   }
 });
 
+/** The slot a server's uptime is counted from: the one after its first hello. */
+const firstSlot = async (env: TestEnv, address: string): Promise<bigint> => {
+  const seen = BigInt((await env.deps.db.query<{ first_seen: string }>("SELECT first_seen FROM nodes WHERE address = $1", [address])).rows[0]!.first_seen);
+  return (seen - env.deps.schedule.startTime) / 300n + 1n;
+};
+
 test("operators: a server that falls under the full uptime on one of the last three days is not listed", async () => {
   const { env } = await nodesEnv({ NODE_LIST_AFTER_DAYS: "3" });
   try {
@@ -329,7 +338,9 @@ test("operators: a server that falls under the full uptime on one of the last th
     env.clock.at(5n, 600n);
     clearNodeCache(env.deps);
     const list = (await call<{ operators: { server: string; uptime7d: number }[] }>(env, "GET", "/v1/nodes/operators")).json.operators;
-    assert.deepEqual(list.map((o) => [o.server, o.uptime7d]), [[s.address, Math.round(((5 * 288 - 32) / (5 * 288)) * 10_000) / 10_000]]);
+    const first = await firstSlot(env, s.address);
+    const up = PER_DAY - first + 256n + 3n * PER_DAY;
+    assert.deepEqual(list.map((o) => [o.server, o.uptime7d]), [[s.address, Math.round(Number(up * 10_000n) / Number(5n * PER_DAY + 2n - first)) / 10_000]]);
   } finally {
     await env.close();
   }

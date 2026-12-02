@@ -7,12 +7,21 @@
 #   op-node  derives every block from the batches on BSC and trusts nothing the sequencer says
 #   agent    this server's node key, its hello to the LONGYU API, and the proofs
 # Nothing is reachable from outside the server. The only published port is the agent's status
-# page, on 127.0.0.1.
+# page, on 127.0.0.1. No container is privileged: each keeps only the Linux capabilities it needs to
+# hand its volume to its own user and switch to that user, and none can gain more (no-new-privileges).
+# op-geth serves plain HTTP JSON-RPC to the agent only: no WebSocket, debug or txpool API, no metrics.
 #
 # The images are built from this repository (context: the repository root) with the LONGYU mainnet
 # chain files (NETWORK=mainnet: chain/mainnet/genesis.json and rollup.json). No key or secret is
 # built into an image: the settings come from .env at start.
 name: longyu-node
+
+# Every container: no privilege gain after start, and no Linux capability unless named below.
+x-locked: &locked
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
 
 x-logging: &logging
   # Docker keeps logs forever by default; a node runs for months.
@@ -30,8 +39,15 @@ services:
         NETWORK: mainnet
     image: longyu-node-op-geth:local
     restart: unless-stopped
+    <<: *locked
+    # Starts as root only to give its volume to the geth user (and to write a downloaded snapshot), then
+    # runs geth as that user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
     environment:
       ROLE: verifier
+      WS_RPC: "off"
+      METRICS: "off"
+      PEERS: "off"
       L2_CHAIN_ID: "668800"
       CHAIN_DIR: /chain
       DATA_DIR: /db
@@ -54,8 +70,11 @@ services:
         NETWORK: mainnet
     image: longyu-node-op-node:local
     restart: unless-stopped
+    # Runs as the op-node user from the start: no capability at all.
+    <<: *locked
     environment:
       ROLE: verifier
+      METRICS: "off"
       CHAIN_DIR: /chain
       L1_RPC_URL: ${L1_RPC_URL:-https://bsc-dataseed.bnbchain.org}
       L1_RPC_RATE_LIMIT: ${L1_RPC_RATE_LIMIT:-28}
@@ -76,6 +95,9 @@ services:
       dockerfile: apps/node-agent/Dockerfile
     image: longyu-node-agent:local
     restart: unless-stopped
+    <<: *locked
+    # Starts as root only to give /data to its own user (uid 10001), then runs as that user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
     environment:
       OWNER_WALLET: "${OWNER_WALLET:?OWNER_WALLET is missing from .env: run install.sh}"
       API_URL: ${API_URL:-https://api.longyu.network}

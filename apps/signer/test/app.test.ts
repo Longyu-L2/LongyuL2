@@ -334,7 +334,7 @@ test("the Node pass signer signs the sale's pass for its one sale and chain, wit
     assert.deepEqual([res.status, await res.json()], [status, { error }], JSON.stringify(body));
   };
   await refuse({ ...pass, deadline: String(NOW / 1000 + 1201) }, 403, "deadline_out_of_range");
-  await refuse({ ...pass, quantity: 11 }, 403, "quantity_out_of_range");
+  await refuse({ ...pass, quantity: 51 }, 403, "quantity_out_of_range");
   await refuse({ ...pass, kind: 1 }, 403, "quantity_out_of_range");
   await refuse({ ...pass, discountBps: 3000 }, 403, "discount_out_of_range");
   await refuse({ ...pass, quantity: 1, discountBps: 3001 }, 403, "discount_out_of_range");

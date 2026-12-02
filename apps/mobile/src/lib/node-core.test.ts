@@ -7,6 +7,7 @@ import {
   buyGas,
   checkPass,
   clampQuantity,
+  countdownParts,
   feeGas,
   hostingName,
   idsText,
@@ -139,7 +140,7 @@ test("what the account can do: claim, buy several at its price, or why not, whet
   const late = nodeStep(account({ seasons: [season({ sold: 997 })] }));
   assert.equal(late.kind === "buy" && late.max, 3);
   assert.deepEqual(nodeStep(account({ canBuy: 0 })), { kind: "blocked", key: "nodeWalletFull" });
-  assert.equal((nodeStep(account({ canBuy: 25 })) as { max: number }).max, MAX_PER_PASS);
+  assert.equal((nodeStep(account({ canBuy: 250 })) as { max: number }).max, MAX_PER_PASS);
   assert.deepEqual(nodeStep(account({ seasons: [season({ open: false })] })), { kind: "wait", key: "nodeNoSeason", season: null });
   const soldOut = nodeStep(account({ seasons: [season({ sold: 1000 })] }));
   assert.equal(soldOut.kind === "wait" && soldOut.key, "nodeSoldOut");
@@ -269,4 +270,12 @@ test("the Node's words: one name for it, the reward only ever as up to 500 a day
       assert.doesNotMatch(v, /\bNFT\b|licen[cs]e|opBNB|\b200 LONG|loyal|忠诚|忠誠|忠实|忠實/i, `${lang}.${k}`);
     }
   }
+});
+
+test("countdownParts: days, hours, minutes and seconds left, never below zero", () => {
+  const end = 1_000_000;
+  assert.deepEqual(countdownParts(end, (end - (5 * 86_400 + 20 * 3600 + 14 * 60 + 3)) * 1000), { d: 5, h: 20, m: 14, s: 3 });
+  assert.deepEqual(countdownParts(end, (end - 59.4) * 1000), { d: 0, h: 0, m: 0, s: 59 });
+  assert.deepEqual(countdownParts(end, (end + 10) * 1000), { d: 0, h: 0, m: 0, s: 0 });
+  assert.deepEqual(countdownParts(Number.NaN, 0), { d: 0, h: 0, m: 0, s: 0 });
 });

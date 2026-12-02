@@ -30,9 +30,9 @@ serves (its status) is on the server itself.
 
 - **A server that stays on** (Linux or Windows): your own machine or a rented one (a VPS or a
   dedicated server).
-  - 2 CPUs (4 recommended)
-  - 4 GB of memory (8 recommended — the installer tunes its caches to what you have)
-  - 100 GB of SSD to start. The chain grows about 1.7 GB a day, so check the free space now and
+  - 4 CPUs (2 cannot keep up with the chain)
+  - 8 GB of memory
+  - 250 GB of SSD to start. The chain grows about 1.7 GB a day, so check the free space now and
     then. A hard disk (HDD) is too slow.
   - A steady internet connection.
 - **Docker**: on Linux, Docker Engine with the Compose plugin
@@ -147,6 +147,45 @@ sh chain/node/install.sh
 
 The installer keeps your settings and the chain, rebuilds what changed and restarts it. The server
 misses at most a slot or two while it restarts.
+
+## Security
+
+The node needs no incoming connections. It only connects out: to your BSC endpoint, to
+api.longyu.network and, on first start, to the snapshot download.
+
+- **Ports.** The only port published to the server is the status page, on `127.0.0.1:9090`. The
+  chain's RPC (8545), the engine port (8551, which also needs the secret in `.env`) and op-node's RPC
+  (8547) exist only on the node's private Docker network. There are no peers: op-geth runs with
+  `--maxpeers 0` and accepts peer connections from itself only, and op-node's P2P is off. op-geth serves
+  plain HTTP JSON-RPC (`eth`, `net`, `web3`) to the agent: no WebSocket, `debug` or `txpool` API, and
+  no metrics.
+- **Users and permissions.** No container is privileged, uses the host's network, or mounts the
+  Docker socket or a host folder; each uses its own Docker volume. Every container drops all Linux
+  capabilities and keeps only the few it needs to give its volume to its own user, and none can gain
+  more (`no-new-privileges`). op-geth runs as `geth`, op-node as `op-node`, the agent as uid 10001,
+  and the node key folder is readable by the agent's user only.
+- **Images.** op-geth and op-node are BNB Chain's releases, pinned by digest; everything else is built
+  on your server from this repository.
+
+To lock the server down:
+
+```sh
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow OpenSSH
+sudo ufw enable
+```
+
+Use SSH keys and turn off password login. Do not add `ports:` to `docker-compose.yml`: Docker's
+published ports bypass ufw. To see the status page from your own computer, use an SSH tunnel:
+`ssh -L 9090:127.0.0.1:9090 you@your-server`, then open `http://localhost:9090/status`.
+
+To check: `sudo ss -tlnp` shows no Docker port other than `127.0.0.1:9090`.
+
+The installer does not need root: your user needs access to Docker. Membership of the `docker` group
+amounts to root on the server, so for stricter separation use rootless Docker. Updates come from
+the cron entry the installer adds under the user who ran it (every 6 hours); to review changes
+first, remove that entry and run `sh chain/node/update.sh` yourself.
 
 ## Stop and start
 

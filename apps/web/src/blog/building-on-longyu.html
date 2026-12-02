@@ -65,7 +65,7 @@
           <div><b>250 ms</b><span>between blocks, four a second</span></div>
           <div><b>0</b><span>base fee on LONGYU</span></div>
           <div><b>100M</b><span>gas in every block</span></div>
-          <div><b>75 min</b><span>at most for a withdrawal to BSC</span></div>
+          <div><b>1–1.5 h</b><span>for a withdrawal to BSC</span></div>
         </div>
       </section>
 
@@ -243,7 +243,7 @@ const provider = new JsonRpcProvider("https://rpc.longyu.network", 668800, {
             <p>For indexing, archive reads or forks that need older state, run your own node. Everything needed to start one is in the <a href="https://github.com/Longyu-L2/LongyuL2">LONGYU repository</a>, and a new node rebuilds the chain from the data posted to BSC.</p>
 
             <h2 id="bridge">Moving BNB and tokens</h2>
-            <p>BNB and BEP-20 tokens cross between BSC and LONGYU through the standard bridge contracts. Deposits arrive on LONGYU after 15 BSC confirmations, usually within a minute. Withdrawals take three transactions and up to 75 minutes:</p>
+            <p>BNB and BEP-20 tokens cross between BSC and LONGYU through the standard bridge contracts. Deposits arrive on LONGYU after 15 BSC confirmations, usually within a minute. Withdrawals take three transactions and about 1 to 1.5 hours:</p>
             <figure class="wide">
               <div class="panel">
                 <ol class="steps">

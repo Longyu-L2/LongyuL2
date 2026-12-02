@@ -424,20 +424,36 @@ async function listedByDays(q: Queryable, deps: Deps, servers: string[]): Promis
   return listed;
 }
 
-/** A server's uptime over the last 7 closed days (fewer for a newer server), 0..1. */
+/**
+ * A server's uptime over the finished slots of the last 7 days, 0..1. A newer server is counted from
+ * the slot after the one it first said hello in, never from before it existed.
+ */
 export async function uptime7d(q: Queryable, deps: Deps, servers: { address: string; firstSeen: bigint }[]): Promise<Map<string, number>> {
-  const today = currentDay(deps);
-  const out = new Map<string, number>();
-  if (today < 1n) return new Map(servers.map((s) => [s.address, 0]));
-  const days = await serverDays(q, servers.map((s) => s.address), today - 7n, today - 1n);
-  const perDay = Number(slotsPerDay(deps.config));
+  const current = slotAt(deps, deps.clock.now());
+  const windowStart = current - 7n * slotsPerDay(deps.config);
+  const starts = new Map(servers.map((s) => {
+    const first = slotAt(deps, s.firstSeen) + 1n;
+    return [s.address, first > windowStart ? first : windowStart] as const;
+  }));
+  const out = new Map<string, number>(servers.map((s) => [s.address, 0]));
+  if (!servers.length) return out;
+  const rows = (await q.query<{ node: string; slot: bigint }>(
+    `SELECT node, slot FROM node_challenges
+     WHERE node = ANY($1::text[]) AND outcome IN ('accepted', 'alive') AND slot >= $2 AND slot < $3`,
+    [servers.map((s) => s.address), windowStart, current],
+  )).rows;
+  const up = new Map<string, Set<bigint>>();
+  for (const r of rows) {
+    const slot = toBig(r.slot);
+    if (slot < starts.get(r.node)!) continue;
+    let set = up.get(r.node);
+    if (!set) up.set(r.node, (set = new Set()));
+    set.add(slot);
+  }
   for (const s of servers) {
-    const firstDay = s.firstSeen < deps.schedule.startTime ? 0n : (s.firstSeen - deps.schedule.startTime) / 86_400n;
-    const from = firstDay > today - 7n ? firstDay : today - 7n;
-    const n = Number(today - from);
-    let up = 0;
-    for (let d = from; d < today; d++) up += days.get(s.address)?.get(d) ?? 0;
-    out.set(s.address, n > 0 ? Math.round((up / (n * perDay)) * 10_000) / 10_000 : 0);
+    const n = Number(current - starts.get(s.address)!);
+    const got = up.get(s.address)?.size ?? 0;
+    out.set(s.address, n > 0 ? Math.min(1, Math.round((got / n) * 10_000) / 10_000) : 0);
   }
   return out;
 }

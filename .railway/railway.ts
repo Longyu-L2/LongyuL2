@@ -426,6 +426,9 @@ export default defineRailway(() => {
       NATIVE_SYMBOL: "tBNB",
       PUBLIC_RPC_URL,
       L1_EXPLORER_URL: "https://testnet.bscscan.com",
+      // The gas tracker's comparison with BSC: its public RPC and a Chainlink BNB/USD feed there (unset: no comparison).
+      L1_RPC_URL: preserve(),
+      BNB_USD_FEED: preserve(),
       BRIDGE_URL: `${PUBLIC_WEB_URL}/bridge.html`,
       SWAP_URL: `${PUBLIC_WEB_URL}/swap.html`,
       // The menu and the footer link to each of these that is set; GITHUB_URL once the repository is public.

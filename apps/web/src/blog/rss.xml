@@ -7,6 +7,13 @@
     <description>Notes from the team building LONGYU, a Layer 2 on BNB Smart Chain.</description>
     <language>en</language>
     <item>
+      <title>What a transaction costs on LONGYU</title>
+      <link>{{BLOG_URL}}/lower-fees-than-bsc</link>
+      <guid isPermaLink="true">{{BLOG_URL}}/lower-fees-than-bsc</guid>
+      <pubDate>Thu, 03 Dec 2026 12:00:00 GMT</pubDate>
+      <description>BNB Smart Chain is already cheap. At today's gas prices the same transaction costs about 50 times less on LONGYU. The numbers for six common actions, why they are this low, and where to check them live.</description>
+    </item>
+    <item>
       <title>Getting started on LONGYU</title>
       <link>{{BLOG_URL}}/getting-started-on-longyu</link>
       <guid isPermaLink="true">{{BLOG_URL}}/getting-started-on-longyu</guid>

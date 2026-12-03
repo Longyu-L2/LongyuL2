@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" />
+    <title>What a transaction costs on LONGYU · LONGYU Blog</title>
+    <meta name="description" content="BNB Smart Chain is already cheap. At today's gas prices the same transaction costs about 50 times less on LONGYU. The numbers for six common actions, why they are this low, and where to check them live." />
+    <link rel="canonical" href="{{BLOG_URL}}/lower-fees-than-bsc" />
+    <link rel="alternate" type="application/rss+xml" title="LONGYU Blog" href="{{BLOG_URL}}/rss.xml" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="LONGYU Blog" />
+    <meta property="og:title" content="What a transaction costs on LONGYU" />
+    <meta property="og:description" content="BNB Smart Chain is already cheap. At today's gas prices the same transaction costs about 50 times less on LONGYU. The numbers for six common actions, why they are this low, and where to check them live." />
+    <meta property="og:url" content="{{BLOG_URL}}/lower-fees-than-bsc" />
+    <meta property="og:image" content="{{BLOG_URL}}/blog-cover-lower-fees-than-bsc.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@LongyuNetwork" />
+    <meta name="theme-color" content="#F4F9FE" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="./Inter-Regular.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./Sora-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./blog.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="wrap">
+        <a class="brand" href="./" aria-label="LONGYU Blog"><img src="./lockup.svg" alt="LONGYU" width="127" height="22" /><span>Blog</span></a>
+        <nav aria-label="LONGYU">
+          <a href="{{SITE_URL}}">Network</a>
+          <a href="{{EXPLORER_URL}}">Explorer</a>
+          <a href="{{SITE_URL}}/developers">Developers</a>
+          <a class="go" href="{{MINE_URL}}">Start mining</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="head">
+        <div class="wrap">
+          <div>
+            <p class="meta"><time datetime="2026-12-03">3 December 2026</time><span class="dot" aria-hidden="true"></span><span>6 min read</span></p>
+            <h1>What a transaction costs on LONGYU</h1>
+            <p class="dek">BNB Smart Chain is already cheap. At today's gas prices, the same transaction costs about 50 times less on LONGYU. Here are the numbers for six common actions, where they come from, and how to check them yourself.</p>
+            <div class="byline"><img src="./mark.svg" alt="" width="36" height="36" /><div><b>The LONGYU team</b>Network</div></div>
+          </div>
+          <div class="term" aria-label="A BNB transfer on LONGYU and on BSC">
+            <div>A BNB transfer</div>
+            <div class="gap"></div>
+            <div>LONGYU&nbsp;0.0000000211 BNB</div>
+            <div>BSC&nbsp;&nbsp;&nbsp;&nbsp;0.00000105 BNB</div>
+            <div class="gap"></div>
+            <div>Gas price</div>
+            <div>LONGYU&nbsp;0.001 gwei</div>
+            <div>BSC&nbsp;&nbsp;&nbsp;&nbsp;0.05 gwei</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="strip" aria-label="In numbers">
+        <div class="wrap">
+          <div><b>0.001 gwei</b><span>LONGYU's gas price</span></div>
+          <div><b>0.05 gwei</b><span>BNB Smart Chain's gas price</span></div>
+          <div><b>$0.000012</b><span>to send BNB on LONGYU</span></div>
+          <div><b>50 times</b><span>lower, for the same transaction</span></div>
+          <div><b>47.4 million</b><span>transfers paid for by 1 BNB</span></div>
+        </div>
+      </section>
+
+      <div class="body">
+        <div class="wrap">
+          <nav class="toc" aria-label="In this post">
+            <p>In this post</p>
+            <ol>
+              <li><a href="#short">The short answer</a></li>
+              <li><a href="#parts">What you pay for</a></li>
+              <li><a href="#actions">Six actions, side by side</a></li>
+              <li><a href="#why">Why it is this low</a></li>
+              <li><a href="#more">The one thing that costs more</a></li>
+              <li><a href="#live">Check it yourself</a></li>
+              <li><a href="#try">Try it</a></li>
+            </ol>
+          </nav>
+
+          <article>
+            <h2 id="short">The short answer</h2>
+            <p class="lede">Sending BNB on LONGYU costs 0.0000000211 BNB. The same transfer on BNB Smart Chain costs 0.00000105 BNB.</p>
+            <p>At a BNB price of $561.52, the Chainlink price on BSC when we took these numbers, that is about $0.000012 on LONGYU and $0.00059 on BSC. Both are small. BSC is already one of the cheaper chains to use, and we are not going to pretend otherwise. But the gap is real, and it holds for every kind of transaction we looked at: on LONGYU the fee is about 50 times lower.</p>
+            <p>Put another way, 1 BNB pays for about 47.4 million transfers on LONGYU. On BSC it pays for about 952,000.</p>
+            <p>We read every figure in this post from both chains on 3 December 2026. Gas prices move on both sides, so the gap moves with them. Further down we show where to see the live numbers, so you do not have to take ours on trust.</p>
+
+            <h2 id="parts">What you pay for</h2>
+            <p>A fee on BSC is gas times price. A plain BNB transfer uses 21,000 gas, and at BSC's current 0.05 gwei that comes to 0.00000105 BNB.</p>
+            <p>A fee on LONGYU has two parts, both paid in BNB:</p>
+            <ul>
+              <li><strong>Execution.</strong> The same gas times price, on LONGYU's own chain. The gas price is 0.001 gwei and the base fee is 0, so a 21,000-gas transfer pays 0.000000021 BNB.</li>
+              <li><strong>The L1 data fee.</strong> LONGYU settles on BNB Smart Chain, so the data of every transaction is posted there. Each transaction pays its share of that cost, which depends on its size and on BSC's fees at the time. For a transfer it came to 0.000000000109 BNB, about 0.5% of the total.</li>
+            </ul>
+            <figure>
+              <div class="panel scroll">
+                <table>
+                  <thead><tr><th>A BNB transfer, 3 December 2026</th><th class="r">LONGYU</th><th class="r">BSC</th></tr></thead>
+                  <tbody>
+<tr><td>Gas used</td><td class="r">21,000</td><td class="r">21,000</td></tr>
+<tr><td>Price per gas</td><td class="r">0.001 gwei</td><td class="r">0.05 gwei</td></tr>
+<tr><td>Execution</td><td class="r">0.000000021 BNB</td><td class="r">0.00000105 BNB</td></tr>
+<tr><td>L1 data fee</td><td class="r">0.000000000109 BNB</td><td class="r">None</td></tr>
+<tr><td><b>Total</b></td><td class="r"><b>0.0000000211 BNB</b></td><td class="r"><b>0.00000105 BNB</b></td></tr>
+<tr><td>In dollars</td><td class="r">$0.000012</td><td class="r">$0.00059</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <figcaption><b>Table 1.</b> One transfer on each chain. The total on LONGYU is 49.7 times lower. Dollars at $561.52 per BNB.</figcaption>
+            </figure>
+            <p>Your wallet adds the two parts up before you confirm, and the explorer shows the fee on every transaction, so you always know what you paid.</p>
+
+            <h2 id="actions">Six actions, side by side</h2>
+            <p>A transfer is the cheapest thing you can do. For the rest, we took the gas that real transactions on LONGYU used over the last 30 days, then priced that same gas on BSC at its current gas price.</p>
+            <figure class="wide">
+              <div class="panel scroll">
+                <table>
+                  <thead><tr><th>Action</th><th class="r">Gas</th><th class="r">On LONGYU</th><th class="r">On BSC</th></tr></thead>
+                  <tbody>
+<tr><td>Send BNB</td><td class="r">21,000</td><td class="r">0.0000000211 BNB<span class="note">$0.000012</span></td><td class="r">0.00000105 BNB<span class="note">$0.00059</span></td></tr>
+<tr><td>Approve a token</td><td class="r">46,698</td><td class="r">0.0000000468 BNB<span class="note">$0.000026</span></td><td class="r">0.00000233 BNB<span class="note">$0.0013</span></td></tr>
+<tr><td>Swap on LONGYU Swap</td><td class="r">102,251</td><td class="r">0.000000102 BNB<span class="note">$0.000058</span></td><td class="r">0.00000511 BNB<span class="note">$0.0029</span></td></tr>
+<tr><td>Add liquidity</td><td class="r">150,824</td><td class="r">0.00000015 BNB<span class="note">$0.000085</span></td><td class="r">0.00000754 BNB<span class="note">$0.0042</span></td></tr>
+<tr><td>Mint an NFT</td><td class="r">135,767</td><td class="r">0.000000135 BNB<span class="note">$0.000076</span></td><td class="r">0.00000678 BNB<span class="note">$0.0038</span></td></tr>
+<tr><td>Deploy a contract</td><td class="r">2,127,609</td><td class="r">0.00000213 BNB<span class="note">$0.0012</span></td><td class="r">0.000106 BNB<span class="note">$0.06</span></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <figcaption><b>Table 2.</b> Gas from real LONGYU transactions over the last 30 days. LONGYU's column includes the L1 data fee. Dollars at $561.52 per BNB.</figcaption>
+            </figure>
+            <p>Every line comes out about 50 times cheaper on LONGYU. That is what you would expect: the gas is the same on both chains, and only the price per gas differs. The L1 data fee grows a little with bigger transactions, but it stays a small part of the total.</p>
+            <figure class="wide">
+              <div class="panel chart">
+                <p class="legend"><span class="k1">On LONGYU</span><span class="k2">On BSC</span></p>
+                <div class="hbars" role="img" aria-label="The fee in dollars for five common actions on LONGYU and on BSC"><div class="row"><span class="d">Send BNB</span><div class="tracks"><div class="tr"><i class="a" style="width:calc((100% - 72px) * 0.0029)"></i><b>$0.000012</b></div><div class="tr"><i class="b" style="width:calc((100% - 72px) * 0.1405)"></i><b>$0.00059</b></div></div></div><div class="row"><span class="d">Approve</span><div class="tracks"><div class="tr"><i class="a" style="width:calc((100% - 72px) * 0.0062)"></i><b>$0.000026</b></div><div class="tr"><i class="b" style="width:calc((100% - 72px) * 0.3095)"></i><b>$0.0013</b></div></div></div><div class="row"><span class="d">Swap</span><div class="tracks"><div class="tr"><i class="a" style="width:calc((100% - 72px) * 0.0138)"></i><b>$0.000058</b></div><div class="tr"><i class="b" style="width:calc((100% - 72px) * 0.6905)"></i><b>$0.0029</b></div></div></div><div class="row"><span class="d">Add liquidity</span><div class="tracks"><div class="tr"><i class="a" style="width:calc((100% - 72px) * 0.0202)"></i><b>$0.000085</b></div><div class="tr"><i class="b" style="width:calc((100% - 72px) * 1.0000)"></i><b>$0.0042</b></div></div></div><div class="row"><span class="d">Mint an NFT</span><div class="tracks"><div class="tr"><i class="a" style="width:calc((100% - 72px) * 0.0181)"></i><b>$0.000076</b></div><div class="tr"><i class="b" style="width:calc((100% - 72px) * 0.9048)"></i><b>$0.0038</b></div></div></div></div>
+              </div>
+              <figcaption><b>Figure 1.</b> The same five actions in dollars, on one scale. Deploying a contract is left out because it would dwarf the rest.</figcaption>
+            </figure>
+            <p>Deploying a contract is the biggest line: 0.00000213 BNB on LONGYU, about a tenth of a cent, against 0.000106 BNB on BSC, about 6 cents. If you deploy and test contracts all day, that is a difference you will notice. If you swap a few times a day, the saving in dollars is small either way. What changes is that the fee stops being something you weigh before each click.</p>
+
+            <h2 id="why">Why it is this low</h2>
+            <p>Two things keep fees on LONGYU down.</p>
+            <p>The first is room. LONGYU makes a block every 0.25 seconds, and each block can hold 100,000,000 gas. Lately, transactions have used under 0.1% of that space. With that much room there is nobody to outbid, the base fee stays at 0, and the gas price sits at 0.001 gwei.</p>
+            <p>The second is that the expensive part is shared. Running a transaction on LONGYU's own chain costs very little. What costs real money is writing data to BSC. LONGYU does not post each transaction there on its own: it compresses many of them into a batch and posts the batch in one BSC transaction, so all of them split that one cost. That is why a transfer's L1 data fee comes to about a ten-billionth of a BNB.</p>
+            <p>None of this changes where LONGYU settles. Its batches and regular commitments to its state are posted to BNB Smart Chain, so BSC holds the record of what happened on LONGYU, and your BNB can always go back there.</p>
+
+            <h2 id="more">The one thing that costs more</h2>
+            <p>Gas on LONGYU is paid in BNB, and that BNB comes from BSC through the <a href="{{BRIDGE_HREF}}">LONGYU Bridge</a>. Moving in is quick: you pay BSC's normal gas for the deposit, and the BNB arrives on LONGYU in about a minute.</p>
+            <p>Moving out is where LONGYU costs more than staying on BSC. A withdrawal back to BSC carries a fee of 0.0001 BNB and takes about 1 to 1.5 hours. LONGYU finishes it on BSC for you, so you do not need to come back with gas on the other side. Still, 0.0001 BNB is about 5.6 cents, close to what 100 transfers cost on BSC.</p>
+            <p>So LONGYU makes the most sense for BNB you plan to use there: swapping, minting, mining, building and testing. If you only want to move BNB once and leave, BSC on its own is the simpler choice.</p>
+            <p class="keep"><b>Bridge once, spend many times.</b> 0.001 BNB on LONGYU covers about 47,000 transfers at today's prices.</p>
+
+            <h2 id="live">Check it yourself</h2>
+            <p>Every number here will drift. BSC's gas price changes with demand, LONGYU's L1 data fee follows BSC's, and the price of BNB moves all day. The <a href="{{EXPLORER_URL}}/gastracker">Gas Tracker</a> on the explorer shows LONGYU's gas price and what common actions cost, with BSC next to it, and refreshes every 15 seconds.</p>
+            <p>If you build on LONGYU, the same data comes from the explorer's API. The first address answers in the same format as Etherscan's gas oracle, so tools that already read Etherscan can use it as it is:</p>
+<pre><span class="c"># Etherscan-compatible</span>
+https://explorer.longyu.network/api?module=gastracker&amp;action=gasoracle
+
+<span class="c"># LONGYU and BSC, side by side</span>
+https://explorer.longyu.network/api/v1/gastracker</pre>
+
+            <h2 id="try">Try it</h2>
+            <p>Add LONGYU to your wallet with the <b>Add to wallet</b> button on <a href="{{SITE_URL}}">longyu.network</a>, or by hand with chain ID <span class="mono">668800</span> and the RPC URL <span class="mono">https://rpc.longyu.network</span>. Bridge a small amount of BNB from BSC at <a href="{{BRIDGE_HREF}}">bridge.longyu.network</a>, then send it, swap it or deploy something, and look the fee up on the explorer. <a href="./getting-started-on-longyu">Getting started on LONGYU</a> walks through each step.</p>
+
+            <div class="end">
+              <a href="{{BRIDGE_HREF}}"><span>Bring BNB</span><b>LONGYU Bridge</b></a>
+              <a href="{{EXPLORER_URL}}/gastracker"><span>Live fees</span><b>Gas Tracker</b></a>
+              <a href="./getting-started-on-longyu"><span>New here</span><b>Getting started</b></a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap">
+        <img src="./lockup.svg" alt="LONGYU" width="104" height="18" />
+        <span>A Layer 2 on BNB Smart Chain.</span>
+        <nav aria-label="More">
+          <a href="./">Blog</a>
+          <a href="{{BLOG_URL}}/rss.xml">RSS</a>
+          <a href="{{MINE_URL}}">LONGYU MINE</a>
+          <a href="{{EXPLORER_URL}}">Explorer</a>
+          <a href="{{BRIDGE_HREF}}">Bridge</a>
+          <a href="{{SITE_URL}}/developers">Developers</a>
+          <a href="{{X_URL}}" data-optional="X_URL">X</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

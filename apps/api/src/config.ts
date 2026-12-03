@@ -185,6 +185,12 @@ export const ConfigSchema = z.object({
   TASK_BOOST_HOURS: z.coerce.number().int().min(1).max(24).default(6),
   /** X usernames of accounts restricted for bad behaviour (restrictions.ts), comma-separated (empty: none). */
   RESTRICTED_X_USERNAMES: z.string().regex(/^(@?[A-Za-z0-9_]{1,15}(,@?[A-Za-z0-9_]{1,15})*)?$/, "X usernames, comma-separated").default(""),
+  /** X usernames whose restriction is lifted (restrictions.ts), comma-separated (empty: none). */
+  LIFTED_X_USERNAMES: z.string().regex(/^(@?[A-Za-z0-9_]{1,15}(,@?[A-Za-z0-9_]{1,15})*)?$/, "X usernames, comma-separated").default(""),
+  /** Sign-up countries (ISO codes) whose restricted accounts are lifted, except KEPT_X_USERNAMES (restrictions.ts). */
+  LIFTED_COUNTRIES: z.string().regex(/^([A-Z]{2}(,[A-Z]{2})*)?$/, "two-letter country codes, comma-separated").default(""),
+  /** X usernames that LIFTED_COUNTRIES never lifts, comma-separated. */
+  KEPT_X_USERNAMES: z.string().regex(/^(@?[A-Za-z0-9_]{1,15}(,@?[A-Za-z0-9_]{1,15})*)?$/, "X usernames, comma-separated").default(""),
   /**
    * The invite post's wordings, as a JSON array of strings, each holding {x} (the account) and
    * {link} (the invite) once. Unset: the plain ones in tasks.ts.

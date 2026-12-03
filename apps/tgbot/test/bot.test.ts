@@ -448,7 +448,7 @@ test("answers: each topic asked in Chinese is answered in Chinese, and in Englis
     ["怎么导出私钥？", "how do I export my private key?", /^导出私钥：在你创建钱包的那台手机或那个浏览器上打开 LONGYU MINE → 钱包 → 导出私钥。/, /^Export private key: open LONGYU MINE on the phone or browser where you created your wallet → Wallet → Export private key\./],
     ["找不到导出", "can't see export", /^导出私钥：/, /^Export private key: /],
     ["私钥千万不要告诉别人", "never share your private key", /^保护好你的钱包/, /^Keep your wallet safe/],
-    ["哪里买加速卡", "can I buy a speed-up card?", /^挖矿是免费的，没有任何需要购买的东西：没有付费加速/, /^Mining is free and there's nothing to buy/],
+    ["哪里买加速卡", "can I buy a speed-up card?", /^挖矿是免费的：没有付费加速/, /^Mining is free: there are no paid boosts/],
     ["官网是哪个", "what is the official website?", /^LONGYU 官方链接：/, /^Official LONGYU links:/],
   ];
   for (const [zhQuestion, enQuestion, zh, en] of cases) {
@@ -757,4 +757,35 @@ test("welcome: without the GIF, or when Telegram refuses it, the message is sent
   await h.tap(ALICE, ALICE, solve(h.checkFor(ALICE)!));
   assert.match(sent(h).at(-1)!.text, /^Welcome to LONGYU/);
   assert.ok(h.logs.some((l) => l.event === "welcome_animation_failed"));
+});
+
+test("own posts: a GIF or sticker at most every 2 hours, only after people talked, never mid-conversation", async () => {
+  const GIF = "CgACAgQAAxkBAAIBQ2dFunMoonAnimationFileId_1234";
+  const STICKER = "CAACAgQAAxkBAAIBQ2dFunGmStickerFileId_12345";
+  const h = harness({ FUN_POSTS: `gif:moon:${GIF},sticker:${STICKER}` });
+  const posts = () => h.tg.calls.filter((c) => c.method === "sendAnimation" || c.method === "sendSticker");
+  // Nobody talks: nothing, however long.
+  await h.clock.advance(5 * 60 * 60_000);
+  assert.equal(posts().length, 0);
+  // People talk, then go quiet: one post, once two hours have passed since the start.
+  await h.say({ text: "gm all" });
+  await h.clock.advance(10 * 60_000);
+  assert.equal(posts().length, 1);
+  const first = posts()[0]!;
+  if (first.method === "sendAnimation") {
+    assert.equal(first.params.animation, GIF);
+    assert.match(first.params.caption, /moon/);
+  } else assert.equal(first.params.sticker, STICKER);
+  // No talk since: no second post. Talk inside the two hours: still none until they pass.
+  await h.clock.advance(3 * 60 * 60_000);
+  assert.equal(posts().length, 1);
+  await h.say({ text: "anyone here?" });
+  await h.clock.advance(60_000);
+  assert.equal(posts().length, 1, "not in the middle of a conversation");
+  await h.clock.advance(10 * 60_000);
+  assert.equal(posts().length, 2);
+  // The next one is a different item while there is another to choose.
+  assert.notEqual(posts()[1]!.method, first.method);
+  await h.bot.stop();
+  assert.equal(h.clock.waiting(), 0, "stop cancels the timer");
 });

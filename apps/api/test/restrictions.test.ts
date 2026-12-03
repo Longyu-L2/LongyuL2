@@ -22,6 +22,71 @@ const restrict = (env: TestEnv, names: string) => {
 test("the list of restricted X usernames is read without @ and in any case", () => {
   assert.deepEqual(restrictedNames({ RESTRICTED_X_USERNAMES: "" }), []);
   assert.deepEqual(restrictedNames({ RESTRICTED_X_USERNAMES: "@Kithe,other_1" }), ["kithe", "other_1"]);
+  assert.deepEqual(restrictedNames({ RESTRICTED_X_USERNAMES: "@Kithe,other_1", LIFTED_X_USERNAMES: "KITHE" }), ["other_1"], "a lifted name wins");
+});
+
+test("a country lift frees the restricted accounts from that country, except the kept ones", async () => {
+  const env = await makeEnv();
+  try {
+    await readyUser(env, "Kithe");
+    await readyUser(env, "tokyo_one");
+    await readyUser(env, "paris_one");
+    await env.deps.db.query("UPDATE users SET country = CASE x_username WHEN 'paris_one' THEN 'FR' ELSE 'JP' END");
+    restrict(env, "kithe,tokyo_one,paris_one");
+    assert.equal(await applyRestrictions(env.deps), 3);
+    const config = env.deps.config as { LIFTED_COUNTRIES: string; KEPT_X_USERNAMES: string };
+    config.LIFTED_COUNTRIES = "JP,US";
+    config.KEPT_X_USERNAMES = "@Kithe";
+    assert.equal(await applyRestrictions(env.deps), 0, "a lifted account is not marked again");
+    const rows = (await env.deps.db.query<{ x_username: string; restricted: boolean }>(
+      "SELECT x_username, restricted_at IS NOT NULL AS restricted FROM users ORDER BY x_username",
+    )).rows;
+    assert.deepEqual(rows, [
+      { x_username: "Kithe", restricted: true },
+      { x_username: "paris_one", restricted: true },
+      { x_username: "tokyo_one", restricted: false },
+    ]);
+  } finally {
+    await env.close();
+  }
+});
+
+test("a lifted restriction lets the account claim again, and its wallet earns from the next settlement", async () => {
+  const env = await makeEnv();
+  try {
+    const k = await readyUser(env, "Kithe");
+    const o = await readyUser(env, "other");
+    env.clock.at(0n, 3600n);
+    for (const u of [k, o]) assert.equal((await mine(env, u)).status, 200);
+    await cycle(env, 0n);
+    restrict(env, "kithe");
+    assert.equal(await applyRestrictions(env.deps), 1);
+    env.clock.at(1n, 3600n);
+    for (const u of [k, o]) assert.equal((await mine(env, u)).status, 200);
+    await cycle(env, 1n);
+    await cycle(env, 2n);
+    const ledger = async () =>
+      (await env.deps.db.query<{ cumulative: string; frozen: boolean }>("SELECT cumulative::text, frozen FROM ledger_accounts WHERE address = $1", [k.wallet.address])).rows[0]!;
+    assert.deepEqual(await ledger(), { cumulative: "0", frozen: true });
+
+    // Lifted: the account is free at once, even though it is still on the restricted list.
+    (env.deps.config as { LIFTED_X_USERNAMES: string }).LIFTED_X_USERNAMES = "@Kithe";
+    assert.equal(await applyRestrictions(env.deps), 0);
+    const user = (await env.deps.db.query<{ restricted_at: bigint | null }>("SELECT restricted_at FROM users WHERE x_username = 'Kithe'")).rows[0]!;
+    assert.equal(user.restricted_at, null);
+    assert.equal((await call(env, "GET", "/v1/rewards", undefined, auth(k))).json.restricted, false);
+    assert.notEqual((await call(env, "POST", "/v1/rewards/claim", {}, auth(k))).json.error, "restricted_for_behaviour");
+
+    // Its wallet earns again from the next settled day; what was forfeited stays forfeited.
+    env.clock.at(3n, 3600n);
+    for (const u of [k, o]) assert.equal((await mine(env, u)).status, 200);
+    await cycle(env, 3n);
+    const after = await ledger();
+    assert.equal(after.frozen, false);
+    assert.ok(BigInt(after.cumulative) > 0n, "day 3 pays it");
+  } finally {
+    await env.close();
+  }
 });
 
 test("a restricted account still mines, but earns nothing, can claim nothing and forfeits what it had", async () => {

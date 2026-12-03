@@ -4,7 +4,8 @@
  */
 import { decodeCall, decodeLog, methodName, PREDEPLOYS, type BridgedToken, type DecodedArg } from "../decode.ts";
 import { SYSTEM_DEPOSITOR } from "../indexer.ts";
-import { COUNT_CAP, DATA_BYTES, TX_ITEMS, type BlockRow, type LogRow, type Part, type TokenRow, type TransferRow, type TxListRow, type TxRow } from "../queries.ts";
+import { COUNT_CAP, DATA_BYTES, GAS_ACTIONS, TX_ITEMS, TYPICAL_GAS, type BlockRow, type GasAction, type LogRow, type Part, type TokenRow, type TransferRow, type TxListRow, type TxRow } from "../queries.ts";
+import { ACTION_ORDER, type GasTracker } from "../gas.ts";
 import { formatGasPrice, formatNumber, formatUnits, percent, short, timeAgo, utc } from "./format.ts";
 import { addressPath, blockPath, html, isAddress, SafeHtml, tokenPath, txPath } from "./html.ts";
 import { contractTab, type ContractTab } from "./verify.ts";
@@ -70,7 +71,7 @@ function sections(site: Site): { title: string; links: SafeHtml[] }[] {
   const network = ([[site.bridgeUrl, "Bridge"], [site.swapUrl, "Swap"], [site.mineUrl, "Mining app"], [site.websiteUrl, "Website"], [site.xUrl, "X"]] as [string | null | undefined, string][])
     .filter((l): l is Link => typeof l[0] === "string");
   return [
-    { title: "Explorer", links: ([["/blocks", "Blocks"], ["/txs", "Transactions"], ["/tokens", "Tokens"], ["/bridge", "Bridge activity"]] as Link[]).map(inside) },
+    { title: "Explorer", links: ([["/blocks", "Blocks"], ["/txs", "Transactions"], ["/tokens", "Tokens"], ["/gastracker", "Gas tracker"], ["/bridge", "Bridge activity"]] as Link[]).map(inside) },
     { title: "Network", links: network.map(outside) },
     { title: "Developers", links: [...(site.developersUrl ? [outside([site.developersUrl, "Developer guide"])] : []), ...(site.verification ? [inside(["/verify", "Verify contract"])] : []), inside(["/api-docs", "API"]), ...(site.githubUrl ? [outside([site.githubUrl, "GitHub"])] : [])] },
   ];
@@ -81,7 +82,7 @@ function sections(site: Site): { title: string; links: SafeHtml[] }[] {
  * `refresh` makes the page load itself again after that many seconds.
  */
 export function layout(site: Site, title: string, body: SafeHtml, active = "", refresh?: number): string {
-  const nav = [["/blocks", "Blocks"], ["/txs", "Transactions"], ["/tokens", "Tokens"], ["/bridge", "Bridge"], ["/api-docs", "API"]] as const;
+  const nav = [["/blocks", "Blocks"], ["/txs", "Transactions"], ["/tokens", "Tokens"], ["/gastracker", "Gas"], ["/bridge", "Bridge"], ["/api-docs", "API"]] as const;
   const home = active === "/";
   const groups = sections(site);
   const brand = html`<a class="brand" href="/" aria-label="LONGYU Scan home"><img class="mark" src="/static/mark.svg?v=${site.build}" alt="" width="19" height="24"><span class="word">LONGYU</span><span class="scan">Scan</span></a>`;
@@ -566,6 +567,7 @@ export function notFoundPage(what: string, heading = "Not found"): SafeHtml {
 export function apiDocsPage(site: Site): SafeHtml {
   const rows: [string, string][] = [
     ["GET /api/v1/stats", "Height, base fee, transaction count, token count, block time"],
+    ["GET /api/v1/gastracker", "Fees now: three speed tiers, a transfer's fee and its L1 data fee"],
     ["GET /api/v1/blocks?p=", "Latest blocks"],
     ["GET /api/v1/block/{number|hash}?p=", `A block with its transactions, ${PAGE_SIZE} a page`],
     ["GET /api/v1/txs?p=", "Latest transactions"],
@@ -579,6 +581,7 @@ export function apiDocsPage(site: Site): SafeHtml {
     ["GET /api/v1/token/{address}/holders?p=", "Top holders"],
     ["GET /api?module=account&action=balance|txlist|tokentx|tokenbalance", "Etherscan-compatible"],
     ["GET /api?module=stats&action=tokensupply&contractaddress=", "Etherscan-compatible"],
+    ["GET /api?module=gastracker&action=gasoracle", "Etherscan-compatible gas oracle"],
     ["GET /api?module=contract&action=getabi|getsourcecode&address=", "Etherscan-compatible. A verified contract's ABI, or its source, compiler and settings"],
     ["POST /api module=contract action=verifysourcecode", "Etherscan-compatible, as Foundry and Hardhat send it. Answers with a guid"],
     ["GET /api?module=contract&action=checkverifystatus&guid=", "Etherscan-compatible. The state of a verification, kept for an hour"],
@@ -586,6 +589,156 @@ export function apiDocsPage(site: Site): SafeHtml {
   return html`<h1>API</h1>
   <p class="muted">JSON over HTTPS, no key. ${site.chainName}, chain ID ${site.chainId}. Amounts are integers in the smallest unit, as strings. Lists leave out a transaction's input data, except the Etherscan-compatible txlist, which gives its first ${formatNumber(DATA_BYTES)} bytes and at most 100 transactions a page. Counts of an address's transactions and of a token's transfers stop at ${formatNumber(COUNT_CAP)}; holder counts are exact.</p>
   <div class="table"><table><tbody>${rows.map(([e, d]) => html`<tr><td class="mono">${e}</td><td>${d}</td></tr>`)}</tbody></table></div>`;
+}
+
+
+
+// ------------------------------------------------------------ gas tracker
+
+/** A fee in BNB to three significant digits: LONGYU's fees are a few hundred-millionths of a BNB. */
+export function feeBnb(wei: bigint): string {
+  if (wei <= 0n) return "0";
+  const digits = wei.toString().length;
+  return formatUnits(wei, 18, Math.min(18, Math.max(2, 18 - digits + 3)));
+}
+
+/** A wei amount in dollars: cents from a cent, otherwise two significant digits ("$0.000012"). */
+export function usd(wei: bigint, bnbUsd: number): string {
+  const v = (Number(wei) / 1e18) * bnbUsd;
+  if (v >= 0.01) return `$${v.toFixed(2)}`;
+  if (v <= 0) return "$0";
+  return `$${v.toFixed(Math.min(12, 1 - Math.floor(Math.log10(v))))}`;
+}
+
+/** How many times one fee is the other: whole numbers from 10, one decimal below. */
+const times = (more: bigint, less: bigint) => {
+  if (less <= 0n) return null;
+  const x = Number((more * 100n) / less) / 100;
+  return x >= 10 ? Math.round(x).toLocaleString("en-US") : x.toFixed(1);
+};
+
+export interface GasPageData {
+  g: GasTracker;
+  actions: { kind: GasAction; n: number; gas_used: string; fee: string; l1_fee: string }[];
+  /** Transactions an hour, hours since 1970. */
+  hours: { hour: number; count: number }[];
+  users: { top: { address: string; txs: number; gas: string; fees: string }[]; gas: string; fees: string; txs: number };
+  space: { used: string; limit: string; blocks: number };
+  blockTime: number | null;
+  /** BSC's gas price now and BNB's price in dollars, for the comparison; absent when they cannot be read. */
+  l1?: { gasPrice: bigint; bnbUsd: number | null } | null;
+}
+
+const HEAT_DAYS = 7;
+
+/** Transactions an hour over the last seven days: a row a day, a column an hour (UTC), darker for busier. */
+function heatmap(hours: { hour: number; count: number }[], now: number): SafeHtml {
+  const by = new Map(hours.map((h) => [h.hour, h.count]));
+  const today = Math.floor(now / 86_400);
+  const most = Math.max(1, ...hours.map((h) => h.count));
+  const [LEFT, CELL, GAP] = [46, 14, 3];
+  const step = CELL + GAP;
+  const W = LEFT + 24 * step, H = HEAT_DAYS * step + 16;
+  const rows = Array.from({ length: HEAT_DAYS }, (_, r) => today - (HEAT_DAYS - 1) + r);
+  const cells = rows.flatMap((day, r) =>
+    Array.from({ length: 24 }, (_, h) => {
+      const hour = day * 24 + h;
+      if (hour * 3600 > now) return html``;
+      const n = by.get(hour) ?? 0;
+      const level = n === 0 ? 0 : Math.min(5, 1 + Math.floor((n / most) * 5));
+      return html`<rect class="${`h${level}`}" x="${LEFT + h * step}" y="${r * step}" width="${CELL}" height="${CELL}" rx="3"><title>${dayLabel(day)} ${String(h).padStart(2, "0")}:00 UTC: ${formatNumber(n)} transactions</title></rect>`;
+    }),
+  );
+  const days = rows.map((day, r) => html`<text class="ax" x="0" y="${r * step + CELL - 3}">${new Date(day * 86_400_000).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" })}</text>`);
+  const ticks = [0, 6, 12, 18].map((h) => html`<text class="ax" x="${LEFT + h * step}" y="${H - 2}">${String(h).padStart(2, "0")}:00</text>`);
+  return html`<svg class="heat" viewBox="${`0 0 ${W} ${H}`}" role="img" aria-label="Transactions per hour over the last seven days">${days}${cells}${ticks}</svg>
+    <p class="heat-note muted">Busiest hour: ${formatNumber(most)} transactions. Darker is busier.</p>`;
+}
+
+export function gasTrackerPage(site: Site, d: GasPageData, now: number = Date.now() / 1000): SafeHtml {
+  const { g } = d;
+  const std = g.tiers[1]!;
+  const l1 = d.l1 ?? null;
+  const bsc = l1Name(site);
+  const price = l1?.bnbUsd ?? null;
+  const money = (wei: bigint) => (price ? html`<span class="usd">${usd(wei, price)}</span>` : "");
+  const byKind = new Map(d.actions.map((a) => [a.kind, a]));
+  const bscTransfer = l1 ? 21_000n * l1.gasPrice : null;
+  const cheaper = bscTransfer !== null ? times(bscTransfer, std.transferFee) : null;
+
+  const rows = ACTION_ORDER.map((k) => {
+    const a = byKind.get(k);
+    const gas = a ? BigInt(a.gas_used) : TYPICAL_GAS[k];
+    // Each action at today's standard gas price: its typical gas and its typical L1 data fee.
+    const ours = gas * std.gasPrice + (a ? BigInt(a.l1_fee) : g.anatomy.l1);
+    // A withdrawal to BSC is LONGYU's own: there is nothing to compare it with there.
+    const theirs = l1 && k !== "withdraw" ? gas * l1.gasPrice : null;
+    return html`<tr>
+      <td>${GAS_ACTIONS[k].label}${a ? "" : html` <abbr class="est" title="None in the last 30 days: the usual gas for this action, at today's prices">est.</abbr>`}</td>
+      <td class="r num hide-sm">${formatNumber(gas)}</td>
+      <td class="r num"><span class="fee">${feeBnb(ours)}</span>${money(ours)}</td>
+      ${l1 ? html`<td class="r num">${theirs === null ? html`<span class="muted">–</span>` : html`<span class="fee">${feeBnb(theirs)}</span>${money(theirs)}`}</td>
+      <td class="r num hide-sm">${theirs === null ? html`<span class="muted">–</span>` : `${times(theirs, ours) ?? "–"}×`}</td>` : ""}
+    </tr>`;
+  });
+
+  const used = BigInt(d.users.gas || "0");
+  const spaceUsed = BigInt(d.space.used || "0"), spaceLimit = BigInt(d.space.limit || "0");
+  const total = g.anatomy.execution + g.anatomy.l1;
+  const l1Share = total > 0n ? percent(g.anatomy.l1, total, 1) : "0%";
+
+  return html`
+  <div class="gas-head">
+    <h1>Gas Tracker</h1>
+    <p class="muted" id="gas-live" data-every="15">Block <a class="num" data-gas="block" href="${g.block === null ? "/blocks" : blockPath(g.block)}">${g.block === null ? "–" : formatNumber(g.block)}</a> · updates in <span class="num" data-gas="next">15</span> s</p>
+  </div>
+
+  <section class="gas-now">
+    ${g.tiers.map((t, i) => html`<div>
+      <span>${t.name}</span>
+      <strong class="num" data-gas="${`price-${i}`}">${formatGasPrice(t.gasPrice)}</strong>
+      <small>Transfer <span class="num" data-gas="${`fee-${i}`}">${feeBnb(t.transferFee)}</span> ${site.native}${price ? ` · ${usd(t.transferFee, price)}` : ""}</small>
+    </div>`)}
+    ${l1 && cheaper ? html`<div class="vs">
+      <span>Compared with ${bsc}</span>
+      <strong class="num">${cheaper}× lower</strong>
+      <small>${bsc} transfer ${feeBnb(bscTransfer!)} ${site.native}${price ? ` · ${usd(bscTransfer!, price)}` : ""}</small>
+    </div>` : ""}
+  </section>
+
+  <div class="sec-h"><h2>Transaction fees</h2><span class="muted">${l1 ? `${site.chainName} and ${bsc} at current gas prices` : "Typical fee per action"}</span></div>
+  <div class="table"><table class="gas-fees"><thead><tr>
+    <th>Action</th><th class="r hide-sm">Gas</th><th class="r">${site.chainName} <span class="unit">(${site.native})</span></th>${l1 ? html`<th class="r"><span class="hide-sm">${bsc}</span><span class="show-sm">BSC</span> <span class="unit">(${site.native})</span></th><th class="r hide-sm">Lower by</th>` : ""}
+  </tr></thead><tbody>${rows}</tbody></table></div>
+
+  <div class="gas-cols">
+    <section>
+      <div class="sec-h"><h2>Fee details</h2></div>
+      <div class="card">${kv([
+        ["Gas price", formatGasPrice(std.gasPrice)],
+        ["Base fee", formatGasPrice(g.baseFee)],
+        ["Transfer, execution", `${feeBnb(g.anatomy.execution)} ${site.native}`],
+        ["Transfer, L1 data fee", `${feeBnb(g.anatomy.l1)} ${site.native} (${l1Share})`],
+        ["Transfers per 1 " + site.native, g.transfersPerBnb === null ? null : formatNumber(g.transfersPerBnb)],
+        ["Block time", d.blockTime === null ? null : `${d.blockTime.toFixed(2)} s`],
+        ["Gas limit", d.space.blocks ? formatNumber(spaceLimit / BigInt(d.space.blocks)) : null],
+        [`Block space used`, `${percent(spaceUsed, spaceLimit, 3)} of the last ${formatNumber(d.space.blocks)} blocks`],
+      ])}</div>
+    </section>
+    <section>
+      <div class="sec-h"><h2>Activity</h2><span class="muted">Transactions per hour, last 7 days, UTC</span></div>
+      <div class="card heat-card">${heatmap(d.hours, now)}</div>
+    </section>
+  </div>
+
+  <div class="sec-h"><h2>Top gas users</h2><span class="muted">Last 24 hours · ${formatNumber(d.users.txs)} transactions</span></div>
+  <div class="table"><table><thead><tr><th>#</th><th>Address</th><th class="r hide-sm">Transactions</th><th class="r hide-sm">Gas used</th><th class="r">Share</th><th class="r hide-sm">Fees (${site.native})</th></tr></thead>
+  <tbody>${d.users.top.length === 0 ? html`<tr><td colspan="6" class="muted">No transactions in the last 24 hours.</td></tr>` : d.users.top.map((u, i) => html`<tr>
+    <td class="muted">${i + 1}</td><td>${addr(site, u.address)}</td><td class="r num hide-sm">${formatNumber(u.txs)}</td>
+    <td class="r num hide-sm">${formatNumber(u.gas)}</td><td class="r num">${used > 0n ? percent(BigInt(u.gas), used, 1) : "–"}</td>
+    <td class="r num hide-sm">${feeBnb(BigInt(u.fees))}</td></tr>`)}</tbody></table></div>
+
+  <p class="gas-note muted">Fees are medians of successful transactions in the last 30 days and include ${site.chainName}'s L1 data fee; "est." marks an action with none, priced at its usual gas.${l1 ? ` ${bsc} fees use the same gas at ${bsc}'s current gas price.` : ""}${price ? " Dollar amounts use Chainlink's BNB/USD price." : ""} API: <code>/api?module=gastracker&amp;action=gasoracle</code></p>`;
 }
 
 export { PREDEPLOYS };

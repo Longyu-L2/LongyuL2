@@ -25,7 +25,7 @@ import {
   type Update,
   type User,
 } from "./telegram.ts";
-import { ANSWERS, duration, EMOJIS, FALLBACK, LIVE, NOTICES, PAGES, type Lang, type Topic } from "./texts.ts";
+import { ANSWERS, duration, EMOJIS, FALLBACK, FUN_CAPTIONS, LIVE, NOTICES, PAGES, type Lang, type Topic } from "./texts.ts";
 
 export interface Clock {
   now(): number;
@@ -100,6 +100,8 @@ const WELCOME_MS = 10 * 60_000;
 const COMMAND_COOLDOWN_MS = 30_000;
 const PRIVATE_COOLDOWN_MS = 1500;
 const STRIKE_WINDOW_MS = 24 * 60 * MINUTE;
+/** How often the bot looks whether one of its own posts is due (FUN_POSTS). */
+const FUN_TICK_MS = 5 * MINUTE;
 const STRIKES_TO_MUTE = 3;
 const STRIKE_MUTE_SECONDS = 3600;
 /** A join seen as a service message and as a member update within this many seconds is one join. */
@@ -207,6 +209,52 @@ export function createBot(options: BotOptions) {
   const cleanups = new Map<number, { run: () => Promise<unknown>; cancel: () => void }>();
   let cleanupId = 0;
   let lastSweep = clock.now();
+
+  /**
+   * The bot's own posts (FUN_POSTS): a GIF or a sticker now and then. In a chat, at most one every
+   * FUN_EVERY_SECONDS, only once people have talked since the last one, and never in the middle of a
+   * conversation. The first comes no sooner than FUN_EVERY_SECONDS after the bot starts.
+   */
+  const started = clock.now();
+  const talk = new Map<number, { last: number; since: boolean }>();
+  const funAt = new Map<number, number>();
+  const recentFun: number[] = [];
+  let funTimer: (() => void) | null = null;
+
+  const heard = (chatId: number) => talk.set(chatId, { last: clock.now(), since: true });
+
+  async function funTick() {
+    const items = config.FUN_POSTS;
+    const now = clock.now();
+    for (const [chatId, t] of talk) {
+      if (!t.since || now - t.last < config.FUN_QUIET_SECONDS * 1000) continue;
+      if (now - (funAt.get(chatId) ?? started) < config.FUN_EVERY_SECONDS * 1000) continue;
+      const fresh = items.map((_, i) => i).filter((i) => !recentFun.includes(i));
+      const pool = fresh.length ? fresh : items.map((_, i) => i);
+      const i = pool[Math.floor(random() * pool.length)]!;
+      const item = items[i]!;
+      funAt.set(chatId, now);
+      talk.set(chatId, { last: t.last, since: false });
+      recentFun.push(i);
+      while (recentFun.length > Math.min(4, items.length - 1)) recentFun.shift();
+      const caption = item.kind === "gif" ? FUN_CAPTIONS[item.name] : undefined;
+      const ok = await quietly(
+        "fun_post",
+        () => (item.kind === "gif" ? api.sendAnimation({ chat_id: chatId, animation: item.file, ...(caption ? { caption } : {}) }) : api.sendSticker({ chat_id: chatId, sticker: item.file })),
+        { chat: chatId },
+      );
+      if (ok) log({ event: "fun_post", chat: chatId, kind: item.kind, ...(item.kind === "gif" ? { name: item.name } : {}) });
+    }
+  }
+
+  function armFun() {
+    if (config.FUN_POSTS.length === 0) return;
+    funTimer = clock.after(FUN_TICK_MS, async () => {
+      await funTick();
+      armFun();
+    });
+  }
+  armFun();
 
   const quietly = async (what: string, fn: () => Promise<unknown>, context: Record<string, unknown> = {}) => {
     try {
@@ -732,6 +780,7 @@ export function createBot(options: BotOptions) {
       await onLeave(msg.chat.id, msg.left_chat_member.id);
       return;
     }
+    if (!edited && msg.from && !msg.from.is_bot) heard(msg.chat.id);
     const admin = await fromAdmin(msg);
     if (!admin && (await moderate(msg, edited))) return;
     if (!edited) await answerInGroup(msg, admin);
@@ -766,6 +815,8 @@ export function createBot(options: BotOptions) {
 
   /** Stops the check timers and deletes the short-lived messages now rather than leaving them behind. */
   async function stop(): Promise<void> {
+    funTimer?.();
+    funTimer = null;
     for (const entry of pending.values()) entry.cancel();
     const tasks = [...cleanups.values()];
     cleanups.clear();

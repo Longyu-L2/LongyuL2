@@ -23,7 +23,8 @@ import { isolatedCompiler, LIMITS, type Compile } from "./verify/compile.ts";
 import { CompilerStore, type CompilerBuild } from "./verify/compilers.ts";
 import { Verifier } from "./verify/service.ts";
 import { verifyPage, verifyStatusPage, type VerifyForm } from "./web/verify.ts";
-import { addressPage, apiDocsPage, blockPage, blocksPage, bridgePage, CHART_DAYS, HOME_ROWS, homePage, layout, notFoundPage, PAGE_SIZE, searchPage, SWAP_LP, tokenPage, tokensPage, txPage, txsPage, type Site } from "./web/pages.ts";
+import { addressPage, apiDocsPage, blockPage, blocksPage, bridgePage, CHART_DAYS, gasTrackerPage, HOME_ROWS, homePage, layout, notFoundPage, PAGE_SIZE, searchPage, SWAP_LP, tokenPage, tokensPage, txPage, txsPage, type Site } from "./web/pages.ts";
+import { gasOracle, gasTracker } from "./gas.ts";
 import { addressPath, blockPath, isAddress, isHash, tokenPath, txPath } from "./web/html.ts";
 
 export interface AppDeps {
@@ -409,6 +410,87 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return gasPriceNow;
   };
 
+  /** The gas tracker's live part (prices, from the latest transactions), read at most every 10 seconds. */
+  const gasNow = held(10_000, async (_: void) => {
+    const [s, recent, suggested] = await Promise.all([Q.stats(db), Q.recentFees(db, 1000), gasPrice()]);
+    const g = gasTracker({
+      at: Math.floor(Date.now() / 1000),
+      block: s.head ? BigInt(s.head.number) : null,
+      baseFee: s.head?.base_fee ? BigInt(s.head.base_fee) : null,
+      suggested: suggested === null ? null : BigInt(suggested),
+      recent,
+    });
+    return { g, blockTime: s.blockTime };
+  });
+  /** Its slow part (a day of actions and users, a week of hours, block space), read at most every 5 minutes. */
+  const gasDay = held(300_000, async (_: void) => {
+    const now = Math.floor(Date.now() / 1000);
+    const [actions, hours, users, space] = await Promise.all([
+      Q.actionCosts(db, BigInt(now - 30 * 86_400)),
+      Q.hourlyTransactions(db, BigInt((Math.floor(now / 86_400) - 6) * 86_400)),
+      Q.gasUsers(db, BigInt(now - 86_400), 10),
+      Q.blockSpace(db, 1200),
+    ]);
+    return { actions, hours, users, space };
+  });
+  /**
+   * BSC's gas price now, and BNB's price in dollars from its Chainlink feed: for the gas tracker's
+   * comparison. Read at most every 30 seconds; null without L1_RPC_URL or when BSC does not answer.
+   */
+  const l1Call = async <T>(method: string, params: unknown[]): Promise<T> => {
+    const res = await fetch(config.L1_RPC_URL!, {
+      method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(4000),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    const body = (await res.json()) as { result?: T; error?: unknown };
+    if (body.error !== undefined || body.result === undefined) throw new Error(`${method} failed`);
+    return body.result;
+  };
+  const l1Now = held(30_000, async (_: void): Promise<{ gasPrice: bigint; bnbUsd: number | null } | null> => {
+    if (!config.L1_RPC_URL) return null;
+    try {
+      const [price, round] = await Promise.all([
+        l1Call<string>("eth_gasPrice", []),
+        // latestRoundData(): (roundId, answer, startedAt, updatedAt, answeredInRound), 8 decimals.
+        config.BNB_USD_FEED ? l1Call<string>("eth_call", [{ to: config.BNB_USD_FEED, data: "0xfeaf968c" }, "latest"]).catch(() => null) : Promise.resolve(null),
+      ]);
+      let bnbUsd: number | null = null;
+      if (round && /^0x[0-9a-fA-F]{320}$/.test(round)) {
+        const answer = BigInt(`0x${round.slice(66, 130)}`);
+        const updatedAt = Number(BigInt(`0x${round.slice(194, 258)}`));
+        // A price older than a day is not shown: the feed may have stopped.
+        if (answer > 0n && answer < 10n ** 15n && Date.now() / 1000 - updatedAt < 86_400) bnbUsd = Number(answer) / 1e8;
+      }
+      return { gasPrice: BigInt(price), bnbUsd };
+    } catch {
+      return null;
+    }
+  });
+  const usedRatio = (space: { used: string; limit: string }) => {
+    const limit = BigInt(space.limit || "0");
+    return limit > 0n ? Number((BigInt(space.used || "0") * 1_000_000n) / limit) / 1_000_000 : null;
+  };
+  /** The tracker as JSON: amounts in wei, as strings. */
+  const gasJson = (g: Awaited<ReturnType<typeof gasNow>>["g"], l1: Awaited<ReturnType<typeof l1Now>>) => ({
+    ...(l1
+      ? {
+          l1: {
+            gasPrice: l1.gasPrice.toString(),
+            transferFee: (21_000n * l1.gasPrice).toString(),
+            bnbUsd: l1.bnbUsd,
+            timesCheaper: g.tiers[1]!.transferFee > 0n ? Number((21_000n * l1.gasPrice * 100n) / g.tiers[1]!.transferFee) / 100 : null,
+          },
+        }
+      : {}),
+    at: g.at,
+    block: g.block === null ? null : g.block.toString(),
+    baseFee: g.baseFee === null ? null : g.baseFee.toString(),
+    suggested: g.suggested === null ? null : g.suggested.toString(),
+    tiers: g.tiers.map((t) => ({ name: t.name, gasPrice: t.gasPrice.toString(), transferFee: t.transferFee.toString() })),
+    transfer: { execution: g.anatomy.execution.toString(), l1DataFee: g.anatomy.l1.toString() },
+    transfersPerBnb: g.transfersPerBnb === null ? null : g.transfersPerBnb.toString(),
+  });
+
   // Putting tokens in order counts the holders of every one of them: a page of the list is read once in 10 seconds.
   const tokenList = held(10_000, (p: number) => Q.tokens(db, PAGE_SIZE, (p - 1) * PAGE_SIZE));
 
@@ -425,6 +507,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const [s, blocks, txs, price, seen] = await Promise.all([Q.stats(db), Q.latestBlocks(db, HOME_ROWS), Q.latestTxs(db, HOME_ROWS), gasPrice(), activity()]);
     return page(reply, site.chainName, homePage(site, { ...s, gasPrice: price, ...seen }, blocks, txs), "/");
   });
+
+  app.get("/gastracker", async (_req, reply) => {
+    const [{ g, blockTime }, day, l1] = await Promise.all([gasNow(), gasDay(), l1Now()]);
+    return page(reply, "Gas Tracker", gasTrackerPage(site, { g, blockTime, l1, ...day }), "/gastracker");
+  });
+  app.get("/gas", async (_req, reply) => reply.redirect("/gastracker", 301));
 
   app.get("/blocks", async (req, reply) => {
     const p = pageOf(req.query);
@@ -583,6 +671,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const nf = (reply: FastifyReply) => reply.code(404).send({ error: "not_found" });
 
   app.get("/api/v1/stats", async (_req, reply) => api(reply).send(await Q.stats(db)));
+  app.get("/api/v1/gastracker", async (_req, reply) => {
+    const [{ g }, l1] = await Promise.all([gasNow(), l1Now()]);
+    return api(reply).send(gasJson(g, l1));
+  });
   app.get("/api/v1/home", async (_req, reply) => api(reply).send({ blocks: await Q.latestBlocks(db, HOME_ROWS), txs: await Q.latestTxs(db, HOME_ROWS) }));
   app.get("/api/v1/blocks", async (req, reply) => api(reply).send(await Q.latestBlocks(db, PAGE_SIZE, (pageOf(req.query) - 1) * PAGE_SIZE)));
   app.get("/api/v1/block/:id", async (req, reply) => {
@@ -698,6 +790,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const token = normAddress(q.contractaddress ?? "");
       if (!a || !token) return bad("Invalid address format");
       return ok(await Q.tokenBalance(db, token, a));
+    }
+    if (q.module === "gastracker" && q.action === "gasoracle") {
+      const [{ g }, { space }] = await Promise.all([gasNow(), gasDay()]);
+      return ok(gasOracle(g, usedRatio(space)));
     }
     if (q.module === "stats" && q.action === "tokensupply") {
       const token = normAddress(q.contractaddress ?? "");

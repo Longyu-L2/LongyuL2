@@ -92,6 +92,27 @@ const RULES: TopicRule[] = [
     asked: [/\b(secure|security)\b/i, /安全/],
   },
   {
+    // Running a Node's server, before the Node itself and before deploying contracts ("deploy a node").
+    topic: "nodeRun",
+    always: [
+      /\b(run|running|set ?up|setting up|install\w*|deploy\w*|host\w*|operate|operating)\b.{0,25}\bnodes?\b|\bnode\b.{0,15}\b(server|setup|install\w*|guide|requirements?|specs?|docker|vps|offline|not syncing|syncing|approve\w*|uptime)\b/i,
+      /运行节点|跑节点|搭建节点|部署节点|安装节点|节点服务器|节点教程|节点安装|节点配置|节点离线|节点同步|批准服务器|服务器配置/,
+      /\b(jalankan node|pasang node)\b/i,
+      word("chạy node|cài node"),
+    ],
+    asked: [/\b(vps|docker|uptime|operators?)\b/i, /服务器|在线率|运营商/],
+  },
+  {
+    topic: "nodes",
+    always: [
+      /\b(buy|buying|bought|purchase\w*|get|getting|price|cost|how much)\b.{0,20}\bnodes?\b|\blongyu nodes?\b|\bnodes?\b.{0,15}\b(sale|price|cost|rewards?|season|discount|limit)\b/i,
+      /买节点|购买节点|节点价格|节点多少钱|节点奖励|节点收益|LONGYU\s?节点|节点售卖|节点销售/i,
+      /\b(beli node|harga node)\b/i,
+      word("mua node|giá node"),
+    ],
+    asked: [/\bnodes?\b/i, /节点/, word("node")],
+  },
+  {
     topic: "boost",
     always: [/\bspeed[- ]?up cards?\b|\b(paid|buy|sell(ing)?) boosts?\b/i, /加速卡|付费加速|买加速|购买加速|算力卡/],
     asked: [/\b(boosts?|speed ?up|accelerat\w*)\b/i, /加速|提速|买算力|购买算力/, /\b(percepat|beli boost)\b/i, word("tăng tốc|thẻ tăng tốc")],
@@ -293,6 +314,10 @@ export const COMMAND_TOPICS: Record<string, Topic> = {
   invite: "invite",
   audit: "audit",
   airdrop: "airdrop",
+  node: "nodes",
+  nodes: "nodes",
+  runnode: "nodeRun",
+  server: "nodeRun",
 };
 
 const HAN = /\p{Script=Han}/u;

@@ -8,7 +8,8 @@
  * notices, the human check, the menu) is English only.
  *
  * House rules for these texts, in both languages: short and plain; no hype and no promise of value or
- * price; there is nothing to buy (no paid boosts or speed-up cards); the chain is "LONGYU" or "a Layer
+ * price; mining is free and needs nothing bought (no paid boosts or speed-up cards; LONGYU Nodes are
+ * optional, "up to 500 LONG a day", never a sure amount); the chain is "LONGYU" or "a Layer
  * 2 on BNB Smart Chain", and the software under it is not named; a withdrawal takes about 1 to 1.5
  * hours; no supply figures beyond what has been mined, no allocations, and no dates for trading. In
  * Chinese, a link is followed by a space or a line break, never by Chinese punctuation.
@@ -42,7 +43,9 @@ export type StaticTopic =
   | "app"
   | "support"
   | "invite"
-  | "boost";
+  | "boost"
+  | "nodes"
+  | "nodeRun";
 
 /** Questions answered with numbers read from the chain at the time. */
 export type LiveTopic = "supply" | "stats";
@@ -70,6 +73,8 @@ const COMMANDS = `/links official links
 /withdraw back to BSC
 /gas fees on LONGYU
 /mine mining and claiming
+/node LONGYU Nodes
+/runnode run your Node on a server
 /supply LONG mined so far
 /stats live numbers
 /genesis the Genesis NFT
@@ -87,6 +92,8 @@ const EN: Record<StaticTopic, string> = {
 Website: https://longyu.network
 Mining app: https://mine.longyu.network
 Android app: https://mine.longyu.network/download/android
+LONGYU Nodes: https://mine.longyu.network/node
+Run a Node: https://blog.longyu.network/running-a-longyu-node
 Bridge: https://bridge.longyu.network
 Explorer: https://explorer.longyu.network
 Genesis NFT: https://app.longyu.network/genesis
@@ -133,7 +140,8 @@ In all it takes about 1 to 1.5 hours, and it's finished automatically for a 0.00
 
 Start a session each day. Rewards are published once a day and you claim them to your own wallet on LONGYU (chain ID 668800).
 
-Mining is free and there's nothing to buy. Your invite link is on the Profile tab.`,
+Mining is free. A LONGYU Node counts your mining double while it's online: /node
+Your invite link is on the Profile tab.`,
   genesis: `The Genesis NFT is free, one per wallet, open until 11 Dec 2026, 13:17 UTC: https://app.longyu.network/genesis
 
 You need at least 0.001 BNB on LONGYU to mint. That's a balance check, not a price: it stays in your wallet. The mint costs about 0.00000016 BNB in gas. No BNB on LONGYU yet? Bridge some: https://bridge.longyu.network
@@ -174,7 +182,7 @@ Search any address, transaction hash, block or token. Official tokens carry "Off
 For BSC, use https://bscscan.com.`,
   fud: `Fair to ask. Here's what you can check yourself:
 
-Mining is free and there's nothing to buy.
+Mining is free, and you never have to buy anything to mine.
 The Genesis mint is free. The 0.001 BNB only has to be held: it never leaves your wallet. The mint costs about 0.00000016 BNB in gas, and the contract can't receive BNB. It's verified here: ${GENESIS_ON_EXPLORER}
 LONGYU's contracts are public and verified on https://explorer.longyu.network
 Bridge deposits arrive in about a minute, and anyone can check them on the explorer.
@@ -199,7 +207,31 @@ Still stuck? Post here with a screenshot and an admin will help.`,
 • Linked your own wallet (like MetaMask)? Your key is in that wallet app, not in LONGYU.
 The app now says this on the Wallet screen when the key isn't on that device.
 Never share your private key or seed phrase with anyone. Admins will never ask for it.`,
-  boost: `Mining is free and there's nothing to buy: no paid boosts and no speed-up cards. Anyone selling one isn't LONGYU.`,
+  boost: `Mining is free: there are no paid boosts and no speed-up cards. Anyone selling one isn't LONGYU. The one thing LONGYU sells is the optional LONGYU Node: /node`,
+  nodes: `LONGYU Nodes: https://mine.longyu.network/node
+
+Each Node earns up to 500 LONG a day, by its server's uptime, and your mining counts double while it's online. Node rewards are claimed daily together with mining.
+
+Get one in LONGYU MINE, on the Nodes tab: on the web at https://mine.longyu.network/node or in the Android app https://mine.longyu.network/download/android
+You pay from your app wallet on BNB Smart Chain, in USDT or BNB. Season 1 is 15 USDT per Node; later seasons cost more. Buy as many as you like, up to 50 in one purchase.
+
+Then it needs a server: run your own (/runnode), or pick a community operator on the Nodes tab who runs it for 10% of the Node rewards. Your double mining stays yours in full.
+
+A Node is optional: mining stays free.`,
+  nodeRun: `Run your LONGYU Node on a server that stays on, Linux or Windows: 4 CPUs, 8 GB of memory, 250 GB of SSD, and Docker.
+
+Linux:
+\`git clone https://github.com/Longyu-L2/LongyuL2.git\`
+\`cd LongyuL2\`
+\`sh chain/node/install.sh\`
+Windows: install Docker Desktop, then in the LongyuL2 folder run \`chain\\node\\install.bat\`
+
+The installer asks for your LONGYU wallet address and prints the server's address. Then open the Nodes tab in LONGYU MINE and approve that server. A new server starts from a recent snapshot, so it catches up quickly. No port needs to be opened.
+
+Step by step: https://blog.longyu.network/running-a-longyu-node
+Full guide: https://github.com/Longyu-L2/LongyuL2/tree/main/chain/node
+
+No server? Pick a community operator on the Nodes tab instead.`,
 };
 
 const ZH: Record<StaticTopic, string> = {
@@ -207,6 +239,8 @@ const ZH: Record<StaticTopic, string> = {
 官网：https://longyu.network
 挖矿应用：https://mine.longyu.network
 安卓应用：https://mine.longyu.network/download/android
+LONGYU 节点：https://mine.longyu.network/node
+运行节点：https://blog.longyu.network/running-a-longyu-node
 跨链桥：https://bridge.longyu.network
 区块浏览器：https://explorer.longyu.network
 创世 NFT：https://app.longyu.network/genesis
@@ -260,7 +294,8 @@ https://bridge.longyu.network
 
 每天开始一次挖矿。奖励每天公布一次，你可以领取到自己在 LONGYU（链 ID 668800）上的钱包里。
 
-挖矿完全免费，没有任何需要购买的东西。邀请链接在「我的」页面。`,
+挖矿完全免费。LONGYU 节点在线期间，你的挖矿按双倍计算：/node
+邀请链接在「我的」页面。`,
   genesis: `创世 NFT 免费铸造，每个钱包限一个，开放到 2026 年 12 月 11 日 13:17（UTC）：
 https://app.longyu.network/genesis
 
@@ -306,7 +341,7 @@ Solidity 最高支持 0.8.28，evm_version 设为 cancun。
 BSC 上的交易请用 https://bscscan.com 查询。`,
   fud: `有疑问很正常，下面这些都可以自己查证：
 
-挖矿是免费的，没有任何需要购买的东西。
+挖矿是免费的，挖矿不需要购买任何东西。
 创世 NFT 免费铸造。那 0.001 BNB 只需要放在钱包里，不会被转走；铸造只花约 0.00000016 BNB 的 gas，而且这个合约本身收不了 BNB。合约已公开验证：
 ${GENESIS_ON_EXPLORER}
 LONGYU 的合约都是公开的，并已在区块浏览器上验证：
@@ -341,7 +376,36 @@ https://mine.longyu.network/download/android
 • 绑定的是你自己的钱包（比如 MetaMask）？私钥在那个钱包应用里，不在 LONGYU 里。
 私钥不在当前设备上时，应用的「钱包」页面现在也会这样提示你。
 千万不要把私钥或助记词告诉任何人。管理员永远不会向你要。`,
-  boost: `挖矿是免费的，没有任何需要购买的东西：没有付费加速，也没有加速卡。卖这些的都不是 LONGYU。`,
+  boost: `挖矿是免费的：没有付费加速，也没有加速卡。卖这些的都不是 LONGYU。LONGYU 唯一出售的是可选的 LONGYU 节点：/node`,
+  nodes: `LONGYU 节点：https://mine.longyu.network/node
+
+每个节点每天最多可得 500 LONG，按服务器的在线时间计算；节点在线期间，你的挖矿按双倍计算。节点奖励每天和挖矿奖励一起领取。
+
+在 LONGYU MINE 的「节点」页面购买。网页版：
+https://mine.longyu.network/node
+安卓应用：
+https://mine.longyu.network/download/android
+用应用里的钱包在 BNB 智能链上支付，USDT 或 BNB 都可以。第 1 季每个节点 15 USDT，之后每一季的价格更高。数量不限，每次最多买 50 个。
+
+买好之后需要一台服务器来运行：可以自己运行（/runnode），也可以在「节点」页面选择社区运营商代为运行，运营商收取节点奖励的 10%。双倍挖矿完全归你。
+
+节点是可选的，挖矿始终免费。`,
+  nodeRun: `在一台一直开着的服务器上运行你的 LONGYU 节点，Linux 或 Windows 都可以：4 核 CPU、8 GB 内存、250 GB SSD，并安装 Docker。
+
+Linux：
+\`git clone https://github.com/Longyu-L2/LongyuL2.git\`
+\`cd LongyuL2\`
+\`sh chain/node/install.sh\`
+Windows：先安装 Docker Desktop，然后在 LongyuL2 文件夹里运行 \`chain\\node\\install.bat\`
+
+安装程序会让你填写 LONGYU 钱包地址，最后显示这台服务器的地址。然后在 LONGYU MINE 的「节点」页面批准这台服务器。新服务器会从最近的快照开始，很快就能追上链。不需要开放任何端口。
+
+图文教程：
+https://blog.longyu.network/running-a-longyu-node
+完整指南：
+https://github.com/Longyu-L2/LongyuL2/tree/main/chain/node
+
+没有服务器？在「节点」页面选一个社区运营商就行。`,
 };
 
 /** Answers to questions, in the language they were asked in. */
@@ -398,9 +462,11 @@ How do I add it to my wallet? /network
 How do I get BNB onto LONGYU? /bridge
 Why does a withdrawal take an hour? It waits out a proof window, then finishes on its own: /withdraw
 How do I mine and claim? /mine
+What is a LONGYU Node and how do I get one? /node
+How do I run my Node on a server? /runnode
 How much LONG exists? /supply
 When can LONG be traded? There's no date yet. News comes first on the channel.
-Is there anything to buy? No. There are no paid boosts or speed-up cards.
+Do I have to buy anything to mine? No. There are no paid boosts or speed-up cards. LONGYU Nodes are optional.
 Is there an airdrop? None is promised: LONG comes from mining.
 Is it audited? The contracts are public and verified on the explorer and were reviewed in-house; we don't claim an outside audit.
 How do I export my private key? In LONGYU MINE, on the device where you created the wallet: /key
@@ -419,6 +485,8 @@ export const MENU: { command: string; description: string }[] = [
   { command: "withdraw", description: "Back to BSC" },
   { command: "gas", description: "Fees on LONGYU" },
   { command: "mine", description: "Mining and claiming" },
+  { command: "node", description: "LONGYU Nodes" },
+  { command: "runnode", description: "Run your Node on a server" },
   { command: "supply", description: "LONG mined so far" },
   { command: "stats", description: "Live numbers" },
   { command: "genesis", description: "The Genesis NFT" },
@@ -432,6 +500,22 @@ export const MENU: { command: string; description: string }[] = [
   { command: "faq", description: "Common questions" },
   { command: "help", description: "What this bot does" },
 ];
+
+/** Captions of the bot's own GIF posts (FUN_POSTS), by the GIF's name: English only, short, no promises. */
+export const FUN_CAPTIONS: Record<string, string> = {
+  gm: `GM, LONGYU ☀️ Start today's session: https://mine.longyu.network`,
+  gn: `GN, LONGYU 🌙 Your Node keeps going while you sleep.`,
+  lfg: `LFG 🚀`,
+  moon: `Next stop: the moon 🌕`,
+  hodl: `HODL 🤝`,
+  mining: `Tap, mine, repeat ⛏ https://mine.longyu.network`,
+  node: `Node online. Every five minutes, one more proof 🟦`,
+  claimed: `Claimed ✨`,
+  wen: `Wen? Mining first ⏳`,
+  wagmi: `WAGMI 💙`,
+  ty: `Thank you for being here 💙`,
+  bullish: `Feeling bullish 📈`,
+};
 
 /** Messages about the group's rules and the human check: English only. */
 export const NOTICES = {

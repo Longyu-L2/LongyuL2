@@ -219,6 +219,8 @@ export function createTelegram(options: TelegramOptions) {
     deleteMyCommands: (language_code: string) => call<true>("deleteMyCommands", { language_code }),
     sendMessage: (params: SendMessageParams) => call<Message>("sendMessage", { ...params }),
     sendAnimation: (params: SendAnimationParams) => call<Message>("sendAnimation", { ...params }),
+    /** A sticker by its file_id. */
+    sendSticker: (params: { chat_id: number; sticker: string; message_thread_id?: number }) => call<Message>("sendSticker", { ...params }),
     editMessageText: (params: { chat_id: number; message_id: number; text: string; parse_mode?: "HTML"; reply_markup?: InlineKeyboardMarkup; link_preview_options?: { is_disabled: boolean } }) =>
       call<Message | true>("editMessageText", params),
     deleteMessage: (chat_id: number, message_id: number) => call<true>("deleteMessage", { chat_id, message_id }),

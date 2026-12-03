@@ -281,6 +281,9 @@ export default defineRailway(() => {
       ANDROID_BONUS_BPS: preserve(),
       // X usernames of accounts restricted for bad behaviour (restrictions.ts), set by hand; unset: none.
       RESTRICTED_X_USERNAMES: preserve(),
+      LIFTED_X_USERNAMES: preserve(),
+      LIFTED_COUNTRIES: preserve(),
+      KEPT_X_USERNAMES: preserve(),
       // The invite post's wordings (a JSON array, set by hand on mainnet); unset: the plain ones in the code.
       X_SHARE_TEXTS: preserve(),
       // Admin second factor (name:BASE32 pairs, a secret set by hand) and session length.

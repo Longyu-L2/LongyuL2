@@ -155,6 +155,17 @@ test("answers: questions in four languages find their topic", () => {
     ["someone DMed me saying they're support", "safety"],
     ["should I give my seed phrase to the admin?", "safety"],
     ["有人要我的助记词", "safety"],
+    // LONGYU Nodes, and running one
+    ["how do I buy a node?", "nodes"],
+    ["what is the node price?", "nodes"],
+    ["节点多少钱？", "nodes"],
+    ["怎么买节点", "nodes"],
+    ["when do node rewards come?", "nodes"],
+    ["how do I run my node on a vps?", "nodeRun"],
+    ["node not syncing", "nodeRun"],
+    ["怎么运行节点？", "nodeRun"],
+    ["节点服务器要什么配置", "nodeRun"],
+    ["is the node a scam?", "fud"],
     ["can I buy a speed-up card?", "boost"],
     ["哪里买加速卡", "boost"],
     ["where can I download the android app?", "links"],
@@ -272,7 +283,15 @@ test("texts: the facts", () => {
     assert.ok(a.fud.includes(`https://explorer.longyu.network/address/${CONTRACTS.genesis}`), lang);
     assert.match(a.fud, lang === "en" ? /can't receive BNB/ : /收不了 BNB/);
     assert.match(a.fud, lang === "en" ? /never asks for your seed phrase/ : /绝不会向你要助记词/);
-    assert.match(a.fud, lang === "en" ? /nothing to buy/ : /没有任何需要购买的东西/);
+    assert.match(a.fud, lang === "en" ? /never have to buy anything to mine/ : /挖矿不需要购买任何东西/);
+    // Nodes: the page, the most a Node earns, the price, the purchase limit and the operator's share.
+    assert.ok(a.nodes.includes("https://mine.longyu.network/node"), lang);
+    assert.match(a.nodes, lang === "en" ? /up to 500 LONG a day/ : /最多可得 500 LONG/);
+    assert.match(a.nodes, /15 USDT/);
+    assert.match(a.nodes, /50/);
+    assert.match(a.nodes, /10%/);
+    assert.match(a.nodeRun, /4[\s\S]*8 GB[\s\S]*250 GB/);
+    assert.ok(a.nodeRun.includes("sh chain/node/install.sh") && a.nodeRun.includes("https://blog.longyu.network/running-a-longyu-node"), lang);
     assert.match(a.fud, lang === "en" ? /about a minute/ : /大约一分钟到账/);
   }
   assert.match(en.genesis, /11 Dec 2026, 13:17 UTC/);

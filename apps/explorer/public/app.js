@@ -218,3 +218,53 @@
   };
   setInterval(refresh, 4000);
 })();
+
+// The gas tracker reads its prices again every 15 seconds and counts down to the next read (same
+// formatting as the server: format.ts formatGasPrice and pages.ts feeBnb).
+(() => {
+  const live = document.getElementById("gas-live");
+  if (!live || typeof BigInt !== "function") return;
+  const every = Number(live.getAttribute("data-every")) || 15;
+  const group = (s) => s.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const units = (v, decimals, maxFraction) => {
+    const base = 10n ** BigInt(decimals);
+    const frac = (v % base).toString().padStart(decimals, "0").slice(0, maxFraction).replace(/0+$/, "");
+    const whole = v / base;
+    if (!frac && whole === 0n && v !== 0n) return `<0.${"0".repeat(Math.max(0, maxFraction - 1))}1`;
+    return `${group(whole.toString())}${frac ? `.${frac}` : ""}`;
+  };
+  const gasPrice = (v) => (v >= 1000000000n ? `${units(v, 9, 2)} gwei` : v >= 100000n ? `${units(v, 9, 4)} gwei` : `${group(v.toString())} wei`);
+  const fee = (v) => (v <= 0n ? "0" : units(v, 18, Math.min(18, Math.max(2, 18 - v.toString().length + 3))));
+  const put = (key, text) => {
+    const el = document.querySelector(`[data-gas="${key}"]`);
+    if (el && el.textContent !== text) el.textContent = text;
+  };
+  let left = every;
+  const read = async () => {
+    try {
+      const r = await fetch("/api/v1/gastracker", { cache: "no-store" });
+      if (!r.ok) return;
+      const g = await r.json();
+      (g.tiers || []).forEach((t, i) => {
+        put(`price-${i}`, gasPrice(BigInt(t.gasPrice)));
+        put(`fee-${i}`, fee(BigInt(t.transferFee)));
+      });
+      if (g.block) {
+        put("block", group(String(g.block)));
+        const a = document.querySelector('[data-gas="block"]');
+        if (a) a.setAttribute("href", `/block/${g.block}`);
+      }
+    } catch {
+      /* the next read tries again */
+    }
+  };
+  setInterval(() => {
+    if (document.hidden) return;
+    left -= 1;
+    if (left <= 0) {
+      left = every;
+      read();
+    }
+    put("next", String(left));
+  }, 1000);
+})();

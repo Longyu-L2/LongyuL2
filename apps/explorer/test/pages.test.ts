@@ -637,3 +637,26 @@ test("an old name of the explorer sends every request to the same address on the
     await s.close();
   }
 });
+
+test("the gas tracker: its page, its JSON and Etherscan's gas oracle", async () => {
+  const chain = new FakeChain();
+  chain.add([]);
+  chain.add([{ from: ALICE, to: ALICE, amount: 5n }]);
+  const s = await serve(chain);
+  const res = await s.get("/gastracker");
+  assert.equal(res.statusCode, 200);
+  for (const piece of ["<h1>Gas Tracker</h1>", "Economy", "Standard", "Priority", "Transaction fees", "Send BNB", "Mint an NFT", "Fee details", "Block space used", "Activity", "Top gas users", 'id="gas-live"']) {
+    assert.ok(res.body.includes(piece), piece);
+  }
+  // No inline styles: the page's content policy allows none.
+  assert.doesNotMatch(res.body, /style="/);
+  assert.ok((await s.get("/blocks")).body.includes('href="/gastracker"'), "the menu links to it");
+  assert.equal((await s.get("/gas")).statusCode, 301);
+  const json = (await s.get("/api/v1/gastracker")).json();
+  assert.deepEqual(json.tiers.map((t: { name: string }) => t.name), ["Economy", "Standard", "Priority"]);
+  assert.match(json.tiers[1].gasPrice, /^\d+$/);
+  const oracle = (await s.get("/api?module=gastracker&action=gasoracle")).json();
+  assert.equal(oracle.status, "1");
+  assert.deepEqual(Object.keys(oracle.result).sort(), ["FastGasPrice", "LastBlock", "ProposeGasPrice", "SafeGasPrice", "gasUsedRatio", "suggestBaseFee"]);
+  await s.close();
+});

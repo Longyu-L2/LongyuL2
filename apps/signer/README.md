@@ -1,4 +1,4 @@
-﻿# Signer
+# Signer
 
 The service that holds LONGYU's backend keys. It runs on the private network with no public address, and the API reaches it with a bearer token. It signs only what its policy allows, so a compromised API cannot move funds or sign anything else.
 

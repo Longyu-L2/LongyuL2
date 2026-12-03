@@ -52,6 +52,22 @@ export const ConfigSchema = z.object({
   FLOOD_MUTE_SECONDS: seconds(600, 60, 86_400),
   /** The same answer is given in a group at most once in this time. */
   REPLY_COOLDOWN_SECONDS: seconds(180, 0, 86_400),
+  /**
+   * The bot's own posts, now and then: "gif:<name>:<file_id>" (an animation with the caption FUN_CAPTIONS
+   * gives that name) or "sticker:<file_id>", comma-separated. Unset: the bot never posts on its own.
+   */
+  FUN_POSTS: list("").pipe(
+    z.array(z.string().regex(/^(gif:[a-z]{2,20}:[A-Za-z0-9_-]{20,200}|sticker:[A-Za-z0-9_-]{20,200})$/, "gif:<name>:<file_id> or sticker:<file_id>")).transform((items) =>
+      items.map((item) => {
+        const [kind, a, b] = item.split(":") as [string, string, string?];
+        return kind === "gif" ? { kind: "gif" as const, name: a, file: b! } : { kind: "sticker" as const, file: a };
+      }),
+    ),
+  ),
+  /** At most one such post in this time, and only after people have talked since the last one. */
+  FUN_EVERY_SECONDS: seconds(7200, 600, 7 * 86_400),
+  /** Never while a conversation is going: the last message is at least this old. */
+  FUN_QUIET_SECONDS: seconds(180, 0, 3600),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

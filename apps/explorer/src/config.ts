@@ -25,6 +25,12 @@ export const ConfigSchema = z.object({
   /** Shown to visitors (wallet setup). */
   PUBLIC_RPC_URL: z.string().url().optional(),
   L1_EXPLORER_URL: z.string().url().default("https://testnet.bscscan.com"),
+  /**
+   * A public JSON-RPC of the chain LONGYU settles on (BSC). With it the gas tracker compares LONGYU's fees
+   * with that chain's at its current gas price, and with BNB_USD_FEED (a Chainlink BNB/USD feed there) in dollars.
+   */
+  L1_RPC_URL: z.string().url().startsWith("https://").optional(),
+  BNB_USD_FEED: z.string().regex(/^0x[0-9a-fA-F]{40}$/, "a feed address").optional(),
   BRIDGE_URL: z.string().url().default("https://testnet.longyu.network/bridge.html"),
   /** LONGYU Swap's page; the footer links to it when set. */
   SWAP_URL: z.string().url().startsWith("https://").optional(),

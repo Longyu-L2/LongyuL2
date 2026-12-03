@@ -415,3 +415,98 @@ export async function verifiedBytesSince(q: Queryable, since: bigint): Promise<b
 }
 
 export { MESSAGE_PASSER, TRANSFER_TOPIC };
+
+// ------------------------------------------------------------ gas tracker
+
+/** Kinds of transaction the gas tracker prices, by what they call. Deposits from BSC (type 126) pay nothing on LONGYU. */
+export const GAS_ACTIONS = {
+  transfer: { label: "Send BNB", methods: null },
+  token: { label: "Send a token", methods: ["0xa9059cbb"] },
+  approve: { label: "Approve a token", methods: ["0x095ea7b3"] },
+  swap: { label: "Swap on LONGYU Swap", methods: ["0x7ff36ab5", "0x18cbafe5", "0x38ed1739", "0xfb3bdb41", "0x4a25d94a", "0x8803dbee", "0xb6f9de95", "0x791ac947", "0x5c11d795"] },
+  liquidity: { label: "Add liquidity", methods: ["0xf305d719", "0xe8e33700"] },
+  mint: { label: "Mint an NFT", methods: ["0xdb7fd408", "0x40c10f19", "0x40d097c3", "0xa1448194", "0xa0712d68", "0x1249c58b", "0x6a627842", "0x2db11544"] },
+  withdraw: { label: "Withdraw to BSC", methods: ["0xa3a79548"] },
+  deploy: { label: "Deploy a contract", methods: null },
+} as const;
+export type GasAction = keyof typeof GAS_ACTIONS;
+
+/** The gas each action usually takes on an EVM chain: the estimate shown for an action nobody did lately. */
+export const TYPICAL_GAS: Record<GasAction, bigint> = { transfer: 21_000n, token: 52_000n, approve: 46_000n, swap: 130_000n, liquidity: 180_000n, mint: 135_000n, withdraw: 140_000n, deploy: 1_200_000n };
+
+export interface FeeRow {
+  gas_price: string | null;
+  gas_used: string | null;
+  l1_fee: string | null;
+  method_id: string | null;
+  contract_address: string | null;
+}
+
+/** The fees of the latest transactions sent on LONGYU, newest first. */
+export async function recentFees(q: Queryable, limit: number): Promise<FeeRow[]> {
+  return (await q.query<FeeRow>(
+    `SELECT gas_price::text AS gas_price, gas_used::text AS gas_used, l1_fee::text AS l1_fee, method_id, contract_address
+     FROM transactions WHERE type <> 126 ORDER BY block_number DESC, tx_index DESC LIMIT $1`,
+    [limit],
+  )).rows;
+}
+
+/** For each action, the typical (median) gas used and total fee of the successful ones since `since`, and how many there were. */
+export async function actionCosts(q: Queryable, since: bigint): Promise<{ kind: GasAction; n: number; gas_used: string; fee: string; l1_fee: string }[]> {
+  const ids = (k: GasAction) => [...(GAS_ACTIONS[k].methods ?? [])];
+  return (await q.query<{ kind: GasAction; n: number; gas_used: string; fee: string; l1_fee: string }>(
+    `SELECT kind, count(*)::int AS n,
+       percentile_disc(0.5) WITHIN GROUP (ORDER BY gas_used)::text AS gas_used,
+       percentile_disc(0.5) WITHIN GROUP (ORDER BY fee)::text AS fee,
+       percentile_disc(0.5) WITHIN GROUP (ORDER BY l1_fee)::text AS l1_fee
+     FROM (
+       SELECT CASE
+           WHEN contract_address IS NOT NULL THEN 'deploy'
+           WHEN method_id IS NULL THEN 'transfer'
+           WHEN method_id = ANY($2::text[]) THEN 'token'
+           WHEN method_id = ANY($3::text[]) THEN 'approve'
+           WHEN method_id = ANY($4::text[]) THEN 'swap'
+           WHEN method_id = ANY($5::text[]) THEN 'liquidity'
+           WHEN method_id = ANY($6::text[]) THEN 'mint'
+           WHEN method_id = ANY($7::text[]) THEN 'withdraw'
+         END AS kind,
+         gas_used, gas_used * coalesce(gas_price, 0) + coalesce(l1_fee, 0) AS fee, coalesce(l1_fee, 0) AS l1_fee
+       FROM transactions WHERE timestamp > $1 AND type <> 126 AND status = 1 AND gas_used IS NOT NULL AND gas_price > 0
+     ) t WHERE kind IS NOT NULL GROUP BY kind`,
+    [since, ids("token"), ids("approve"), ids("swap"), ids("liquidity"), ids("mint"), ids("withdraw")],
+  )).rows;
+}
+
+/** Transactions sent on LONGYU in each hour since `since` (hours since 1970, UTC). */
+export async function hourlyTransactions(q: Queryable, since: bigint): Promise<{ hour: number; count: number }[]> {
+  return (await q.query<{ hour: string; count: number }>(
+    "SELECT (timestamp / 3600)::text AS hour, count(*)::int AS count FROM transactions WHERE timestamp > $1 AND type <> 126 GROUP BY 1",
+    [since],
+  )).rows.map((r) => ({ hour: Number(r.hour), count: r.count }));
+}
+
+/** The addresses that used the most gas since `since`, with what they paid, and the gas everyone used. */
+export async function gasUsers(q: Queryable, since: bigint, limit: number) {
+  const [top, all] = await Promise.all([
+    q.query<{ address: string; txs: number; gas: string; fees: string }>(
+      `SELECT to_address AS address, count(*)::int AS txs, sum(gas_used)::text AS gas, sum(gas_used * coalesce(gas_price, 0) + coalesce(l1_fee, 0))::text AS fees
+       FROM transactions WHERE timestamp > $1 AND type <> 126 AND to_address IS NOT NULL
+       GROUP BY to_address ORDER BY sum(gas_used) DESC LIMIT $2`,
+      [since, limit],
+    ),
+    q.query<{ gas: string | null; fees: string | null; txs: number }>(
+      "SELECT sum(gas_used)::text AS gas, sum(gas_used * coalesce(gas_price, 0) + coalesce(l1_fee, 0))::text AS fees, count(*)::int AS txs FROM transactions WHERE timestamp > $1 AND type <> 126",
+      [since],
+    ),
+  ]);
+  return { top: top.rows, gas: all.rows[0]?.gas ?? "0", fees: all.rows[0]?.fees ?? "0", txs: all.rows[0]?.txs ?? 0 };
+}
+
+/** The share of block space the latest `blocks` blocks used, and their gas limit. */
+export async function blockSpace(q: Queryable, blocks: number) {
+  const r = (await q.query<{ used: string | null; limit: string | null; n: number }>(
+    "SELECT sum(gas_used)::text AS used, sum(gas_limit)::text AS limit, count(*)::int AS n FROM (SELECT gas_used, gas_limit FROM blocks ORDER BY number DESC LIMIT $1) b",
+    [blocks],
+  )).rows[0];
+  return { used: r?.used ?? "0", limit: r?.limit ?? "0", blocks: r?.n ?? 0 };
+}

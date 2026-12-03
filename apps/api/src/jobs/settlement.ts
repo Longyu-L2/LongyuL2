@@ -21,7 +21,7 @@ import { taskBonusBps } from "../tasks.ts";
 import { freeBonus } from "../bonuses.ts";
 import { toBig } from "../lib/util.ts";
 import { runRiskRules } from "./risk.ts";
-import { applyRestrictions } from "../restrictions.ts";
+import { applyRestrictions, unfreezeLifted } from "../restrictions.ts";
 import { nodeDaysOn, recordNodeDays } from "../nodes.ts";
 
 /** Wait this long after midnight so late requests and risk checks finish first. */
@@ -87,6 +87,8 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
 
   await runRiskRules(deps, day);
   await applyRestrictions(deps);
+  // Here, not in the relayer's run: the ledger is read just below and written back whole.
+  await unfreezeLifted(deps);
 
   const [config, roots] = await Promise.all([deps.chain.readDistributorConfig(), deps.chain.readRoots()]);
   const reference = roots.pending ?? roots.active;

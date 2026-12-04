@@ -50,8 +50,10 @@ import {
   percentText,
   runByText,
   runGroups,
+  percentOff,
   seasonKey,
   seasonLeft,
+  seasonNo,
   serverState,
   shownServers,
   soldShare,
@@ -767,10 +769,12 @@ function SaleFigures({ season }: { season: NodeSeason }) {
   const { t } = useApp();
   return (
     <View style={{ gap: space.sm }}>
-      <T variant="label" color={colors.textSoft}>{fill(t("nodeSaleOpen"), { n: String(season.id) })}</T>
+      <T variant="label" color={colors.textSoft}>{fill(t("nodeSaleOpen"), { n: String(seasonNo(season)) })}</T>
+      {percentOff(season) > 0 ? <T variant="bodyStrong" color={colors.primary}>{fill(t("nodeDealOff"), { pct: String(percentOff(season)) })}</T> : null}
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
         <T variant="hero" style={tabular}>{formatToken(season.priceUsd, 2)}</T>
         <T variant="bodyStrong" color={colors.textSoft}>USDT</T>
+        {percentOff(season) > 0 && season.fullPriceUsd ? <T variant="body" color={colors.textFaint} style={[tabular, { textDecorationLine: "line-through" }]}>{`${formatToken(season.fullPriceUsd, 2)} USDT`}</T> : null}
         <T variant="label" color={colors.textFaint}>{t("nodePerNode")}</T>
       </View>
       <Progress value={soldShare(season)} />
@@ -982,7 +986,7 @@ function SeasonsBlock({ seasons, now, wide }: { seasons: NodeSeason[]; now: numb
           const tone = current ? colors.text : colors.textSoft;
           return (
             <View key={s.id} style={[styles.tableRow, styles.rule]}>
-              <T variant="bodyStrong" color={tone} style={{ flex: 1 }}>{fill(t(seasonKey(s.id)), { n: String(s.id) })}</T>
+              <T variant="bodyStrong" color={tone} style={{ flex: 1 }}>{fill(t(seasonKey(seasonNo(s))), { n: String(seasonNo(s)) })}</T>
               <T variant="body" color={tone} style={[styles.cellWide, tabular]}>{usdtText(s.priceUsd)}</T>
               <View style={{ width: 200, gap: 6, paddingRight: space.xl }}>
                 <T variant="small" color={colors.textSoft} style={tabular}>{`${countText(s.sold)} / ${countText(s.cap)}`}</T>
@@ -1003,7 +1007,7 @@ function SeasonsBlock({ seasons, now, wide }: { seasons: NodeSeason[]; now: numb
         return (
           <View key={s.id} style={[styles.pad, { gap: space.sm }, i > 0 && styles.rule]}>
             <View style={styles.line}>
-              <T variant="bodyStrong" color={current ? colors.text : colors.textSoft} style={{ flex: 1 }}>{fill(t(seasonKey(s.id)), { n: String(s.id) })}</T>
+              <T variant="bodyStrong" color={current ? colors.text : colors.textSoft} style={{ flex: 1 }}>{fill(t(seasonKey(seasonNo(s))), { n: String(seasonNo(s)) })}</T>
               <T variant="bodyStrong" color={current ? colors.text : colors.textSoft} style={tabular}>{usdtText(s.priceUsd)}</T>
             </View>
             <Progress value={soldShare(s)} />

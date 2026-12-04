@@ -56,6 +56,7 @@ const KEYS: Record<string, StringKey> = {
   signature_invalid: "walletLinkFailed",
   // mining and rewards
   session_not_available: "sessionNotAvailable",
+  mining_season_over: "miningSeasonOver",
   work_required: "chainCheckFailed",
   work_invalid: "chainCheckFailed",
   chain_check_failed: "chainCheckFailed",

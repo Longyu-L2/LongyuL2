@@ -15,6 +15,10 @@
  *    An operator keeps NODE_OPERATOR_FEE_BPS of the part earned in the slots its server ran.
  * For the day still running the same rule is applied to the slots so far: what the day gives if the
  * server keeps going as it has. Settlement counts the whole day.
+ *
+ * With NODE_TERM_FROM set, each Node earns its Node reward on NODE_TERM_DAYS days in a row at most (its
+ * term), from the first day on or after NODE_TERM_FROM on which it earned one. Its days after the term
+ * earn no Node reward, for the holder or an operator; the boost is mining's and ends with mining.
  */
 import { getAddress, type Address } from "viem";
 import type { Config } from "./config.ts";
@@ -158,6 +162,60 @@ export async function runningNow(q: Queryable, deps: Deps, server: string): Prom
   )).rows[0]?.n ?? 0;
 }
 
+// ------------------------------------------------------------------ the term
+
+/** The first mining day a Node term can start on: the first that begins on or after NODE_TERM_FROM. Null without a term. */
+export function termFromDay(deps: Pick<Deps, "config" | "schedule">): bigint | null {
+  const from = deps.config.NODE_TERM_FROM;
+  if (from === undefined) return null;
+  const after = from - deps.schedule.startTime;
+  return after <= 0n ? 0n : (after + 86_399n) / 86_400n;
+}
+
+/**
+ * The day each of these Nodes started its term (all Nodes when null): the first settled day before
+ * `beforeDay`, from termFromDay on, on which it earned a Node reward. A Node not in the map has not
+ * started it. Empty without a term.
+ */
+export async function termStarts(q: Queryable, deps: Pick<Deps, "config" | "schedule">, tokens: bigint[] | null, beforeDay: bigint): Promise<Map<bigint, bigint>> {
+  const from = termFromDay(deps);
+  if (from === null || (tokens && !tokens.length) || beforeDay <= from) return new Map();
+  const rows = (await q.query<{ token_id: bigint; day: bigint }>(
+    `SELECT token_id, min(day) AS day FROM node_days WHERE day >= $1 AND day < $2 AND reward > 0
+     ${tokens ? "AND token_id = ANY($3::bigint[])" : ""} GROUP BY token_id`,
+    tokens ? [from, beforeDay, tokens] : [from, beforeDay],
+  )).rows;
+  return new Map(rows.map((r) => [toBig(r.token_id), toBig(r.day)]));
+}
+
+/**
+ * Whether a Node whose term started on `start` (null: not yet) earns its Node reward on `day`: always
+ * without a term and before any term can start; within its term; and on a day that would start it.
+ */
+export function inTerm(deps: Pick<Deps, "config" | "schedule">, start: bigint | null, day: bigint): boolean {
+  const from = termFromDay(deps);
+  if (from === null || day < from || start === null) return true;
+  return day < start + BigInt(deps.config.NODE_TERM_DAYS);
+}
+
+/**
+ * A Node's term as the apps show it, on mining day `today`: the day it started (or today, when today
+ * would start it: `earningToday`), the end of its last day (unix seconds) and the days left, today
+ * included (0 once it is over). Nulls without a term, or before it starts.
+ */
+export function termOf(
+  deps: Pick<Deps, "config" | "schedule">,
+  settledStart: bigint | null,
+  today: bigint,
+  earningToday: boolean,
+): { startDay: number | null; endsAt: number | null; daysLeft: number | null } {
+  const from = termFromDay(deps);
+  const start = settledStart ?? (from !== null && today >= from && earningToday ? today : null);
+  if (from === null || start === null) return { startDay: null, endsAt: null, daysLeft: null };
+  const end = start + BigInt(deps.config.NODE_TERM_DAYS);
+  return { startDay: Number(start), endsAt: Number(deps.schedule.startTime + end * 86_400n), daysLeft: Number(end > today ? end - today : 0n) };
+}
+
 // ------------------------------------------------------------- what a day gives
 
 export interface LicenceDay {
@@ -176,7 +234,8 @@ export interface LicenceDay {
  * Each licence's figures on `day` over `counted` slots (all of them, or a subset by token id). Rewards
  * are given in token id order until `left` is used up, so the day that empties the pool is paid in
  * part and the same day always comes out the same. An operator's fee is its share of the reward by
- * the slots it ran, rounded down; the holder keeps the rest.
+ * the slots it ran, rounded down; the holder keeps the rest. A Node past its term earns no reward and
+ * takes nothing from the pool.
  */
 async function licenceDays(q: Queryable, deps: Deps, day: bigint, counted: number, tokens: bigint[] | null, left: bigint): Promise<LicenceDay[]> {
   const first = firstSlotOf(deps.config, day);
@@ -200,6 +259,7 @@ async function licenceDays(q: Queryable, deps: Deps, day: bigint, counted: numbe
      ORDER BY r.token_id, r.server, r.mode`,
     tokens ? [first, end, day, tokens] : [first, end, day],
   )).rows;
+  const starts = await termStarts(q, deps, [...new Set(rows.map((r) => toBig(r.token_id)))], day);
   const out: LicenceDay[] = [];
   for (let i = 0; i < rows.length; ) {
     const tokenId = toBig(rows[i]!.token_id);
@@ -207,7 +267,8 @@ async function licenceDays(q: Queryable, deps: Deps, day: bigint, counted: numbe
     while (i < rows.length && toBig(rows[i]!.token_id) === tokenId) group.push(rows[i++]!);
     const up = group.reduce((s, r) => s + r.up, 0);
     const share = uptimeShare(deps.config, up, counted);
-    const full = rewardOfShare(deps.config, share);
+    // Past its term a Node earns no Node reward.
+    const full = inTerm(deps, starts.get(tokenId) ?? null, day) ? rewardOfShare(deps.config, share) : 0n;
     const reward = full < left ? full : left;
     left -= reward;
     const fee = BigInt(deps.config.NODE_OPERATOR_FEE_BPS);

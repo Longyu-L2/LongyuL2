@@ -31,7 +31,9 @@ import {
   priceAfter,
   runByText,
   runGroups,
+  percentOff,
   seasonKey,
+  seasonNo,
   seasonLeft,
   serverState,
   shownServers,
@@ -278,4 +280,13 @@ test("countdownParts: days, hours, minutes and seconds left, never below zero", 
   assert.deepEqual(countdownParts(end, (end - 59.4) * 1000), { d: 0, h: 0, m: 0, s: 59 });
   assert.deepEqual(countdownParts(end, (end + 10) * 1000), { d: 0, h: 0, m: 0, s: 0 });
   assert.deepEqual(countdownParts(Number.NaN, 0), { d: 0, h: 0, m: 0, s: 0 });
+});
+
+test("a lowered season price: its percent off and the number it is shown with", () => {
+  const E18n = 10n ** 18n;
+  assert.equal(percentOff({ priceUsd: (1275n * E18n / 100n).toString(), fullPriceUsd: (15n * E18n).toString() }), 15);
+  assert.equal(percentOff({ priceUsd: (15n * E18n).toString(), fullPriceUsd: null }), 0);
+  assert.equal(percentOff({ priceUsd: (15n * E18n).toString(), fullPriceUsd: (12n * E18n).toString() }), 0);
+  assert.equal(seasonNo({ id: 2, n: 1 }), 1);
+  assert.equal(seasonNo({ id: 3 }), 3);
 });

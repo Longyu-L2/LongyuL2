@@ -87,10 +87,12 @@ fi
 # A chain snapshot for Node servers (chain/node, SNAPSHOT_URL): set SNAPSHOT_EXPORT_TO to an rclone
 # destination (for R2, r2:<bucket>/<file>.tar.zst with the RCLONE_CONFIG_R2_* settings). geth is not
 # running yet, so its database is closed and consistent. Exported once per destination, or at every
-# start when SNAPSHOT_EXPORT_EVERY_HOURS also refreshes it while the node runs (below).
+# start when SNAPSHOT_EXPORT_EVERY_HOURS also refreshes it while the node runs (below) and geth last
+# stopped cleanly: after a crash, geth rolls back to what it had written, and that is no snapshot to give.
+CLEAN="$DATA_DIR/.stopped-cleanly"
 if [ -n "${SNAPSHOT_EXPORT_TO:-}" ] && [ -d "$DATA_DIR/datadir/geth/chaindata" ]; then
   DONE="$DATA_DIR/.snapshot-exported"
-  if [ -n "${SNAPSHOT_EXPORT_EVERY_HOURS:-}" ] || [ "$(cat "$DONE" 2>/dev/null)" != "$SNAPSHOT_EXPORT_TO" ]; then
+  if { [ -n "${SNAPSHOT_EXPORT_EVERY_HOURS:-}" ] && [ -f "$CLEAN" ]; } || { [ -z "${SNAPSHOT_EXPORT_EVERY_HOURS:-}" ] && [ "$(cat "$DONE" 2>/dev/null)" != "$SNAPSHOT_EXPORT_TO" ]; }; then
     echo "op-geth: exporting a chain snapshot to $SNAPSHOT_EXPORT_TO"
     apk add --no-cache rclone >/dev/null 2>&1 || fail "rclone could not be installed for the snapshot export"
     if tar -C "$DATA_DIR/datadir" -cf - geth/chaindata | zstd -T0 -3 -q | rclone rcat --s3-chunk-size 64M --s3-upload-concurrency 8 "$SNAPSHOT_EXPORT_TO"; then
@@ -149,44 +151,102 @@ set -- \
   --history.transactions=0 \
   --verbosity=3
 
-# A fresh snapshot every SNAPSHOT_EXPORT_EVERY_HOURS (with SNAPSHOT_EXPORT_TO): geth runs that long,
-# stops cleanly so its database is consistent, the snapshot is uploaded over the last one, and geth
-# starts again. A stop of the container stops geth the same way.
+# geth runs under a watch when either of these is set:
+#   SNAPSHOT_EXPORT_EVERY_HOURS (with SNAPSHOT_EXPORT_TO): every that many hours geth stops, the snapshot
+#     is uploaded over the last one, and geth starts again.
+#   WATCHDOG_MINUTES: geth that has not answered its own RPC for that long is stopped, and the container
+#     ends so that Railway starts it again. On 3 Dec 2026 a verifier hung for hours, its RPC dead.
+# Stopping geth never waits for ever: it gets STOP_SECONDS (300) to write its state and exit, then it is
+# killed. Only a geth that exited by itself leaves a database fit to give out as a snapshot.
 EVERY="${SNAPSHOT_EXPORT_EVERY_HOURS:-}"
-if [ -n "$EVERY" ] && [ -n "${SNAPSHOT_EXPORT_TO:-}" ]; then
-  case "$EVERY" in *[!0-9]* | 0) fail "SNAPSHOT_EXPORT_EVERY_HOURS must be a whole number of hours" ;; esac
-  apk add --no-cache rclone >/dev/null 2>&1 || fail "rclone could not be installed for the snapshot export"
+WATCH="${WATCHDOG_MINUTES:-}"
+STOP_SECONDS="${STOP_SECONDS:-300}"
+if { [ -n "$EVERY" ] && [ -n "${SNAPSHOT_EXPORT_TO:-}" ]; } || [ -n "$WATCH" ]; then
+  if [ -n "$EVERY" ]; then
+    case "$EVERY" in *[!0-9]* | 0) fail "SNAPSHOT_EXPORT_EVERY_HOURS must be a whole number of hours" ;; esac
+    apk add --no-cache rclone >/dev/null 2>&1 || fail "rclone could not be installed for the snapshot export"
+  fi
+  case "$WATCH" in "" ) ;; *[!0-9]* | 0) fail "WATCHDOG_MINUTES must be a whole number of minutes" ;; esac
+  case "$STOP_SECONDS" in *[!0-9]* | 0) fail "STOP_SECONDS must be a whole number of seconds" ;; esac
   GETH=""
-  WAIT=""
+  # TERM, then up to STOP_SECONDS for geth to finish; 0 when it stopped by itself (and the database is clean).
+  stop_geth() {
+    [ -n "$GETH" ] || return 0
+    kill -TERM "$GETH" 2>/dev/null
+    waited=0
+    while kill -0 "$GETH" 2>/dev/null; do
+      if [ "$waited" -ge "$STOP_SECONDS" ]; then
+        echo "op-geth: geth did not stop within $STOP_SECONDS seconds; killing it" >&2
+        kill -KILL "$GETH" 2>/dev/null
+        wait "$GETH" 2>/dev/null
+        GETH=""
+        return 1
+      fi
+      sleep 5
+      waited=$((waited + 5))
+    done
+    wait "$GETH" 2>/dev/null
+    GETH=""
+    touch "$CLEAN"
+    return 0
+  }
   stop_all() {
-    [ -z "$WAIT" ] || kill "$WAIT" 2>/dev/null
-    [ -z "$GETH" ] || { kill -TERM "$GETH" 2>/dev/null; wait "$GETH"; }
+    stop_geth || true
     exit 0
   }
   trap stop_all TERM INT
+  # The block number from geth's own RPC; empty when it does not answer within 10 seconds.
+  height() {
+    wget -q -T 10 -O - --header 'content-type: application/json' \
+      --post-data '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}' http://127.0.0.1:8545 2>/dev/null | grep -o '"result":"0x[0-9a-f]*"'
+  }
+  # Seconds since the newest block geth holds; very large when it does not answer.
+  age() {
+    ts=$(wget -q -T 10 -O - --header 'content-type: application/json' \
+      --post-data '{"jsonrpc":"2.0","id":1,"method":"eth_getBlockByNumber","params":["latest",false]}' http://127.0.0.1:8545 2>/dev/null |
+      grep -o '"timestamp":"0x[0-9a-f]*"' | grep -o '0x[0-9a-f]*')
+    if [ -n "$ts" ]; then echo "$(($(date +%s) - ts))"; else echo 999999999; fi
+  }
   while :; do
+    rm -f "$CLEAN"
     $RUN geth "$@" &
     GETH=$!
-    sleep "$((EVERY * 3600))" &
-    WAIT=$!
-    # Whichever ends first: the timer, or geth on its own (then the container ends with it).
-    while kill -0 "$WAIT" 2>/dev/null; do
+    started=$(date +%s)
+    silent=0
+    while :; do
+      # In the background, so that a stop signal is handled at once rather than after the sleep.
+      sleep 30 &
+      wait $!
+      # geth ended on its own: the container ends with it, and Railway starts it again.
       if ! kill -0 "$GETH" 2>/dev/null; then
-        kill "$WAIT" 2>/dev/null
         wait "$GETH"
         exit $?
       fi
-      sleep 5
+      if [ -n "$WATCH" ]; then
+        if [ -n "$(height)" ]; then silent=0; else silent=$((silent + 30)); fi
+        # The first minutes after a start are for opening the database, not answering.
+        if [ "$silent" -ge "$((WATCH * 60))" ] && [ "$(($(date +%s) - started))" -ge 600 ]; then
+          echo "op-geth: geth has not answered for $WATCH minutes; restarting it" >&2
+          stop_geth || true
+          exit 1
+        fi
+      fi
+      if [ -n "$EVERY" ] && [ -n "${SNAPSHOT_EXPORT_TO:-}" ] && [ "$(($(date +%s) - started))" -ge "$((EVERY * 3600))" ]; then
+        # Only a node that is current gives a snapshot worth having: one behind waits for the next time.
+        if [ "$(age)" -le 3600 ]; then break; fi
+        echo "op-geth: newest block is $(age) seconds old; no snapshot until this node is current" >&2
+        started=$(date +%s)
+      fi
     done
-    WAIT=""
     echo "op-geth: stopping for the scheduled snapshot"
-    kill -TERM "$GETH" 2>/dev/null
-    wait "$GETH" || true
-    GETH=""
-    if tar -C "$DATA_DIR/datadir" -cf - geth/chaindata | zstd -T0 -3 -q | rclone rcat --s3-chunk-size 64M --s3-upload-concurrency 8 "$SNAPSHOT_EXPORT_TO"; then
-      echo "op-geth: snapshot exported"
+    if stop_geth; then
+      if tar -C "$DATA_DIR/datadir" -cf - geth/chaindata | zstd -T0 -3 -q | rclone rcat --s3-chunk-size 64M --s3-upload-concurrency 8 "$SNAPSHOT_EXPORT_TO"; then
+        echo "op-geth: snapshot exported"
+      else
+        echo "op-geth: snapshot export failed; trying again next time" >&2
+      fi
     else
-      echo "op-geth: snapshot export failed; trying again next time" >&2
+      echo "op-geth: no snapshot this time: geth did not stop cleanly, so its database is not one to give out" >&2
     fi
   done
 fi

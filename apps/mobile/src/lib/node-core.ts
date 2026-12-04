@@ -19,6 +19,20 @@ export interface NodeSeason {
   /** In USDT units (18 decimals), for one Node. */
   priceUsd: string;
   open: boolean;
+  /** The season's number as shown: a season carrying another on at a lower price shows that one's. */
+  n?: number;
+  /** The price before it was lowered, when it was. */
+  fullPriceUsd?: string | null;
+}
+
+/** The number a season is shown with. */
+export const seasonNo = (s: Pick<NodeSeason, "id" | "n">): number => s.n ?? s.id;
+
+/** How much lower the season's price is than before, in whole percent; 0 when it never was. */
+export function percentOff(s: Pick<NodeSeason, "priceUsd" | "fullPriceUsd">): number {
+  const big = (v: string | null | undefined) => BigInt(v && /^\d+$/.test(v) ? v : "0");
+  const full = big(s.fullPriceUsd), price = big(s.priceUsd);
+  return full > price && price > 0n ? Number(((full - price) * 100n + full / 2n) / full) : 0;
 }
 
 /** GET /v1/nodes/stats, which GET /v1/nodes carries too. */

@@ -8,13 +8,13 @@ import { StyleSheet, View } from "react-native";
 import { useApp } from "@/lib/app-state";
 import { useClockOffset } from "@/lib/resources";
 import { fill } from "@/lib/format";
-import { countdownParts, type NodeSeason } from "@/lib/node-core";
+import { countdownParts, seasonNo, type NodeSeason } from "@/lib/node-core";
 import { colors, radius, space, tabular } from "@/design/tokens";
 import { T } from "./ui";
 
 const two = (n: number) => String(n).padStart(2, "0");
 
-export function SeasonCountdown({ season, center }: { season: Pick<NodeSeason, "id" | "end">; center?: boolean }) {
+export function SeasonCountdown({ season, center }: { season: Pick<NodeSeason, "id" | "n" | "end">; center?: boolean }) {
   const { t } = useApp();
   const offset = useClockOffset();
   const [now, setNow] = useState(() => Date.now());
@@ -31,7 +31,7 @@ export function SeasonCountdown({ season, center }: { season: Pick<NodeSeason, "
   ];
   return (
     <View style={{ gap: space.xs }}>
-      <T variant="label" color={colors.textSoft} center={center}>{fill(t("nodeEndsIn"), { n: String(season.id) })}</T>
+      <T variant="label" color={colors.textSoft} center={center}>{fill(t("nodeEndsIn"), { n: String(seasonNo(season)) })}</T>
       <View style={styles.row} accessibilityRole="timer">
         {cells.map(([value, unit]) => (
           <View key={unit} style={styles.cell}>

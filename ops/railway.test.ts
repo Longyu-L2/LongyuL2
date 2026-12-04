@@ -300,7 +300,8 @@ test("railway: services get what their entrypoints require", async () => {
     const used = new Set([...script.matchAll(/\$\{([A-Z0-9_]+)(:-|#|\})/g)].map((m) => m[1]!));
     // ROLE defaults to the sequencer; only the watchtower's own node sets it (verifier). WS_RPC, METRICS
     // and PEERS stay on by default and are turned off only by a LONGYU Node server (chain/node).
-    for (const local of ["DATA_DIR", "CHAIN_DIR", "TMPDIR", "ROLE", "WS_RPC", "METRICS", "PEERS"]) used.delete(local);
+    // WATCHDOG_MINUTES and STOP_SECONDS are the watchtower's own node's (its project, not this one).
+    for (const local of ["DATA_DIR", "CHAIN_DIR", "TMPDIR", "ROLE", "WS_RPC", "METRICS", "PEERS", "WATCHDOG_MINUTES", "STOP_SECONDS"]) used.delete(local);
     const declared = new Set(Object.keys(svc(nodes, name).variables ?? {}));
     for (const v of used) assert.ok(declared.has(v), `${name} uses ${v} but Railway does not set it`);
   }

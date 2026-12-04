@@ -105,6 +105,8 @@ export default defineRailway(() => {
     env: {
       L1_RPC_URL: node.env.L1_RPC_URL,
       ROLLUP_RPC_HOST: node.env.RAILWAY_PRIVATE_DOMAIN,
+      // Recovery only: another node's rollup RPC (see the entrypoint). Normally unset.
+      ROLLUP_RPC_URL: preserve(),
       L2OO_ADDRESS: preserve(),
       GS_PROPOSER_PRIVATE_KEY: preserve(),
     },
@@ -396,7 +398,14 @@ export default defineRailway(() => {
       SNAPSHOT_S3_SECRET: preserve(),
       SNAPSHOT_OBJECT: preserve(),
       NODE_OPERATOR_FEE_BPS: preserve(),
+      NODE_SEASON_FOLDS: preserve(),
       NODE_MIRROR_ADDRESS: preserve(),
+      // The Node term: each Node earns its Node reward on NODE_TERM_DAYS days in a row (default 90), from
+      // the first day on or after NODE_TERM_FROM (unix seconds) it earned one. Unset NODE_TERM_FROM: no term.
+      NODE_TERM_DAYS: preserve(),
+      NODE_TERM_FROM: preserve(),
+      // The end of mining for good (unix seconds, a UTC midnight): no session starts from then. Unset: no end.
+      MINING_SEASON_END: preserve(),
       // Not read by the API. Declared so that an apply leaves the variable as it is.
       OTP_PEPPER: preserve(),
     },

@@ -60,7 +60,7 @@
           <div><b>500 LONG</b><span>up to, per Node per day</span></div>
           <div><b>2×</b><span>mining while your Node is online</span></div>
           <div><b>5 min</b><span>between proofs</span></div>
-          <div><b>1 B LONG</b><span>the reward pool</span></div>
+          <div><b>300 M LONG</b><span>the reward pool</span></div>
           <div><b>10%</b><span>the operator's share</span></div>
         </div>
       </section>
@@ -84,6 +84,7 @@
           <article>
             <h2 id="what">What a Node does</h2>
             <p class="lede">A LONGYU Node does not trust LONGYU. It rebuilds every block itself.</p>
+            <p class="keep"><b>Update, 4 December 2026.</b> LONG's total supply is now 750,000,000, fixed for good. Each Node earns up to 500 LONG a day for 90 days. The full plan is at <a href="https://longyu.network/tokenomics">longyu.network/tokenomics</a>.</p>
             <p>LONGYU posts every block's data to BNB Smart Chain. Your Node reads that data, rebuilds every LONGYU block from it and holds the full chain on its own disk. Every five minutes the LONGYU API asks your server about a random address. Your server answers with a Merkle proof from its own copy of the chain. The proof is checked against the chain itself, so only a server that really holds the chain can produce it. Each five-minute slot with an accepted proof counts as uptime.</p>
             <p>The server runs three programs in Docker:</p>
             <figure>
@@ -101,7 +102,7 @@
 
             <h2 id="earn">What you earn</h2>
             <p>A Node earns two things, every day:</p>
-            <p><b>Up to 500 LONG a day</b> in Node rewards, proportional to your server's uptime. The rewards are counted from a pool of 1 billion LONG set aside for Nodes. They are accounted at settlement and paid when LONG becomes transferable.</p>
+            <p><b>Up to 500 LONG a day</b> in Node rewards, proportional to your server's uptime. Each Node earns them for 90 days, up to 45,000 LONG, from a pool of 300,000,000 LONG set aside for Nodes. They are counted at each day's settlement and claimed daily together with mining.</p>
             <p><b>Double mining</b> for the Node holder. While your Node is online, your daily mining session earns twice what it normally would. Your streak, your invites and your tier still apply — the Node doubles the total. The boost is proportional to your uptime that day.</p>
             <p>An account with 10 Nodes gets 10 times the Node rewards (each Node earns on its own), but the mining double counts once.</p>
 

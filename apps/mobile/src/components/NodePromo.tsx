@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApp, useSymbol } from "@/lib/app-state";
 import { useResource } from "@/lib/resources";
 import { fill, formatToken } from "@/lib/format";
-import { NODE_DAILY_REWARD, countText, seasonLeft, soldShare, type NodesStats } from "@/lib/node-core";
+import { NODE_DAILY_REWARD, countText, percentOff, seasonLeft, seasonNo, soldShare, type NodesStats } from "@/lib/node-core";
 import { colors, radius, space, tabular } from "@/design/tokens";
 import { Brand, Button, IconButton, Progress, T } from "./ui";
 import { SeasonCountdown } from "./SeasonCountdown";
@@ -60,11 +60,13 @@ export function NodePromo() {
               <T variant="title" center>{t("nodePromoBy")}</T>
             </View>
             <View style={styles.sale}>
-              <T variant="bodyStrong" center>{fill(t("nodePromoLeft"), { left: countText(seasonLeft(season)), n: String(season.id), price: `${formatToken(season.priceUsd, 2)} USDT` })}</T>
+              {percentOff(season) > 0 ? <T variant="bodyStrong" color={colors.primary} center>{fill(t("nodeDealOff"), { pct: String(percentOff(season)) })}</T> : null}
+              <T variant="bodyStrong" center>{fill(t("nodePromoLeft"), { left: countText(seasonLeft(season)), n: String(seasonNo(season)), price: `${formatToken(season.priceUsd, 2)} USDT` })}</T>
+              {percentOff(season) > 0 && season.fullPriceUsd ? <T variant="small" color={colors.textFaint} center style={[tabular, { textDecorationLine: "line-through" }]}>{`${formatToken(season.fullPriceUsd, 2)} USDT`}</T> : null}
               <Progress value={soldShare(season)} />
               <View style={styles.saleLine}>
                 <T variant="small" color={colors.textSoft} style={[tabular, { flex: 1 }]}>{fill(t("nodeSoldLine"), { sold: countText(season.sold), cap: countText(season.cap) })}</T>
-                {next ? <T variant="small" color={colors.primary}>{fill(t("nodePromoNext"), { n: String(next.id), price: `${formatToken(next.priceUsd, 2)} USDT` })}</T> : null}
+                {next ? <T variant="small" color={colors.primary}>{fill(t("nodePromoNext"), { n: String(seasonNo(next)), price: `${formatToken(next.priceUsd, 2)} USDT` })}</T> : null}
               </View>
               <SeasonCountdown season={season} center />
             </View>

@@ -11,8 +11,9 @@
  * price; mining is free and needs nothing bought (no paid boosts or speed-up cards; LONGYU Nodes are
  * optional, "up to 500 LONG a day", never a sure amount); the chain is "LONGYU" or "a Layer
  * 2 on BNB Smart Chain", and the software under it is not named; a withdrawal takes about 1 to 1.5
- * hours; no supply figures beyond what has been mined, no allocations, and no dates for trading. In
- * Chinese, a link is followed by a space or a line break, never by Chinese punctuation.
+ * hours; LONG's supply, its split, the mining season and the TGE window only as published (the
+ * tokenomics answer), and no TGE date, price or listing beyond that. In Chinese, a link is followed by
+ * a space or a line break, never by Chinese punctuation.
  */
 
 export type Lang = "en" | "zh";
@@ -45,7 +46,8 @@ export type StaticTopic =
   | "invite"
   | "boost"
   | "nodes"
-  | "nodeRun";
+  | "nodeRun"
+  | "tokenomics";
 
 /** Questions answered with numbers read from the chain at the time. */
 export type LiveTopic = "supply" | "stats";
@@ -76,6 +78,7 @@ const COMMANDS = `/links official links
 /node LONGYU Nodes
 /runnode run your Node on a server
 /supply LONG mined so far
+/tokenomics LONG's supply and plan
 /stats live numbers
 /genesis the Genesis NFT
 /contracts official addresses
@@ -138,9 +141,9 @@ Bridge contracts on BSC: the bridge's portal ${C.bscPortal} and the standard bri
 In all it takes about 1 to 1.5 hours, and it's finished automatically for a 0.0001 BNB fee. The BNB arrives at the same address on BSC.`,
   mining: `Mine at https://mine.longyu.network (web) or with the Android app: https://mine.longyu.network/download/android
 
-Start a session each day. Rewards are published once a day and you claim them to your own wallet on LONGYU (chain ID 668800).
+Start a session each day. Rewards are published once a day and you claim them to your own wallet on LONGYU (chain ID 668800). The mining season runs from 4 Dec 2026 to 4 Mar 2027.
 
-Mining is free. A LONGYU Node counts your mining double while it's online: /node
+Mining is free. While the season runs, a LONGYU Node counts your mining double on the days it's online: /node
 Your invite link is on the Profile tab.`,
   genesis: `The Genesis NFT is free, one per wallet, open until 11 Dec 2026, 13:17 UTC: https://app.longyu.network/genesis
 
@@ -161,7 +164,7 @@ Check any address on https://explorer.longyu.network: official tokens carry "Off
   swap: `LONGYU Swap: https://dex.longyu.network
 Swap tokens and add liquidity on LONGYU; gas is BNB.
 
-LONG can't be traded yet. Tokens other people launch aren't checked by LONGYU: do your own research.`,
+LONG can't be traded until TGE. Tokens other people launch aren't checked by LONGYU: do your own research.`,
   dev: `Developer guide: https://longyu.network/developers
 
 Deploy with Foundry or Hardhat to RPC https://rpc.longyu.network, chain ID 668800. Solidity up to 0.8.28, with evm_version cancun.
@@ -186,10 +189,13 @@ Mining is free, and you never have to buy anything to mine.
 The Genesis mint is free. The 0.001 BNB only has to be held: it never leaves your wallet. The mint costs about 0.00000016 BNB in gas, and the contract can't receive BNB. It's verified here: ${GENESIS_ON_EXPLORER}
 LONGYU's contracts are public and verified on https://explorer.longyu.network
 Bridge deposits arrive in about a minute, and anyone can check them on the explorer.
+60% of LONG's 750,000,000 goes to miners and Node runners, and there are no private investors: /tokenomics
 The team never DMs you first and never asks for your seed phrase.`,
   audit: `The contracts are public and verified on https://explorer.longyu.network, so anyone can read them. They were reviewed in-house; we don't claim an outside audit. Mining and the Genesis mint are free.`,
-  listing: `There's no date for trading, a listing or a TGE, and nothing to announce yet. LONG is in its mining phase and can't be traded or moved. News comes first on the channel: https://t.me/LongyuNetwork_BNB`,
-  airdrop: `No airdrop is promised. LONG comes from mining: start a session in the app each day (/mine). A "LONGYU airdrop" in your DMs or on another site is a scam.`,
+  listing: `TGE is planned between late December 2026 and March 2027. The date will be announced at least 7 days in advance, first on the channel: https://t.me/LongyuNetwork_BNB
+
+Until TGE, LONG is locked: it can't be moved or traded. No price or listing has been announced. The full plan: /tokenomics`,
+  airdrop: `There is no airdrop. LONG comes from mining and LONGYU Nodes: start a session in the app each day (/mine). A "LONGYU airdrop" in your DMs or on another site is a scam.`,
   lost: `Let's find it. Look up your address or the transaction hash on the right explorer: https://explorer.longyu.network for LONGYU, https://bscscan.com for BSC.
 
 Bridged BNB is on LONGYU, not BSC: switch your wallet to LONGYU (chain ID 668800) to see it.
@@ -210,10 +216,14 @@ Never share your private key or seed phrase with anyone. Admins will never ask f
   boost: `Mining is free: there are no paid boosts and no speed-up cards. Anyone selling one isn't LONGYU. The one thing LONGYU sells is the optional LONGYU Node: /node`,
   nodes: `LONGYU Nodes: https://mine.longyu.network/node
 
-Each Node earns up to 500 LONG a day, by its server's uptime, and your mining counts double while it's online. Node rewards are claimed daily together with mining.
+Each Node earns up to 500 LONG a day, by its server's uptime, for 90 days: up to 45,000 LONG per Node. Nodes bought up to 4 Dec 2026 start their 90 days on 4 Dec 2026. Node rewards are claimed daily together with mining.
+
+At the end of the 90 days, Node rewards the pool didn't pay out are shared among Node runners by how many days each ran, up to as much again as each Node earned: up to 90,000 LONG per Node in all. What's left is burned.
+
+While the mining season runs, your mining also counts double on the days your Node is online.
 
 Get one in LONGYU MINE, on the Nodes tab: on the web at https://mine.longyu.network/node or in the Android app https://mine.longyu.network/download/android
-You pay from your app wallet on BNB Smart Chain, in USDT or BNB. Season 1 is 15 USDT per Node; later seasons cost more. Buy as many as you like, up to 50 in one purchase.
+You pay from your app wallet on BNB Smart Chain, in USDT or BNB. Season 1 is 15% off until 7 Dec, 03:00 UTC: 12.75 USDT per Node instead of 15 USDT. Later seasons cost more. Buy as many as you like, up to 50 in one purchase.
 
 Then it needs a server: run your own (/runnode), or pick a community operator on the Nodes tab who runs it for 10% of the Node rewards. Your double mining stays yours in full.
 
@@ -232,6 +242,20 @@ Step by step: https://blog.longyu.network/running-a-longyu-node
 Full guide: https://github.com/Longyu-L2/LongyuL2/tree/main/chain/node
 
 No server? Pick a community operator on the Nodes tab instead.`,
+  tokenomics: `LONG's total supply is 750,000,000, fixed for good. 60% goes to miners and Node runners. No airdrops, no private investors.
+
+Node rewards: 40%, 300,000,000 LONG
+Mining: 20%, 150,000,000 LONG
+Treasury: 15%, 112,500,000 LONG, locked 6 months, then released over 24 months
+Liquidity: 10%, 75,000,000 LONG, in the DEX pools at TGE
+Community sale: 10%, 75,000,000 LONG, 75% at TGE and 25% one month later
+Team: 5%, 37,500,000 LONG, locked 12 months, then released over 24 months
+
+The mining season runs from 4 Dec 2026 to 4 Mar 2027. LONG that is never mined or earned is never created, and every week LONGYU buys back and burns LONG from its revenue (gas, withdrawal and DEX fees), each burn a public transaction.
+
+TGE is planned between late December 2026 and March 2027, announced at least 7 days in advance. Until then LONG is locked. A new LONG contract goes live in the coming days: mined LONG moves over 1:1 automatically, with nothing for you to do.
+
+More: https://longyu.network/tokenomics`,
 };
 
 const ZH: Record<StaticTopic, string> = {
@@ -292,9 +316,9 @@ https://bridge.longyu.network
 网页版：https://mine.longyu.network
 安卓版：https://mine.longyu.network/download/android
 
-每天开始一次挖矿。奖励每天公布一次，你可以领取到自己在 LONGYU（链 ID 668800）上的钱包里。
+每天开始一次挖矿。奖励每天公布一次，你可以领取到自己在 LONGYU（链 ID 668800）上的钱包里。本挖矿季从 2026 年 12 月 4 日持续到 2027 年 3 月 4 日。
 
-挖矿完全免费。LONGYU 节点在线期间，你的挖矿按双倍计算：/node
+挖矿完全免费。挖矿季期间，LONGYU 节点在线的日子里，你的挖矿按双倍计算：/node
 邀请链接在「我的」页面。`,
   genesis: `创世 NFT 免费铸造，每个钱包限一个，开放到 2026 年 12 月 11 日 13:17（UTC）：
 https://app.longyu.network/genesis
@@ -319,7 +343,7 @@ LONGYU Swap 路由合约：${C.swapRouter}
   swap: `LONGYU Swap：https://dex.longyu.network
 在 LONGYU 上兑换代币、添加流动性，gas 用 BNB。
 
-LONG 目前还不能交易。别人发行的代币 LONGYU 不做审核，请自己做好研究。`,
+LONG 在 TGE 之前不能交易。别人发行的代币 LONGYU 不做审核，请自己做好研究。`,
   dev: `开发者指南：https://longyu.network/developers
 
 用 Foundry 或 Hardhat 部署：链 ID 668800，RPC https://rpc.longyu.network
@@ -347,11 +371,14 @@ ${GENESIS_ON_EXPLORER}
 LONGYU 的合约都是公开的，并已在区块浏览器上验证：
 https://explorer.longyu.network
 跨链充值大约一分钟到账，任何人都能在区块浏览器上查到。
+LONG 总量 750,000,000，其中 60% 给矿工和节点运行者，也没有私人投资者：/tokenomics
 团队不会主动私信你，也绝不会向你要助记词。`,
   audit: `合约都是公开的，已在 https://explorer.longyu.network 上验证，谁都可以看。合约经过团队内部审查；我们没有声称做过外部审计。挖矿和创世 NFT 铸造都是免费的。`,
-  listing: `交易、上所和 TGE 目前都没有日期，也没有可以公布的消息。LONG 还在挖矿阶段，暂时不能交易或转账。有消息会第一时间发在频道：
-https://t.me/LongyuNetwork_BNB`,
-  airdrop: `没有承诺任何空投。LONG 来自挖矿：每天在应用里开始一次挖矿（/mine）。私信里或其他网站上的「LONGYU 空投」都是骗局。`,
+  listing: `TGE 计划在 2026 年 12 月下旬到 2027 年 3 月之间。具体日期至少提前 7 天公布，会第一时间发在频道：
+https://t.me/LongyuNetwork_BNB
+
+TGE 之前 LONG 是锁定的，不能转账，也不能交易。目前没有公布任何价格或上所消息。完整计划：/tokenomics`,
+  airdrop: `没有空投。LONG 来自挖矿和 LONGYU 节点：每天在应用里开始一次挖矿（/mine）。私信里或其他网站上的「LONGYU 空投」都是骗局。`,
   lost: `我们一起查一下。先在对应的区块浏览器上查你的地址或交易哈希：
 LONGYU：https://explorer.longyu.network
 BSC：https://bscscan.com
@@ -379,13 +406,17 @@ https://mine.longyu.network/download/android
   boost: `挖矿是免费的：没有付费加速，也没有加速卡。卖这些的都不是 LONGYU。LONGYU 唯一出售的是可选的 LONGYU 节点：/node`,
   nodes: `LONGYU 节点：https://mine.longyu.network/node
 
-每个节点每天最多可得 500 LONG，按服务器的在线时间计算；节点在线期间，你的挖矿按双倍计算。节点奖励每天和挖矿奖励一起领取。
+每个节点每天最多可得 500 LONG，按服务器的在线时间计算，为期 90 天：每个节点最多 45,000 LONG。2026 年 12 月 4 日及之前购买的节点，90 天从 2026 年 12 月 4 日开始计算。节点奖励每天和挖矿奖励一起领取。
+
+90 天结束时，奖励池没有发出的节点奖励会按每个节点运行的天数分给节点运行者，每个节点最多再得一份和它已得奖励一样多的 LONG：每个节点总共最多 90,000 LONG。剩下的全部销毁。
+
+挖矿季期间，节点在线的日子里，你的挖矿还会按双倍计算。
 
 在 LONGYU MINE 的「节点」页面购买。网页版：
 https://mine.longyu.network/node
 安卓应用：
 https://mine.longyu.network/download/android
-用应用里的钱包在 BNB 智能链上支付，USDT 或 BNB 都可以。第 1 季每个节点 15 USDT，之后每一季的价格更高。数量不限，每次最多买 50 个。
+用应用里的钱包在 BNB 智能链上支付，USDT 或 BNB 都可以。第 1 季限时优惠 15%，截至 12 月 7 日 03:00 UTC：每个节点 12.75 USDT（原价 15 USDT），之后每一季的价格更高。数量不限，每次最多买 50 个。
 
 买好之后需要一台服务器来运行：可以自己运行（/runnode），也可以在「节点」页面选择社区运营商代为运行，运营商收取节点奖励的 10%。双倍挖矿完全归你。
 
@@ -406,6 +437,21 @@ https://blog.longyu.network/running-a-longyu-node
 https://github.com/Longyu-L2/LongyuL2/tree/main/chain/node
 
 没有服务器？在「节点」页面选一个社区运营商就行。`,
+  tokenomics: `LONG 的总量是 750,000,000，永久固定。其中 60% 给矿工和节点运行者。没有空投，也没有私人投资者。
+
+节点奖励：40%，300,000,000 LONG
+挖矿：20%，150,000,000 LONG
+国库：15%，112,500,000 LONG，锁定 6 个月，之后在 24 个月内逐步释放
+流动性：10%，75,000,000 LONG，TGE 时放入 DEX 资金池
+社区销售：10%，75,000,000 LONG，TGE 时释放 75%，一个月后释放 25%
+团队：5%，37,500,000 LONG，锁定 12 个月，之后在 24 个月内逐步释放
+
+本挖矿季从 2026 年 12 月 4 日持续到 2027 年 3 月 4 日。从未被挖出或赚到的 LONG 永远不会被创造出来。LONGYU 每周用自己的收入（gas 费、提现手续费和 DEX 手续费）回购并销毁 LONG，每一次销毁都是公开的链上交易。
+
+TGE 计划在 2026 年 12 月下旬到 2027 年 3 月之间，至少提前 7 天公布。在那之前 LONG 是锁定的。新的 LONG 合约将在近几天上线：已挖出的 LONG 会按 1:1 自动迁移过去，你不需要做任何操作。
+
+详细说明：
+https://longyu.network/tokenomics`,
 };
 
 /** Answers to questions, in the language they were asked in. */
@@ -416,7 +462,7 @@ export const LIVE: Record<Lang, { supply: string; supplyUnavailable: string; sta
   en: {
     supply: `LONG mined so far: {amount} LONG.
 
-LONG is created only by mining: every LONG that exists today was mined. It is in its mining phase and can't be traded or moved yet. The full token plan will be shared before it can be traded.`,
+LONG's total supply is fixed at 750,000,000, and 60% of it goes to miners and Node runners: LONG that is never mined or earned is never created. LONG can't be moved or traded until TGE. The full plan: /tokenomics`,
     supplyUnavailable: `LONG's supply can't be read right now. Try again in a minute, or look up the token on the explorer: https://explorer.longyu.network/token/${C.long}`,
     stats: `LONGYU right now:
 Latest block: {block}
@@ -429,7 +475,7 @@ Explorer: https://explorer.longyu.network`,
   zh: {
     supply: `目前已经挖出的 LONG：{amount} LONG。
 
-LONG 只能通过挖矿产生：现在存在的每一个 LONG 都是挖出来的。它还处于挖矿阶段，暂时不能交易或转账。完整的代币计划会在可以交易之前公布。`,
+LONG 的总量固定为 750,000,000，其中 60% 给矿工和节点运行者：从未被挖出或赚到的 LONG 永远不会被创造出来。TGE 之前 LONG 不能转账或交易。完整计划：/tokenomics`,
     supplyUnavailable: `现在读不到 LONG 的数量，请过一分钟再试，或者直接在区块浏览器上看这个代币：
 https://explorer.longyu.network/token/${C.long}`,
     stats: `LONGYU 实时数据：
@@ -465,9 +511,11 @@ How do I mine and claim? /mine
 What is a LONGYU Node and how do I get one? /node
 How do I run my Node on a server? /runnode
 How much LONG exists? /supply
-When can LONG be traded? There's no date yet. News comes first on the channel.
+What is LONG's total supply? 750,000,000, fixed for good, and 60% goes to miners and Node runners: /tokenomics
+When does the mining season end? It runs from 4 Dec 2026 to 4 Mar 2027.
+When can LONG be traded? At TGE, planned between late December 2026 and March 2027 and announced at least 7 days in advance.
 Do I have to buy anything to mine? No. There are no paid boosts or speed-up cards. LONGYU Nodes are optional.
-Is there an airdrop? None is promised: LONG comes from mining.
+Is there an airdrop? No. LONG comes from mining and LONGYU Nodes.
 Is it audited? The contracts are public and verified on the explorer and were reviewed in-house; we don't claim an outside audit.
 How do I export my private key? In LONGYU MINE, on the device where you created the wallet: /key
 Lost BNB or used the wrong network? Ask here and I'll walk you through it.
@@ -488,6 +536,7 @@ export const MENU: { command: string; description: string }[] = [
   { command: "node", description: "LONGYU Nodes" },
   { command: "runnode", description: "Run your Node on a server" },
   { command: "supply", description: "LONG mined so far" },
+  { command: "tokenomics", description: "LONG's supply and plan" },
   { command: "stats", description: "Live numbers" },
   { command: "genesis", description: "The Genesis NFT" },
   { command: "contracts", description: "Official addresses" },

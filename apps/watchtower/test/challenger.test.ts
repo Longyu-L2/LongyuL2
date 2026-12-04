@@ -144,13 +144,19 @@ test("challenger: nothing posted yet", async () => {
   assert.equal((await checkOutputs(setup({ outputs: [] }).deps)).status, "ok");
 });
 
-test("challenger: a match from the RPC alone does not let a root finalize", async () => {
-  // The node never reached the block; the RPC (the sequencer's) agrees with the posted root.
+test("challenger: a root only the RPC confirms is a critical alert, not a deletion", async () => {
+  // The node never reached the block; the RPC (the sequencer's) agrees with the posted root. Deleting it
+  // could leave a root the proposer cannot post again, so a person decides.
   const s = setup({ outputs: [output(0, 3000n)], safe: 100n, rpcHead: 1_000_000n });
   const c = await checkOutputs(s.deps);
   assert.equal(c.status, "critical");
-  assert.match(c.detail, /confirmed only by the LONGYU RPC, not by this node .*Deleted/);
-  assert.deepEqual(s.deleted, [0n]);
+  assert.match(c.detail, /matches the LONGYU RPC, but this node \(at block 100\) cannot check it .*Not deleted/);
+  assert.deepEqual(s.deleted, []);
+  // The old rule, when asked for: deleted.
+  const old = setup({ outputs: [output(0, 3000n)], safe: 100n, rpcHead: 1_000_000n });
+  const c1 = await checkOutputs({ ...old.deps, deleteRpcMatched: true });
+  assert.match(c1.detail, /confirmed only by the LONGYU RPC, not by this node .*Deleted/);
+  assert.deepEqual(old.deleted, [0n]);
   // On the testnet the RPC's match may count (FALLBACK_CONFIRMS).
   const t = setup({ outputs: [output(0, 3000n)], safe: 100n, rpcHead: 1_000_000n });
   const c2 = await checkOutputs({ ...t.deps, fallbackConfirms: true });

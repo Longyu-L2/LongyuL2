@@ -3,7 +3,10 @@ import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { getAddress, isAddress } from "viem";
 import { SESSION_LENGTH, checkSessionStart, weightOf, type Address, type Tier } from "@longyu/reward-engine";
-import { clientAddress, clientIp, assertCountryAllowed, authenticate, consumeChallenge, createChallenge, currentDay, loadUser, type Deps, type UserRow } from "../context.ts";
+import {
+  clientAddress, clientIp, assertCountryAllowed, authenticate, consumeChallenge, createChallenge, currentDay, loadUser, seasonOver, sessionEndOf,
+  type Deps, type UserRow,
+} from "../context.ts";
 import type { Queryable } from "../db/index.ts";
 import { HttpError, badRequest, conflict, forbidden, notFound, toBig, uuid } from "../lib/util.ts";
 import { ATTESTATION_MAX_AGE } from "./auth.ts";
@@ -144,7 +147,8 @@ async function estimateFor(deps: Deps, user: UserRow, streakDays: number, day: b
  *   day is not settled yet. The estimate grows with the session and is replaced by the real amount
  *   at settlement.
  * - accrual: the running session's part of pending is still growing at this rate until `until`.
- *   A client adds perHour for the time passed since `at` to pending and earned.
+ *   A client adds perHour for the time passed since `at` to pending and earned. A session running
+ *   past the end of mining stops growing there; its day's settlement still pays that day's share.
  * - unlock: when pending rewards can next be claimed, or null when no time is known (rewards held
  *   until the entitled tier, or settled rewards whose root is not posted). It is exact for rewards
  *   in a posted root, whose veto window ends then. For a day that is not settled yet it is the
@@ -175,9 +179,11 @@ export async function rewardsOf(
   let accrual: { perHour: bigint; until: bigint } | null = null;
   for (const session of open.rows) {
     const { perDay } = await estimateFor(deps, user, view.streakDays, session.credited_day, view.latest, { checks: session.chain_checks, platform: session.platform });
-    const elapsed = now - session.started_at;
+    const until = sessionEndOf(deps, session.started_at);
+    const upTo = now < until ? now : until;
+    const elapsed = upTo > session.started_at ? upTo - session.started_at : 0n;
     mining += elapsed >= SESSION_LENGTH ? perDay : (perDay * elapsed) / SESSION_LENGTH;
-    accrual = elapsed < SESSION_LENGTH && perDay > 0n ? { perHour: perDay / 24n, until: session.started_at + SESSION_LENGTH } : null;
+    accrual = now < until && perDay > 0n ? { perHour: perDay / 24n, until } : null;
   }
   const paidOrPayable = s.claimed + s.claimable;
   const waiting = s.entitled > paidOrPayable ? s.entitled - paidOrPayable : 0n;
@@ -220,10 +226,15 @@ export function registerMining(app: FastifyInstance, deps: Deps): void {
     const to = deps.config.MINING_MOVED_TO;
     if (to) throw new HttpError(410, "mining_moved", `Mining has moved to LONGYU mainnet: ${to}`);
   };
+  /** From MINING_SEASON_END on, no session starts and none counts a chain check. */
+  const assertSeasonOpen = (t: bigint = deps.clock.now()) => {
+    if (seasonOver(deps, t)) throw new HttpError(410, "mining_season_over", "Mining has ended");
+  };
 
   app.post("/v1/mining/challenge", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => {
     const auth = await authenticate(deps, req);
     assertMiningHere();
+    assertSeasonOpen();
     assertCountryAllowed(deps, req);
     const user = await loadUser(deps.db, auth.userId);
     if (user.banned) throw forbidden("account_restricted");
@@ -262,6 +273,7 @@ export function registerMining(app: FastifyInstance, deps: Deps): void {
       })
       .parse(req.body);
     const now = deps.clock.now();
+    assertSeasonOpen(now);
     const user = await loadUser(deps.db, auth.userId);
     if (user.banned) throw forbidden("account_restricted");
     const device = await loadDevice(deps.db, auth.userId, auth.deviceId);
@@ -350,7 +362,7 @@ export function registerMining(app: FastifyInstance, deps: Deps): void {
         [uuid(), auth.userId, auth.deviceId, now, state.creditedDay, clientIp(deps, req), challenge.pulse_required, wallet.address, checked === null ? 0 : 1, checked],
       );
       await q.query("UPDATE devices SET last_seen_at = $1, attestation_failures = 0 WHERE id = $2", [now, auth.deviceId]);
-      return { startedAt: now, endsAt: now + 86_400n, creditedDay: state.creditedDay };
+      return { startedAt: now, endsAt: sessionEndOf(deps, now), creditedDay: state.creditedDay };
     });
   });
 
@@ -360,6 +372,7 @@ export function registerMining(app: FastifyInstance, deps: Deps): void {
    */
   app.post("/v1/mining/check", { config: { rateLimit: { max: 12, timeWindow: "1 hour" } } }, async (req) => {
     const auth = await authenticate(deps, req);
+    assertSeasonOpen();
     const body = z.object({ index: z.string().regex(/^\d{1,12}$/).transform(BigInt), parts: PartsSchema }).parse(req.body);
     const session = (await deps.db.query<{ id: string; chain_checks: number; last_checked_output: bigint | string | null }>(
       "SELECT id, chain_checks, last_checked_output FROM mining_sessions WHERE user_id = $1 AND started_at > $2 ORDER BY started_at DESC LIMIT 1",
@@ -397,23 +410,27 @@ export function registerMining(app: FastifyInstance, deps: Deps): void {
     const today = currentDay(deps);
     const own = last && BigInt(last.credited_day) === today ? { checks: last.chain_checks, platform: last.platform } : null;
     const { perDay, boostBps, taskBps, invites, free, nodeBps } = await estimateFor(deps, user, streak.streak_days, today, latest, own);
+    const over = seasonOver(deps);
     return {
       day: currentDay(deps),
       tier: user.tier,
       streakDays: streak.streak_days,
       graceDays: streak.grace_banked,
+      // The end of mining for good (unix seconds), for a countdown; null while it has no end.
+      seasonEndsAt: deps.config.MINING_SEASON_END === undefined ? null : Number(deps.config.MINING_SEASON_END),
       session: last
         ? {
             startedAt: last.started_at,
-            endsAt: last.started_at + 86_400n,
+            endsAt: sessionEndOf(deps, last.started_at),
             creditedDay: last.credited_day,
             chainChecks: last.chain_checks,
             lastCheckedOutput: last.last_checked_output === null ? null : BigInt(last.last_checked_output),
           }
         : null,
-      canStart: state.ok,
-      nextAllowedAt: state.ok ? null : state.nextAllowedAt,
-      estimatedPerHour: perDay / 24n,
+      // Once mining has ended no session starts again: no next start is given from then on.
+      canStart: state.ok && !over,
+      nextAllowedAt: state.ok || seasonOver(deps, state.nextAllowedAt) ? null : state.nextAllowedAt,
+      estimatedPerHour: over ? 0n : perDay / 24n,
       boostBps,
       // What today's finished social tasks add (see tasks.ts).
       taskBps,

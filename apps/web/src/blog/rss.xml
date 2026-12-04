@@ -7,6 +7,13 @@
     <description>Notes from the team building LONGYU, a Layer 2 on BNB Smart Chain.</description>
     <language>en</language>
     <item>
+      <title>LONG tokenomics: 750 million, starting today</title>
+      <link>{{BLOG_URL}}/long-tokenomics</link>
+      <guid isPermaLink="true">{{BLOG_URL}}/long-tokenomics</guid>
+      <pubDate>Fri, 04 Dec 2026 12:00:00 GMT</pubDate>
+      <description>LONG's total supply is now 750,000,000, fixed for good, and 60% of it goes to the people who mine and run Nodes. The full split, the mining season, Node rewards, burns, the TGE window and what it means for your balance.</description>
+    </item>
+    <item>
       <title>What a transaction costs on LONGYU</title>
       <link>{{BLOG_URL}}/lower-fees-than-bsc</link>
       <guid isPermaLink="true">{{BLOG_URL}}/lower-fees-than-bsc</guid>

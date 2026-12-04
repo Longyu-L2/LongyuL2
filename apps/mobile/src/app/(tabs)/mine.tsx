@@ -18,6 +18,7 @@ import { Brand, Button, Callout, Card, Col, Columns, ErrorText, Figure, Header, 
 import { Pearl, type PearlState } from "@/components/Pearl";
 import { PulseCheck } from "@/components/PulseCheck";
 import { UpdateNotice } from "@/components/UpdateNotice";
+import { NodeSaleCard } from "@/components/NodeSaleCard";
 import { TASKS_PATH, Tasks } from "@/components/Tasks";
 import { LiveAmount, LiveFigure, RewardBar, RewardBreakdown, RewardLine } from "@/components/Rewards";
 import { FreeBoost, bonusesOffered, type Bonuses } from "@/components/FreeBoost";
@@ -342,6 +343,7 @@ export default function MineScreen() {
           <Metrics bare columns={metrics.length === 3 ? 3 : 4} items={metrics} />
         </Card>
 
+        <NodeSaleCard wide />
         <UpdateNotice />
         {verify}
         {nodeRow}
@@ -382,6 +384,7 @@ export default function MineScreen() {
         <Col>
           <Metrics columns={metrics.length === 3 ? 3 : 2} items={metrics} />
 
+          <NodeSaleCard />
           {nodeRow}
 
           {bonuses ? <FreeBoost bonuses={bonuses} /> : null}

@@ -292,7 +292,8 @@ test("indexer: each Node is recorded once against the buyer's account, 15 blocks
     chain.head = 10_005n;
     assert.deepEqual(await runNodes(env.deps), { recorded: 1, mirrored: 0 });
     assert.deepEqual((await view(env, u)).licences, [
-      { tokenId: 1, season: 1, kind: "paid", txHash: `0x${"ab".repeat(31)}01`, mirrorTxHash: null, runBy: null, uptimeToday: 0, rewards: { today: "0", total: "0" } },
+      { tokenId: 1, season: 1, kind: "paid", txHash: `0x${"ab".repeat(31)}01`, mirrorTxHash: null, runBy: null, uptimeToday: 0, rewards: { today: "0", total: "0" },
+        term: { startDay: null, endsAt: null, daysLeft: null } },
     ]);
 
     // Once transfers are unlocked: a Node that changes hands follows its new wallet, and stops on the old holder's server.

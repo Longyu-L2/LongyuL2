@@ -432,8 +432,9 @@ test("answers: each topic asked in Chinese is answered in Chinese, and in Englis
     ["怎么领取奖励", "how can I claim my rewards?", /^挖矿用 LONGYU MINE/, /^Mine at /],
     ["LONG总量多少", "what is the total supply?", /^目前已经挖出的 LONG：1,234,567\.89 LONG。/, /^LONG mined so far: 1,234,567\.89 LONG\./],
     ["最新区块是多少", "latest block?", /^LONGYU 实时数据：\n最新区块：9,876,543\n已铸造的创世 NFT：4,321/, /^LONGYU right now:\nLatest block: 9,876,543/],
-    ["什么时候上所", "when TGE?", /^交易、上所和 TGE 目前都没有日期/, /^There's no date for trading/],
-    ["有空投吗", "any airdrop?", /^没有承诺任何空投/, /^No airdrop is promised/],
+    ["什么时候上所", "when TGE?", /^TGE 计划在 2026 年 12 月下旬到 2027 年 3 月之间/, /^TGE is planned between late December 2026 and March 2027/],
+    ["有空投吗", "any airdrop?", /^没有空投。/, /^There is no airdrop\./],
+    ["LONG的代币经济模型是怎样的？", "what are the tokenomics?", /^LONG 的总量是 750,000,000，永久固定。/, /^LONG's total supply is 750,000,000, fixed for good\./],
     ["邀请码在哪里", "where is my invite link?", /^邀请链接在 LONGYU MINE 应用里/, /^Your invite link/],
     ["创世NFT怎么铸造？", "how do I mint the genesis NFT?", /^创世 NFT 免费铸造，每个钱包限一个/, /^The Genesis NFT is free, one per wallet/],
     ["LONG的合约地址是什么", "what is the LONG contract address?", /^LONGYU 上的官方合约：/, /^Official contracts on LONGYU:/],
@@ -578,7 +579,7 @@ test("commands: every topic command answers, in English for everyone", async () 
 test("live: /supply and /stats read the chain, keep the numbers for a while, and say so when it cannot be read", async () => {
   const h = harness();
   await h.dm(ALICE, "/supply");
-  assert.match(sent(h)[0]!.text, /^LONG mined so far: 1,234,567\.89 LONG\.\n\nLONG is created only by mining/);
+  assert.match(sent(h)[0]!.text, /^LONG mined so far: 1,234,567\.89 LONG\.\n\nLONG's total supply is fixed at 750,000,000/);
   assert.deepEqual(h.rpc.calls, [{ method: "eth_call", params: [{ to: "0xc6D2B2483EC93C15109FCe43d21Ac05919031655", data: "0x18160ddd" }, "latest"] }]);
 
   await h.clock.advance(2000);
@@ -616,7 +617,9 @@ test("live: a question about the supply in the group gets the live answer", asyn
   const h = harness();
   await h.say({ text: "what is the total supply of LONG?" });
   assert.match(sent(h)[0]!.text, /^LONG mined so far: 1,234,567\.89 LONG\./);
-  assert.doesNotMatch(sent(h)[0]!.text, /max|allocation|TGE/i);
+  // The fixed total and where the plan is; no date.
+  assert.match(sent(h)[0]!.text, /750,000,000[\s\S]*\/tokenomics/);
+  assert.doesNotMatch(sent(h)[0]!.text, /max|allocation|20\d\d/i);
 });
 
 test("languages: commands, notices, the human check and the welcome are never in Chinese; answers to Chinese questions always are", async () => {
@@ -671,7 +674,7 @@ test("languages: commands, notices, the human check and the welcome are never in
     "怎么跨链？", "为什么提现这么慢", "怎么提现到BSC", "RPC 是什么？", "测试网水龙头在哪", "手续费多少？", "LONGYU是什么项目", "怎么查交易哈希",
     "怎么领取奖励", "LONG总量多少", "最新区块是多少", "什么时候上所", "有空投吗", "邀请码在哪里", "创世NFT怎么铸造？", "LONG的合约地址是什么",
     "怎么兑换？", "怎么部署合约", "BNB转错网络了怎么办", "应用打不开", "怎么更换钱包", "这个项目靠谱吗", "割韭菜的空气币", "安全吗？有审计吗",
-    "有人要我的助记词", "哪里买加速卡", "官网是哪个", "你好",
+    "有人要我的助记词", "哪里买加速卡", "官网是哪个", "代币分配是怎样的？", "你好",
   ];
   for (const text of questions) {
     await h.clock.advance(200_000);

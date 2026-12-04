@@ -241,6 +241,21 @@ SNAPSHOT_URL=https://api.longyu.network/v1/node-snapshot
 Then start the server as usual (`docker compose up -d`). op-geth downloads the snapshot once,
 extracts it, and picks up from there. The URL is ignored on every start after the first.
 
+### A server that has fallen behind
+
+Catching up from BNB Smart Chain is only a little faster than BSC itself, so a server that is hours
+or days behind (the agent's log says so every few minutes) can take days to catch up on its own.
+Start its chain again from the latest snapshot instead:
+
+```sh
+cd LongyuL2/chain/node
+sh resync.sh                          # Windows: powershell -ExecutionPolicy Bypass -File resync.ps1
+```
+
+It replaces only the chain. The node key and `.env` stay, so the Node stays approved and there is
+nothing to do in the app. The download and unpacking take about 10 to 20 minutes; proofs start
+once the server has caught up the last few minutes.
+
 ### Export a snapshot from your server
 
 If you run a server and want to share its chain (for another server of your own, or to host

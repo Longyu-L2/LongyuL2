@@ -56,6 +56,11 @@ export const ConfigSchema = z.object({
   SNAPSHOT_OBJECT: z.string().default("mainnet-latest.tar.zst"),
   NODE_SALE_ADDRESS: address.optional(),
   NODE_LICENCE_ADDRESS: address.optional(),
+  /**
+   * Seasons that carry on as another: "1:2" shows season 2 as the rest of season 1 (its number, its
+   * sold Nodes and its price before the new one), for a season replaced on the sale to lower its price.
+   */
+  NODE_SEASON_FOLDS: z.string().regex(/^(\d{1,3}:\d{1,3}(,\d{1,3}:\d{1,3})*)?$/, "pairs like 1:2").default(""),
   /** The chain the sale is on: BNB Smart Chain (56), the only one allowed in production; another id points at a local chain. */
   NODE_SALE_CHAIN_ID: z.coerce.number().int().positive().default(56),
   /** The Liquidity Vault and the ops address, as shown on the public page; read from the sale when unset. */
@@ -93,6 +98,13 @@ export const ConfigSchema = z.object({
   /** Closed days of full uptime in a row before an operator is listed for others. 0 = listed at once. */
   NODE_LIST_AFTER_DAYS: z.coerce.number().int().min(0).max(30).default(0),
   NODE_OPERATOR_FEE_BPS: z.coerce.number().int().min(0).max(5_000).default(1_000),
+  /**
+   * The Node term: each Node earns its Node reward (the holder's part and any operator's fee) on at most
+   * NODE_TERM_DAYS mining days in a row. Its term starts on the first mining day that begins on or after
+   * NODE_TERM_FROM (unix seconds) on which it earned a Node reward. Unset NODE_TERM_FROM: no term.
+   */
+  NODE_TERM_DAYS: z.coerce.number().int().min(1).max(3_650).default(90),
+  NODE_TERM_FROM: z.coerce.bigint().refine((v) => v > 0n, "unix seconds").optional(),
   /** LongyuNodeMirror on LONGYU: every Node recorded is mirrored there, in the same wallet, by the mirror key. */
   NODE_MIRROR_ADDRESS: address.optional(),
   /** The mirror's minter key (development only; refused in production like the other raw keys). With SIGNER_URL it is the signer's. */
@@ -147,6 +159,12 @@ export const ConfigSchema = z.object({
    * here, and the apps are told where to go. Sessions already running finish and are paid.
    */
   MINING_MOVED_TO: z.string().url().refine((v) => v.startsWith("https://"), "an https address").optional(),
+  /**
+   * The end of mining, for good (unix seconds; a UTC midnight, so the last mining day is the one before
+   * it). From then no session starts, a session still running is cut there, and the days from then on
+   * are settled without miners. Unset: mining has no end.
+   */
+  MINING_SEASON_END: z.coerce.bigint().refine((v) => v > 0n, "unix seconds").optional(),
   /**
    * true: social tasks in the apps (follow LONGYU on X, repost and like its posts, post an invite).
    * Each finished task adds TASK_BOOST_BPS to mining for TASK_BOOST_HOURS, counted on the mining day

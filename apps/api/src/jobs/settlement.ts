@@ -107,6 +107,8 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
   };
 
   // Each session pays the wallet linked when it started; a wallet changed later that day pays forward.
+  // A session earns its share of the day it started on: one still running at the end of mining earns
+  // its share of the last mining day, and the days from the end on have no miners.
   const sessions = (await deps.db.query<{ user_id: string; tier: number; address: string; streak_days: number | null; held: boolean; boost_bps: number; tasks_done: number; chain_checks: number; platform: string | null }>(
     `SELECT m.user_id, u.tier, COALESCE(m.wallet_address, w.address) AS address, s.streak_days, m.chain_checks, d.platform,
             -- An open hold, or a restriction for bad behaviour (restrictions.ts): the session weighs nothing.
@@ -122,8 +124,9 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
      JOIN wallets w ON w.user_id = m.user_id
      LEFT JOIN streaks s ON s.user_id = m.user_id
      LEFT JOIN devices d ON d.id = m.device_id
-     WHERE m.credited_day = $1 AND NOT u.banned`,
-    [day],
+     -- Only sessions started before the end of mining (MINING_SEASON_END) count.
+     WHERE m.credited_day = $1 AND NOT u.banned AND ($2::bigint IS NULL OR m.started_at < $2::bigint)`,
+    [day, deps.config.MINING_SEASON_END ?? null],
   )).rows;
   // Counted after the risk rules, so an invited account they hold today adds nothing.
   const invites = await activeInvites(deps.db, deps, day);
@@ -216,6 +219,7 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
     const w = nodeWallets.get(r.userId);
     if (w) extras.push({ account: w, amount: r.amount });
   }
+  // A bonus for the Nodes left unsold when the Node term ends, once there is one, would join the extras here.
 
   const out = settleDay(ledger, {
     day,

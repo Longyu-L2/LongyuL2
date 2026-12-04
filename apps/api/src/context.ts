@@ -117,6 +117,17 @@ export async function loadUser(q: Queryable, userId: string): Promise<UserRow> {
 export const currentDay = (deps: Deps): bigint =>
   deps.clock.now() < deps.schedule.startTime ? 0n : dayOf(deps.schedule, deps.clock.now());
 
+/** Whether mining has ended for good (MINING_SEASON_END) at `t`, by default now. */
+export const seasonOver = (deps: Pick<Deps, "config" | "clock">, t: bigint = deps.clock.now()): boolean =>
+  deps.config.MINING_SEASON_END !== undefined && t >= deps.config.MINING_SEASON_END;
+
+/** When a session started at `startedAt` ends: 24 hours later, or at the end of mining if that comes first. */
+export function sessionEndOf(deps: Pick<Deps, "config">, startedAt: bigint): bigint {
+  const end = startedAt + 86_400n;
+  const season = deps.config.MINING_SEASON_END;
+  return season !== undefined && season < end ? season : end;
+}
+
 /**
  * The client's exact address. With ORIGIN_SECRET set, every request has already been checked to
  * come through Cloudflare (see app.ts), so Cloudflare's own header is the client; otherwise

@@ -100,6 +100,18 @@ test("answers: questions in four languages find their topic", () => {
     ["when TGE?", "listing"],
     ["什么时候上所", "listing"],
     ["LONG 的价格是多少？", "listing"],
+    // LONG's plan
+    ["what are the tokenomics?", "tokenomics"],
+    ["what's the token allocation?", "tokenomics"],
+    ["is there vesting for the team?", "tokenomics"],
+    ["wasn't the supply 10 billion?", "tokenomics"],
+    ["why 750M now", "tokenomics"],
+    ["when does the mining season end?", "tokenomics"],
+    ["will you burn LONG?", "tokenomics"],
+    ["LONG的代币经济模型是怎样的？", "tokenomics"],
+    ["代币分配", "tokenomics"],
+    ["回购销毁怎么做", "tokenomics"],
+    ["不是100亿吗", "tokenomics"],
     ["any airdrop?", "airdrop"],
     ["有空投吗", "airdrop"],
     ["where is my invite link?", "invite"],
@@ -235,11 +247,11 @@ test("answers: in a group a topic word alone is not a question; in a private cha
 });
 
 test("answers: every command people use has an answer", () => {
-  for (const command of ["mine", "links", "supply", "bridge", "network", "testnet", "gas", "stats", "genesis", "mint", "contracts", "swap", "dev", "wallet", "explorer", "withdraw", "claim", "about", "key", "export", "privatekey"]) {
+  for (const command of ["mine", "links", "supply", "tokenomics", "bridge", "network", "testnet", "gas", "stats", "genesis", "mint", "contracts", "swap", "dev", "wallet", "explorer", "withdraw", "claim", "about", "key", "export", "privatekey"]) {
     assert.ok(COMMAND_TOPICS[command], command);
   }
   const menu = MENU.map((m) => m.command);
-  for (const command of ["links", "mine", "supply", "bridge", "network", "stats", "genesis", "contracts", "swap", "dev", "testnet", "gas", "explorer", "wallet", "key", "faq", "help"]) {
+  for (const command of ["links", "mine", "supply", "tokenomics", "bridge", "network", "stats", "genesis", "contracts", "swap", "dev", "testnet", "gas", "explorer", "wallet", "key", "faq", "help"]) {
     assert.ok(menu.includes(command), `menu: ${command}`);
     if (command !== "help") assert.ok(PAGES.help.includes(`/${command}`), `help lists /${command}`);
   }
@@ -249,15 +261,20 @@ test("answers: every command people use has an answer", () => {
 test("texts: in both languages, none says what it must not", () => {
   for (const text of everything()) {
     assert.doesNotMatch(text, /op\s*bnb|optimism|op[ -]stack/i, text);
-    assert.doesNotMatch(text, /7 days|seven days|7\s*天|七天|一周/i, text);
+    // A withdrawal never takes "7 days"; the one 7 days is the notice before TGE.
+    assert.doesNotMatch(text.replace(/at least 7 days in advance|至少提前 7 天/g, ""), /7 days|seven days|7\s*天|七天|一周/i, text);
+    assert.doesNotMatch(text, /[—]|\b(revolutionary|massive)\b/i, text);
     // ("moon" alone is a picture in the human check.)
     assert.doesNotMatch(text, /guarantee|to the moon|mooning|100x|profit|price (will|to)|go(es)? up|max(imum)? supply|allocation/i, text);
     assert.doesNotMatch(text, /保证|稳赚|暴涨|翻倍|百倍|涨价|会涨|(价格|币价)(会|将)|收益率|回报|最大供应|供应上限|总量上限|分配|配额|私募|预售/, text);
   }
   // Boosts only ever come up to say there are none.
   for (const text of everything().filter((t) => /boost|加速/i.test(t))) assert.match(text, /no paid boosts|没有付费加速/, text);
-  // Supply answers never give a figure beyond what has been mined, nor a date.
-  for (const lang of LANGS) assert.doesNotMatch(LIVE[lang].supply, /TGE|20\d\d|上限/, lang);
+  // Supply answers give what has been mined and the fixed total, never a date; the plan is /tokenomics.
+  for (const lang of LANGS) {
+    assert.doesNotMatch(LIVE[lang].supply, /20\d\d|上限/, lang);
+    assert.match(LIVE[lang].supply, /750,000,000[\s\S]*\/tokenomics/, lang);
+  }
 });
 
 test("texts: the facts", () => {
@@ -302,8 +319,45 @@ test("texts: the facts", () => {
   assert.match(en.dev, /`forge verify-contract <address> <path:Name> --verifier blockscout --verifier-url https:\/\/explorer\.longyu\.network\/api --chain-id 668800`/);
   assert.match(en.dev, /0\.8\.28[\s\S]*cancun/);
   assert.match(en.audit, /reviewed in-house; we don't claim an outside audit/);
-  assert.match(LIVE.en.supply, /^LONG mined so far: \{amount\} LONG\.\n\nLONG is created only by mining: every LONG that exists today was mined\. It is in its mining phase and can't be traded or moved yet\. The full token plan will be shared before it can be traded\.$/);
+  assert.match(LIVE.en.supply, /^LONG mined so far: \{amount\} LONG\.\n\nLONG's total supply is fixed at 750,000,000, and 60% of it goes to miners and Node runners: LONG that is never mined or earned is never created\. LONG can't be moved or traded until TGE\. The full plan: \/tokenomics$/);
   assert.match(LIVE.zh.supply, /^目前已经挖出的 LONG：\{amount\} LONG。/);
+});
+
+test("texts: LONG's plan, as published, in both languages", () => {
+  for (const lang of LANGS) {
+    const a = ANSWERS[lang];
+    // The total, and each part with its share, its amount and its schedule.
+    for (const fact of [
+      /750,000,000/,
+      /60%/,
+      /40%(?:, |，)300,000,000 LONG/,
+      /20%(?:, |，)150,000,000 LONG/,
+      /15%(?:, |，)112,500,000 LONG(?:, |，)(locked 6 months|锁定 6 个月)[\s\S]{0,30}24 /,
+      /10%(?:, |，)75,000,000 LONG(?:, |，)(in the DEX pools at TGE|TGE 时放入 DEX 资金池)/,
+      /10%(?:, |，)75,000,000 LONG(?:, |，)(75% at TGE and 25% one month later|TGE 时释放 75%，一个月后释放 25%)/,
+      /5%(?:, |，)37,500,000 LONG(?:, |，)(locked 12 months|锁定 12 个月)[\s\S]{0,30}24 /,
+      lang === "en" ? /4 Dec 2026 to 4 Mar 2027/ : /2026 年 12 月 4 日持续到 2027 年 3 月 4 日/,
+      lang === "en" ? /between late December 2026 and March 2027, announced at least 7 days in advance/ : /2026 年 12 月下旬到 2027 年 3 月之间，至少提前 7 天公布/,
+      /1:1/,
+      /https:\/\/longyu\.network\/tokenomics/,
+    ]) {
+      assert.match(a.tokenomics, fact, `${lang}: ${fact}`);
+    }
+    // The parts add up to the total.
+    const parts = [...a.tokenomics.matchAll(/(\d{2},\d{3},\d{3}|\d{3},\d{3},\d{3}) LONG/g)].map((m) => Number(m[1]!.replaceAll(",", "")));
+    assert.equal(parts.reduce((x, y) => x + y, 0), 750_000_000, lang);
+    // Nodes: 90 days, up to 45,000 LONG, the bonus up to 90,000 LONG in all, and the rest burned.
+    assert.match(a.nodes, lang === "en" ? /for 90 days: up to 45,000 LONG per Node/ : /为期 90 天：每个节点最多 45,000 LONG/);
+    assert.match(a.nodes, lang === "en" ? /up to 90,000 LONG per Node in all\. What's left is burned\./ : /每个节点总共最多 90,000 LONG。剩下的全部销毁。/);
+    assert.match(a.mining, lang === "en" ? /4 Dec 2026 to 4 Mar 2027/ : /2026 年 12 月 4 日持续到 2027 年 3 月 4 日/);
+    assert.match(a.listing, lang === "en" ? /^TGE is planned between late December 2026 and March 2027/ : /^TGE 计划在 2026 年 12 月下旬到 2027 年 3 月之间/);
+    assert.match(a.airdrop, lang === "en" ? /^There is no airdrop\./ : /^没有空投。/);
+  }
+  // The old figure is gone everywhere.
+  for (const text of everything()) assert.doesNotMatch(text, /10 billion|10,000,000,000|\b10 ?B\b|100\s*亿|1 billion|1 B LONG|10\s*亿/, text);
+  assert.match(PAGES.faq, /750,000,000[\s\S]*\/tokenomics/);
+  assert.match(PAGES.faq, /4 Dec 2026 to 4 Mar 2027/);
+  assert.match(PAGES.faq, /between late December 2026 and March 2027/);
 });
 
 test("texts: durations", () => {

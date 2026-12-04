@@ -128,6 +128,8 @@ const CONTACTS = {
   "landing.html": ["L2_RPC_URL"],
   // It hands the network to a wallet and copies text: nothing leaves the page.
   "developers.html": [],
+  // Text and tables only.
+  "tokenomics.html": [],
 };
 
 // As a page's policy has it before the build narrows it.
@@ -364,7 +366,7 @@ export function landingPage(html, settings, page = "landing.html", profile = PRO
 }
 
 /** The blog's sources (src/blog/) and the names they are built as (BLOG_FILES in server.mjs). */
-export const BLOG_PAGES = { "index.html": "blog.html", "mainnet-is-live.html": "blog-mainnet-is-live.html", "building-on-longyu.html": "blog-building-on-longyu.html", "running-a-longyu-node.html": "blog-running-a-longyu-node.html", "getting-started-on-longyu.html": "blog-getting-started-on-longyu.html", "lower-fees-than-bsc.html": "blog-lower-fees-than-bsc.html", "rss.xml": "blog-rss.xml" };
+export const BLOG_PAGES = { "index.html": "blog.html", "mainnet-is-live.html": "blog-mainnet-is-live.html", "building-on-longyu.html": "blog-building-on-longyu.html", "running-a-longyu-node.html": "blog-running-a-longyu-node.html", "getting-started-on-longyu.html": "blog-getting-started-on-longyu.html", "lower-fees-than-bsc.html": "blog-lower-fees-than-bsc.html", "long-tokenomics.html": "blog-long-tokenomics.html", "rss.xml": "blog-rss.xml" };
 
 /**
  * The blog's pages and feed with the build's addresses written in, the landing page's and BLOG_URL,
@@ -432,6 +434,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     pages.push(["landing.html", publishedPage("landing.html", landing, settings, profile)]);
     const developers = landingPage(readFileSync("src/developers.html", "utf8"), landingSettings, "developers.html", profile);
     pages.push(["developers.html", publishedPage("developers.html", developers, settings, profile)]);
+    // LONG's supply plan: mainnet only, testnet tokens have none.
+    if (profile.network === "mainnet") {
+      const tokenomics = landingPage(readFileSync("src/tokenomics.html", "utf8"), landingSettings, "tokenomics.html", profile);
+      pages.push(["tokenomics.html", publishedPage("tokenomics.html", tokenomics, settings, profile)]);
+    }
   }
   const blog = profile.network === "mainnet" && landing !== null && env("BLOG_URL").trim()
     ? blogPages((source) => readFileSync(`src/blog/${source}`, "utf8"), landingSettings, env("BLOG_URL"), profile)
@@ -449,6 +456,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       ...(made.includes("genesis.html") ? { genesis: "src/genesis.ts" } : {}),
       safe: "src/safe.ts",
       ...(landing === null ? {} : { landing: "src/landing.ts", developers: "src/developers.ts" }),
+      ...(landing !== null && profile.network === "mainnet" ? { tokenomics: "src/tokenomics.ts" } : {}),
     },
     bundle: true,
     minify: true,

@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { getAddress, recoverMessageAddress, type Address, type Hex } from "viem";
-import { assertCountryAllowed, authenticate, clientIp, currentDay, loadUser, type Deps, type UserRow } from "../context.ts";
+import { assertCountryAllowed, authenticate, clientIp, currentDay, loadUser, seasonOver, type Deps, type UserRow } from "../context.ts";
 import type { Queryable } from "../db/index.ts";
 import { HttpError, badRequest, conflict, forbidden, isUniqueViolation, notFound, toBig, tooMany, unauthorized, uuid } from "../lib/util.ts";
 import { isRestricted } from "../restrictions.ts";
@@ -17,7 +17,7 @@ import { presignGet } from "../lib/presign.ts";
 import { BSC_USD, signNodePass, type SaleSeason, type SaleSnapshot } from "../services/node-chain.ts";
 import {
   candidates, currentRun, dayOfSlot, firstSlotOf, licencesOn, listedOf, nodeRewardsTotal, operatorDayOf, operatorRewardsOf, ownerRewardsByToken,
-  ownerRewardsOf, runningNow, serverLoad, setRun, slotAt, slotStart, slotsCounted, slotsPerDay, stopServer, uptime7d,
+  ownerRewardsOf, runningNow, serverLoad, setRun, slotAt, slotStart, slotsCounted, slotsPerDay, stopServer, termOf, termStarts, uptime7d,
 } from "../nodes.ts";
 import { loadDevice } from "./device-wallet.ts";
 import { adminName } from "./public-admin.ts";
@@ -102,6 +102,37 @@ export const clearNodeCache = (deps: Deps): void => {
   operatorLists.delete(deps);
 };
 
+/** NODE_SEASON_FOLDS as from -> into, only where both seasons are on the sale. */
+function foldsOf(deps: Deps, seasons: SaleSeason[]): Map<number, number> {
+  const ids = new Set(seasons.map((s) => s.id));
+  const pairs = deps.config.NODE_SEASON_FOLDS ? deps.config.NODE_SEASON_FOLDS.split(",").map((p) => p.split(":").map(Number) as [number, number]) : [];
+  return new Map(pairs.filter(([from, into]) => from < into && ids.has(from) && ids.has(into)));
+}
+
+/**
+ * The seasons as people see them: a season replaced to lower its price is left out, and the one that
+ * carries it on takes its sold Nodes and its old price (fullPriceUsd). `n` is the season's number in
+ * that list; `id` stays the season on the sale, the one a purchase names.
+ */
+export function shownSeasons(deps: Deps, seasons: SaleSeason[]): { season: SaleSeason; n: number; fullPriceUsd: bigint | null }[] {
+  const folds = foldsOf(deps, seasons);
+  const byId = new Map(seasons.map((s) => [s.id, s]));
+  const shown = [...seasons].sort((a, b) => a.id - b.id).filter((s) => !folds.has(s.id)).map((s) => {
+    const before = [...folds].filter(([, into]) => into === s.id).map(([from]) => byId.get(from)!);
+    const sold = before.reduce((n, b) => n + b.sold, 0);
+    const full = before.reduce<bigint | null>((p, b) => (b.priceUsd > s.priceUsd && (p === null || b.priceUsd > p) ? b.priceUsd : p), null);
+    return { season: { ...s, cap: s.cap + sold, sold: s.sold + sold }, fullPriceUsd: full };
+  });
+  return shown.map((x, i) => ({ ...x, n: i + 1 }));
+}
+
+/** A season's number as people see it (a Node bought in a replacement season shows the season it carries on). */
+function seasonNumber(deps: Deps, snap: SaleSnapshot | null, id: number): number {
+  if (!snap) return id;
+  const target = foldsOf(deps, snap.seasons).get(id) ?? id;
+  return shownSeasons(deps, snap.seasons).find((x) => x.season.id === target)?.n ?? id;
+}
+
 const seasonOpen = (s: SaleSeason, now: bigint, paused: boolean): boolean => !paused && s.start <= now && now < s.end && s.sold < s.cap;
 
 /** Whether passes can be given at all: Nodes on, the sale and the pass key configured. */
@@ -121,7 +152,11 @@ async function publicStats(deps: Deps) {
             (SELECT count(*) FROM nodes WHERE status = 'active' AND (last_proof_at > $1 OR last_seen > $1))::bigint AS online`,
     [now - ONLINE_SECONDS],
   )).rows[0]!;
-  const rewards = { rewardsTotal: (await nodeRewardsTotal(deps.db)).toString(), rewardPool: c.NODE_REWARD_POOL.toString() };
+  const rewards = {
+    rewardsTotal: (await nodeRewardsTotal(deps.db)).toString(), rewardPool: c.NODE_REWARD_POOL.toString(),
+    // The Node term: days of Node rewards each Node gets, from `from` (unix seconds) on; null without one.
+    nodeTerm: c.NODE_TERM_FROM === undefined ? null : { days: c.NODE_TERM_DAYS, from: Number(c.NODE_TERM_FROM) },
+  };
   if (!c.NODES_ENABLED) {
     return { enabled: false, sale: null, seasons: [], free: { cap: 0, claimed: 0 }, licences: 0, online: 0, vault: null, ops: null, ...rewards };
   }
@@ -135,8 +170,9 @@ async function publicStats(deps: Deps) {
           mirror: c.NODE_MIRROR_ADDRESS ? getAddress(c.NODE_MIRROR_ADDRESS) : null,
         }
       : null,
-    seasons: (snap?.seasons ?? []).map((s) => ({
-      id: s.id, start: Number(s.start), end: Number(s.end), cap: s.cap, sold: s.sold, priceUsd: s.priceUsd.toString(), open: seasonOpen(s, now, snap!.paused),
+    seasons: (snap ? shownSeasons(deps, snap.seasons) : []).map(({ season: s, n, fullPriceUsd }) => ({
+      id: s.id, n, start: Number(s.start), end: Number(s.end), cap: s.cap, sold: s.sold, priceUsd: s.priceUsd.toString(),
+      fullPriceUsd: fullPriceUsd?.toString() ?? null, open: seasonOpen(s, now, snap!.paused),
     })),
     free: { cap: snap?.freeCap ?? c.NODE_FREE_COUNT, claimed: snap?.freeClaimed ?? count(db.free) },
     licences: snap?.totalSupply ?? count(db.licences),
@@ -394,7 +430,7 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
     const addresses = nodes.map((n) => n.address);
     const tokens = licences.map((l) => toBig(l.token_id));
     const day = currentDay(deps);
-    const [uptime, load, listed, runs, today, totals] = await Promise.all([
+    const [uptime, load, listed, runs, today, totals, terms] = await Promise.all([
       uptimeToday(deps, addresses),
       serverLoad(deps.db, addresses),
       listedOf(deps.db, deps, nodes.filter((n) => n.hosting).map((n) => n.address)),
@@ -407,6 +443,7 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
         : new Map<bigint, { server: string; mode: "own" | "operator"; hosting_name: string | null }>(),
       licencesOn(deps.db, deps, tokens, day),
       ownerRewardsByToken(deps.db, user.id, tokens),
+      termStarts(deps.db, deps, tokens, day),
     ]);
     const figures = [...today.byToken.values()];
     return {
@@ -420,11 +457,13 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
         const run = runs.get(tokenId);
         const f = today.byToken.get(tokenId);
         return {
-          tokenId: Number(tokenId), season: l.season, kind: l.kind, txHash: l.tx_hash, mirrorTxHash: l.mirror_tx,
+          tokenId: Number(tokenId), season: seasonNumber(deps, snap, l.season), kind: l.kind, txHash: l.tx_hash, mirrorTxHash: l.mirror_tx,
           runBy: run ? { mode: run.mode, server: run.server, operatorName: run.mode === "operator" ? run.hosting_name : null } : null,
           uptimeToday: ratio(f?.slotsUp ?? 0, today.counted),
           // today: what its uptime so far gives the account today; total: the days already settled.
           rewards: { today: (f?.ownerReward ?? 0n).toString(), total: (totals.get(tokenId) ?? 0n).toString() },
+          // Its Node term: the day it started, the end of its last day (unix seconds), the days left with today.
+          term: termOf(deps, terms.get(tokenId) ?? null, day, (f?.reward ?? 0n) > 0n),
         };
       }),
       nodes: nodes.map((n) => ({
@@ -434,8 +473,9 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
         // JSONB comes back parsed; a string only from a driver that leaves it as text.
         listed: listed.has(n.address), sync: typeof n.sync === "string" ? JSON.parse(n.sync) : (n.sync ?? null),
       })),
-      // Double mining is one for the account, however many of its Nodes are up: the best of them.
-      boostTodayBps: deps.config.NODES_ENABLED ? figures.reduce((m, f) => Math.max(m, f.boostBps), 0) : 0,
+      // Double mining is one for the account, however many of its Nodes are up: the best of them. It
+      // ends with mining.
+      boostTodayBps: deps.config.NODES_ENABLED && !seasonOver(deps) ? figures.reduce((m, f) => Math.max(m, f.boostBps), 0) : 0,
       rewards: { today: figures.reduce((s, f) => s + f.ownerReward, 0n).toString(), total: (await ownerRewardsOf(deps.db, user.id)).toString() },
       operatorRewards: { today: (await operatorDayOf(deps.db, deps, user.id, day)).toString(), total: (await operatorRewardsOf(deps.db, user.id)).toString() },
     };
@@ -775,7 +815,7 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
       }
     }
     return row.status === "active" && row.token_id !== null
-      ? { status: row.status, licence: { tokenId: Number(row.token_id), season: row.season ?? 0 }, hosted }
+      ? { status: row.status, licence: { tokenId: Number(row.token_id), season: row.season === null ? 0 : seasonNumber(deps, snapshots.get(deps)?.value ?? null, row.season) }, hosted }
       : { status: row.status, hosted };
   });
 
@@ -1000,6 +1040,31 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
               (SELECT count(*) FROM nodes WHERE status = 'active' AND (last_proof_at > $1 OR last_seen > $1))::bigint AS online`,
       [now - ONLINE_SECONDS],
     )).rows[0]!;
+    // Where each Node stands: set up on a server or not, and whether that server proves, only says hello,
+    // or is silent (the same window as "online").
+    const r = (await deps.db.query<Record<string, bigint>>(
+      `SELECT count(*)::bigint AS total,
+              count(*) FILTER (WHERE l.kind = 'paid')::bigint AS paid,
+              count(r.token_id)::bigint AS set_up,
+              count(*) FILTER (WHERE r.token_id IS NULL)::bigint AS not_set_up,
+              count(*) FILTER (WHERE r.token_id IS NULL AND l.kind = 'paid')::bigint AS paid_not_set_up,
+              count(*) FILTER (WHERE r.mode = 'own')::bigint AS own,
+              count(*) FILTER (WHERE r.mode = 'operator')::bigint AS operator,
+              count(*) FILTER (WHERE r.token_id IS NOT NULL AND n.last_proof_at > $1)::bigint AS proving,
+              count(*) FILTER (WHERE r.token_id IS NOT NULL AND NOT COALESCE(n.last_proof_at > $1, false) AND n.last_seen > $1)::bigint AS hello_only,
+              count(*) FILTER (WHERE r.token_id IS NOT NULL AND NOT COALESCE(n.last_proof_at > $1, false) AND NOT COALESCE(n.last_seen > $1, false))::bigint AS silent
+       FROM node_licenses l
+       LEFT JOIN node_runs r ON r.token_id = l.token_id AND r.to_slot IS NULL
+       LEFT JOIN nodes n ON n.address = r.server`,
+      [now - ONLINE_SECONDS],
+    )).rows[0]!;
+    const s = (await deps.db.query<Record<string, bigint>>(
+      `SELECT count(*) FILTER (WHERE last_proof_at > $1)::bigint AS proving,
+              count(*) FILTER (WHERE NOT COALESCE(last_proof_at > $1, false) AND last_seen > $1)::bigint AS hello_only,
+              count(*) FILTER (WHERE NOT COALESCE(last_proof_at > $1, false) AND NOT COALESCE(last_seen > $1, false))::bigint AS silent
+       FROM nodes WHERE status = 'active'`,
+      [now - ONLINE_SECONDS],
+    )).rows[0]!;
     const snap = deps.config.NODES_ENABLED ? await saleNow(deps) : null;
     const batches = (await deps.db.query<{
       id: string; status: "pending" | "approved"; requested_by: string; approved_by: string | null; created_at: bigint; free_count: number; discount_count: number;
@@ -1008,6 +1073,11 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
       licences: count(t.licences),
       free: { cap: snap?.freeCap ?? deps.config.NODE_FREE_COUNT, claimed: count(t.free) },
       nodes: { active: count(t.active), pending: count(t.pending), online: count(t.online) },
+      runs: {
+        total: count(r.total), paid: count(r.paid), setUp: count(r.set_up), notSetUp: count(r.not_set_up), paidNotSetUp: count(r.paid_not_set_up),
+        own: count(r.own), operator: count(r.operator), proving: count(r.proving), helloOnly: count(r.hello_only), silent: count(r.silent),
+      },
+      servers: { proving: count(s.proving), helloOnly: count(s.hello_only), silent: count(s.silent) },
       allocations: batches.map((b) => ({
         id: b.id, status: b.status, requestedBy: b.requested_by, approvedBy: b.approved_by, createdAt: Number(b.created_at), free: b.free_count, discount: b.discount_count,
       })),

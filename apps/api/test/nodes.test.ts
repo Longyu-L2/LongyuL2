@@ -41,7 +41,7 @@ test("nodes: off by default, everything says so and nothing is given", async () 
   try {
     const stats = await call(env, "GET", "/v1/nodes/stats");
     assert.deepEqual(stats.json, {
-      enabled: false, sale: null, seasons: [], free: { cap: 0, claimed: 0 }, licences: 0, online: 0, vault: null, ops: null, rewardsTotal: "0", rewardPool: POOL,
+      enabled: false, sale: null, seasons: [], free: { cap: 0, claimed: 0 }, licences: 0, online: 0, vault: null, ops: null, rewardsTotal: "0", rewardPool: POOL, nodeTerm: null,
     });
     const u = await readyUser(env, "a");
     const r = await mine(env, u);
@@ -85,6 +85,23 @@ test("nodes: settings are checked when Nodes are on", async () => {
   assert.throws(() => loadConfig({ ...base, SIGNER_URL: "http://signer.railway.internal:8080", SIGNER_TOKEN: "t".repeat(40), NODE_MIRROR_KEY: key }), /SIGNER_URL replaces/);
 });
 
+test("nodes: a season replaced at a lower price shows as the season it carries on", async () => {
+  const { env, chain } = await nodesEnv({ NODE_SEASON_FOLDS: "1:2" });
+  try {
+    // Season 1 ended early after 58 Nodes; season 2 sells the rest at 15% off until the same end.
+    chain.addSeason({ start: START - DAY, end: START, cap: 58, sold: 58, priceUsd: 15n * USDT });
+    chain.addSeason({ start: START, end: START + 3n * DAY, cap: 942, sold: 10, priceUsd: 1275n * USDT / 100n });
+    chain.addSeason({ start: START + 3n * DAY, end: START + 10n * DAY, cap: 1_500, priceUsd: 19n * USDT });
+    const seasons = (await call<{ seasons: Record<string, unknown>[] }>(env, "GET", "/v1/nodes/stats")).json.seasons;
+    assert.deepEqual(seasons.map((s) => [s.id, s.n, s.cap, s.sold, s.priceUsd, s.fullPriceUsd]), [
+      [2, 1, 1_000, 68, (1275n * USDT / 100n).toString(), (15n * USDT).toString()],
+      [3, 2, 1_500, 0, (19n * USDT).toString(), null],
+    ]);
+  } finally {
+    await env.close();
+  }
+});
+
 test("nodes: the public figures, read from the sale on BSC", async () => {
   const { env, chain } = await nodesEnv({ NODE_MIRROR_ADDRESS: NODE_MIRROR });
   try {
@@ -97,9 +114,9 @@ test("nodes: the public figures, read from the sale on BSC", async () => {
       enabled: true,
       sale: { address: NODE_SALE, licence: NODE_LICENCE, chainId: 56, usdt: "0x55d398326f99059fF775485246999027B3197955", mirror: NODE_MIRROR },
       seasons: [
-        { id: 1, start: Number(START - DAY), end: Number(START + 30n * DAY), cap: 1_000, sold: 12, priceUsd: (15n * USDT).toString(), open: true },
-        { id: 2, start: Number(START + 40n * DAY), end: Number(START + 80n * DAY), cap: 1_500, sold: 0, priceUsd: (19n * USDT).toString(), open: false },
-        { id: 3, start: Number(START + 80n * DAY), end: Number(START + 120n * DAY), cap: 1_500, sold: 0, priceUsd: (25n * USDT).toString(), open: false },
+        { id: 1, n: 1, start: Number(START - DAY), end: Number(START + 30n * DAY), cap: 1_000, sold: 12, priceUsd: (15n * USDT).toString(), fullPriceUsd: null, open: true },
+        { id: 2, n: 2, start: Number(START + 40n * DAY), end: Number(START + 80n * DAY), cap: 1_500, sold: 0, priceUsd: (19n * USDT).toString(), fullPriceUsd: null, open: false },
+        { id: 3, n: 3, start: Number(START + 80n * DAY), end: Number(START + 120n * DAY), cap: 1_500, sold: 0, priceUsd: (25n * USDT).toString(), fullPriceUsd: null, open: false },
       ],
       free: { cap: 200, claimed: 3 },
       licences: 15,
@@ -108,6 +125,7 @@ test("nodes: the public figures, read from the sale on BSC", async () => {
       ops: { address: NODE_OPS },
       rewardsTotal: "0",
       rewardPool: POOL,
+      nodeTerm: null,
     });
     // A season ended early has its cap cut to what it sold: it is no longer open.
     chain.snapshot.seasons[0]!.cap = 12;
@@ -312,6 +330,8 @@ test("lists: one admin submits the free and discount lists, another approves; on
     const overview = await call<Record<string, unknown>>(env, "GET", "/v1/admin/nodes", undefined, admin("bob"));
     assert.deepEqual(overview.json, {
       licences: 0, free: { cap: 200, claimed: 0 }, nodes: { active: 0, pending: 0, online: 0 },
+      runs: { total: 0, paid: 0, setUp: 0, notSetUp: 0, paidNotSetUp: 0, own: 0, operator: 0, proving: 0, helloOnly: 0, silent: 0 },
+      servers: { proving: 0, helloOnly: 0, silent: 0 },
       allocations: [{ id: made.json.id, status: "approved", requestedBy: "alice", approvedBy: "bob", createdAt: Number(env.clock.now()), free: 1, discount: 1 }],
       rewardsTotal: "0", rewardPool: POOL,
     });

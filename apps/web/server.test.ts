@@ -223,6 +223,8 @@ test("the landing page has names of its own, which serve it and nothing of the p
     "landing.html": '<!doctype html><title>landing</title><link rel="preload" href="./Inter-SemiBold.woff2" as="font" /><style>@font-face { src: url("./Inter-SemiBold.woff2") format("woff2"); } .x { background: url("./other.png"); }</style><img src="./lockup.svg" /><a href="./">home</a><script type="module" src="./landing.js"></script>',
     "developers.html": '<!doctype html><title>developers</title><img src="./lockup.svg" /><a href="./">home</a><a href="./developers">here</a><script type="module" src="./developers.js"></script>',
     "developers.js": "console.log('developers');".repeat(200),
+    "tokenomics.html": '<!doctype html><title>tokenomics</title><img src="./lockup.svg" /><a href="./tokenomics">here</a><script type="module" src="./tokenomics.js"></script>',
+    "tokenomics.js": "console.log('tokenomics');".repeat(200),
     "landing.js": "console.log('landing');".repeat(200), "lockup.svg": '<svg xmlns="http://www.w3.org/2000/svg"><title>lockup</title></svg>', "share.png": "png bytes ".repeat(100), "card-claim.png": "png", "card-bridge.png": "png", "card-swap.png": "png", "card-scan.png": "png", "card-explorer.png": "png", "card-genesis.png": "png",
     "Inter-Regular.woff2": "regular ".repeat(100), "Inter-SemiBold.woff2": "semibold ".repeat(100), "Sora-SemiBold.woff2": "sora ".repeat(100), "JetBrainsMono-Medium.woff2": "mono ".repeat(100),
     "OFL.txt": "SIL OPEN FONT LICENSE Version 1.1",
@@ -270,6 +272,12 @@ test("the landing page has names of its own, which serve it and nothing of the p
   assert.equal((await ask("longyu.network", "/developers.html")).body, guide.body);
   assert.equal((await ask("longyu.network", "/developers.js", "br")).encoding, "br");
   for (const near of ["/developers/", "/Developers", "/developer"]) assert.equal((await ask("longyu.network", near)).status, 404, near);
+
+  // LONG's supply plan, on mainnet's landing names: a path of its own too.
+  const plan = await ask("longyu.network", "/tokenomics");
+  assert.deepEqual([plan.status, plan.type], [200, "text/html; charset=utf-8"]);
+  assert.ok(plan.body.includes("<title>tokenomics</title>") && plan.body.includes('src="./tokenomics.js?v='));
+  assert.equal((await ask("longyu.network", "/tokenomics/")).status, 404);
 
   const pinned = await ask("longyu.network", `/Inter-SemiBold.woff2?v=${font}`, "gzip, deflate, br");
   assert.deepEqual([pinned.status, pinned.type, pinned.encoding, pinned.cache], [200, "font/woff2", undefined, "public, max-age=31536000, immutable"]);
@@ -527,6 +535,7 @@ test("the blog has names of its own: its index, its posts by name, its feed and 
     "blog-cover-getting-started-on-longyu.png": "png ".repeat(100),
     "blog-lower-fees-than-bsc.html": '<!doctype html><title>fifth</title><link rel="stylesheet" href="./blog.css" />',
     "blog-cover-lower-fees-than-bsc.png": "png ".repeat(100),
+    "blog-long-tokenomics.html": '<!doctype html><title>sixth</title><link rel="stylesheet" href="./blog.css" />',
   };
   const read = (name: string) => Buffer.from(blogBuilt[name]!);
 
@@ -563,6 +572,7 @@ test("the blog has names of its own: its index, its posts by name, its feed and 
   assert.match((await ask("blog.longyu.network", "/running-a-longyu-node")).body, /<title>third<\/title>/);
   assert.match((await ask("blog.longyu.network", "/getting-started-on-longyu")).body, /<title>fourth<\/title>/);
   assert.match((await ask("blog.longyu.network", "/lower-fees-than-bsc")).body, /<title>fifth<\/title>/);
+  assert.match((await ask("blog.longyu.network", "/long-tokenomics")).body, /<title>sixth<\/title>/);
   const feed = await ask("blog.longyu.network", "/rss.xml");
   assert.deepEqual([feed.status, feed.type], [200, "application/rss+xml; charset=utf-8"]);
   for (const path of ["/blog.css", "/blog-cover-mainnet-is-live.png", "/blog-cover-getting-started-on-longyu.png", "/blog-cover-lower-fees-than-bsc.png", "/Sora-SemiBold.woff2", "/lockup.svg", "/favicon.svg"]) {

@@ -2,7 +2,7 @@
 import { getAddress, type Hex } from "viem";
 import type { RootInfo } from "../services/chain.ts";
 import { hashJson, type Address } from "@longyu/reward-engine";
-import type { Deps } from "../context.ts";
+import { seasonOver, type Deps } from "../context.ts";
 import { TxError, type DistributorEvent } from "../services/chain.ts";
 import { toBig } from "../lib/util.ts";
 import { clearRootCache } from "../modules/mining.ts";
@@ -374,9 +374,11 @@ const WEB_PUSH_BATCH = 20;
  * push token and each browser that subscribed (the Android app reminds itself, see
  * apps/mobile/src/lib/reminders.ts). A session is marked reminded before anything is sent, so a run
  * that stops halfway may miss some but never reminds anyone twice. Returns the sessions reminded.
+ * Once mining has ended (MINING_SEASON_END) there is no next session to start, so none is sent.
  */
 export async function sendReminders(deps: Deps): Promise<number> {
   const now = deps.clock.now();
+  if (seasonOver(deps, now)) return 0;
   const browsers = deps.webPush ? "OR EXISTS (SELECT 1 FROM web_push_subscriptions w WHERE w.user_id = m.user_id)" : "";
   const due = (await deps.db.query<{ user_id: string; credited_day: bigint }>(
     `SELECT m.user_id, m.credited_day FROM mining_sessions m

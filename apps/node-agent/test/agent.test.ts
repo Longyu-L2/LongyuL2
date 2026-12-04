@@ -197,6 +197,12 @@ test("the server's clock is off: a warning, and requests carry the API's time", 
   assert.equal(log.lines.filter((l) => /clock is/.test(l.text)).length, 1);
 });
 
+test("a server far behind is pointed to the snapshot", async (t) => {
+  const { agent, log } = await setup(t, { rpc: { behindSeconds: 3 * 86_400 } });
+  assert.equal(await agent.slot(), "syncing");
+  assert.match(log.lines.at(-1)!.text, /3 days behind\. That is far behind: start again from the latest snapshot with {2}sh chain\/node\/resync\.sh {2}\(Windows: resync\.ps1\)/);
+});
+
 test("a server still syncing asks for no challenge", async (t) => {
   const { agent, api, log } = await setup(t, { rpc: { behindSeconds: Math.max(IN_SYNC_SECONDS + 1, 3 * 3600) } });
   assert.equal(await agent.slot(), "syncing");

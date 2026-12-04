@@ -123,6 +123,17 @@ const RULES: TopicRule[] = [
     asked: [/\bairdrops?\b/i, /空投/],
   },
   {
+    // LONG's published plan: the split, the vesting, the burns, the old 10 billion figure. Before the
+    // listing and the live supply: "what is the total supply?" still gets the number mined so far.
+    topic: "tokenomics",
+    always: [
+      /\btoken ?omics\b|\b(token )?allocations?\b|\bvesting\b|\bunlock schedule\b|\bteam (tokens?|share)\b|\bbuy ?backs?\b|\b750,?000,?000\b|\b750 ?m(illion)?\b|\b(10|ten) ?b(illion)?\b/i,
+      /代币经济|经济模型|代币模型|代币分配|分配比例|团队份额|锁仓|解锁计划|回购|销毁|7\.5\s*亿|100\s*亿/,
+      /\btokenomik\b/i,
+    ],
+    asked: [/\b(burn|burns|burned|burning|treasury|community sale|mining season)\b/i, /国库|社区销售|挖矿季/],
+  },
+  {
     topic: "listing",
     always: [
       /\b(tge|listing|listed on|price of long|long price|token price|when (will|does|can) (long|the token) (be )?(list|listed|trade|traded|launch))\b/i,
@@ -295,6 +306,7 @@ export const COMMAND_TOPICS: Record<string, Topic> = {
   mining: "mining",
   claim: "mining",
   supply: "supply",
+  tokenomics: "tokenomics",
   stats: "stats",
   genesis: "genesis",
   mint: "genesis",

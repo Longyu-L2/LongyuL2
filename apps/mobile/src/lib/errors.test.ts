@@ -15,7 +15,7 @@ test("every known error code has wording of its own", () => {
     storage_unavailable: "storageBlocked", device_required: "needsDevice",
     invalid_key: "invalidKey", different_wallet: "differentWallet", wallet_in_use: "walletInUse", wallet_required: "walletRequired",
     siwe_invalid: "walletLinkFailed", signature_invalid: "walletLinkFailed",
-    session_not_available: "sessionNotAvailable", nothing_to_claim: "nothingToClaim",
+    session_not_available: "sessionNotAvailable", mining_season_over: "miningSeasonOver", nothing_to_claim: "nothingToClaim",
     no_wallet_key: "noKeyHere", insufficient_funds: "payLowBalance", fee_too_high: "payFeeHigh", pay_refused: "payRefused",
     wrong_chain: "payChainDown", rpc_failed: "payChainDown", tx_pending: "txPending",
     verification_unavailable: "verifyNotOpen", appeal_open: "appealOpen",

@@ -49,6 +49,11 @@ export interface ChallengerDeps {
   /** A match from the LONGYU RPC counts as checked (testnet only: the RPC is the sequencer's). */
   fallbackConfirms?: boolean;
   /**
+   * Also delete a root the LONGYU RPC confirms but this node cannot check in time (the old rule). Off by
+   * default: then such a root is a critical alert, not a deletion.
+   */
+  deleteRpcMatched?: boolean;
+  /**
    * A root waits this long for this node before that is a warning. A root posted moments ago is
    * normally ahead of the node until the node reads the batch for it, which takes seconds.
    */
@@ -166,10 +171,17 @@ export async function checkOutputs(d: ChallengerDeps): Promise<Check> {
         else waiting++;
         continue;
       }
+      d.log("unchecked_state_root", { index: String(index), l2Block: String(block), own: String(own), rpc: String(rpc), rpcMatched: matchedRpc });
+      // The LONGYU RPC agrees and only this node is behind: deleting a right root costs more than a re-post
+      // once its block is older than the proofs the chain's node keeps (the proposer can no longer post it
+      // again), so this is left to a person.
+      if (matchedRpc && !d.deleteRpcMatched) {
+        const due = new Date(Number(o.timestamp + period) * 1000).toISOString();
+        return { name, status: "critical", detail: `State root ${index} (L2 block ${block}) matches the LONGYU RPC, but this node (at block ${own}) cannot check it before it finalizes at ${due}. Not deleted: fix this node, or check the root another way and delete it by hand if it is wrong.` };
+      }
       verdict = matchedRpc
         ? `was confirmed only by the LONGYU RPC, not by this node (at block ${own}), before it finalizes`
         : `could not be checked before it finalizes (this node is at block ${own})`;
-      d.log("unchecked_state_root", { index: String(index), l2Block: String(block), own: String(own), rpc: String(rpc), rpcMatched: matchedRpc });
     }
     const due = new Date(Number(o.timestamp + period) * 1000).toISOString();
     if (!d.oracle.deleteL2Outputs) {

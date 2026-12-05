@@ -21,7 +21,7 @@
     "test": "npm run test --workspaces --if-present && npm run test:ops && npm run test:rpc && cd contracts && forge test",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test:ops": "node --import tsx --test ops/monitor/generate.test.ts ops/railway.test.ts chain/testnet/deploy-config.test.ts",
-    "test:rpc": "node --import tsx --test chain/railway/rpc/test/unit.test.ts chain/railway/rpc/test/gateway.test.ts",
+    "test:rpc": "node --import tsx --test chain/railway/rpc/test/unit.test.ts chain/railway/rpc/test/gateway.test.ts chain/railway/l1-cache/test/server.test.ts",
     "typecheck:ops": "tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --skipLibCheck --allowImportingTsExtensions --types node .railway/railway.ts ops/monitor/generate.ts ops/monitor/generate.test.ts ops/railway.test.ts chain/testnet/deploy-config.ts chain/testnet/deploy-config.test.ts chain/railway/rpc/src/server.ts chain/railway/rpc/test/unit.test.ts chain/railway/rpc/test/gateway.test.ts"
   },
   "overrides": {

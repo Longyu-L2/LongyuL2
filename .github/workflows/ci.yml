@@ -68,7 +68,7 @@ jobs:
         run: npm run test:e2e --workspace @longyu/explorer
       - run: npm test --workspace @longyu/web
       - run: npm run build --workspace @longyu/web
-      - name: RPC gateway
+      - name: RPC gateway and L1 cache
         run: npm run test:rpc
       - name: Deployment and monitoring configs
         run: npm run typecheck:ops && npm run test:ops

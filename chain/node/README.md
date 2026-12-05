@@ -301,9 +301,10 @@ every Node it hosts loses the slots it misses. For a hosting server we recommend
 op-node reads LONGYU's data from a BSC endpoint. By default that is BNB Chain's public one,
 `https://bsc-dataseed.bnbchain.org`, which allows each server about 10,000 requests every five
 minutes (about 33 a second) and refuses the rest of that window once a server goes over.
-`L1_RPC_RATE_LIMIT` (28 a second by default) keeps op-node under that. Following the chain takes far
-less; catching up after a long stop or on a new server uses the whole allowance, which is why that
-takes a while.
+The server reads BSC through its own small cache (the `l1-cache` container), which fetches the BSC
+blocks ahead of the one op-node is reading and spreads the requests over several public endpoints,
+keeping inside that allowance. That is what lets a server that is behind catch up several times faster than
+the chain moves.
 
 You can use an endpoint of your own: a keyed plan from a BSC provider, or your own BSC node. In
 `chain/node/.env`:
@@ -357,8 +358,8 @@ All in `chain/node/.env`, explained in [.env.example](.env.example). After a cha
 |---|---|---|
 | `OWNER_WALLET` | (asked by the installer) | Your LONGYU wallet, which holds your Node. |
 | `ENGINE_JWT_SECRET` | (made by the installer) | Lets op-node, and only op-node, drive op-geth. |
-| `L1_RPC_URL` | BNB Chain's public endpoint | The BSC endpoint op-node reads from. |
-| `L1_RPC_RATE_LIMIT` | 28 | Requests a second op-node may send it. |
+| `L1_RPC_URL` | BNB Chain's public endpoints | A BSC endpoint of your own, used in place of the public ones. |
+| `L1_RPC_RATE_LIMIT` | 28 | Requests a second sent to a BSC endpoint of your own. The public ones are kept inside their own allowance. |
 | `L1_RPC_MAX_CACHE_SIZE` | 3000 | BSC blocks op-node keeps in memory while catching up. Raise it only on a server with more than 8 GB of memory. |
 | `L1_RPC_KIND` | standard | How BSC receipts are read: a whole block in one call. Change only for a provider that needs it. |
 | `GETH_CACHE_MB` | 2048 | op-geth's memory cache; 4096 with 16 GB of memory or more. |

@@ -2,9 +2,10 @@
 # posts to BNB Smart Chain, and the agent that proves every five minutes that this server holds it.
 # Started by install.sh, which writes the settings to .env in this folder. See README.md.
 #
-# Three containers on a private network of their own:
-#   op-geth  the chain's state (verifier role: builds no blocks, only those op-node derives)
-#   op-node  derives every block from the batches on BSC and trusts nothing the sequencer says
+# Four containers on a private network of their own:
+#   op-geth   the chain's state (verifier role: builds no blocks, only those op-node derives)
+#   op-node   derives every block from the batches on BSC and trusts nothing the sequencer says
+#   l1-cache  reads BSC ahead of op-node, so a server that is behind catches up several times faster
 #   agent    this server's node key, its hello to the LONGYU API, and the proofs
 # Nothing is reachable from outside the server. The only published port is the agent's status
 # page, on 127.0.0.1. No container is privileged: each keeps only the Linux capabilities it needs to
@@ -76,8 +77,9 @@ services:
       ROLE: verifier
       METRICS: "off"
       CHAIN_DIR: /chain
-      L1_RPC_URL: ${L1_RPC_URL:-https://bsc-dataseed.bnbchain.org}
-      L1_RPC_RATE_LIMIT: ${L1_RPC_RATE_LIMIT:-28}
+      # BSC is read through the l1-cache container, which holds the request limit for each endpoint.
+      L1_RPC_URL: http://l1-cache:8545
+      L1_RPC_RATE_LIMIT: "300"
       # BSC blocks of receipts kept in memory while catching up: 3,000 fits an 8 GB server.
       L1_RPC_MAX_CACHE_SIZE: ${L1_RPC_MAX_CACHE_SIZE:-3000}
       # standard: a whole BSC block's receipts in one call (eth_getBlockReceipts). Without it op-node asks for
@@ -87,6 +89,24 @@ services:
       ENGINE_JWT_SECRET: "${ENGINE_JWT_SECRET:?ENGINE_JWT_SECRET is missing from .env: run install.sh}"
     depends_on:
       - op-geth
+      - l1-cache
+    logging: *logging
+
+  l1-cache:
+    build:
+      context: ../..
+      dockerfile: chain/railway/l1-cache/Dockerfile
+    image: longyu-node-l1-cache:local
+    restart: unless-stopped
+    # Runs as its own user from the start: no capability at all.
+    <<: *locked
+    environment:
+      # Blank: BNB Chain's public endpoints. A BSC endpoint of your own (L1_RPC_URL in .env) is used alone.
+      L1_UPSTREAMS: ${L1_RPC_URL:-}
+      # Requests a second to an endpoint of your own. The public ones always get 8 each.
+      UPSTREAM_RATE_LIMIT: ${L1_RPC_RATE_LIMIT:-28}
+      READ_AHEAD_BLOCKS: "200"
+      CACHE_MB: "200"
     logging: *logging
 
   agent:

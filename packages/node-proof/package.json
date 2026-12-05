@@ -11,7 +11,7 @@
     "fixtures": "tsx scripts/fetch-fixtures.ts"
   },
   "dependencies": {
-    "viem": "2.58.0"
+    "viem": "2.58.8"
   },
   "devDependencies": {
     "@types/node": "20.19.43",

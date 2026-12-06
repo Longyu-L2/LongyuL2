@@ -16,7 +16,7 @@ import { RpcError, type Block, type LocalNode, type SyncStatus } from "./rpc.ts"
 
 /** A server whose newest block is further behind the clock than this is still syncing: no challenge is asked. */
 export const IN_SYNC_SECONDS = 20 * 60;
-/** Further behind than this, the log points to the snapshot (chain/node/resync.sh) rather than waiting. */
+/** Further behind than this, the snapshot is the faster way (chain/node/resync.sh, which update.sh runs by itself: resync.ts). */
 export const RESYNC_AFTER_SECONDS = 6 * 3600;
 export const HELLO_EVERY_MS = 60 * 60 * 1000;
 /** While syncing, hello every slot so the server earns uptime while catching up. */
@@ -280,7 +280,7 @@ export class Agent {
     if (behind > IN_SYNC_SECONDS) {
       // Catching up from BSC is barely faster than BSC itself: hours behind are better met with a snapshot.
       const advice = behind > RESYNC_AFTER_SECONDS
-        ? " That is far behind: start again from the latest snapshot with  sh chain/node/resync.sh  (Windows: resync.ps1), it takes minutes."
+        ? " That is far behind: at its next update (every 6 hours) this server starts again from the latest snapshot by itself, if that snapshot is ahead of it. To do it now:  sh chain/node/resync.sh  (Windows: resync.ps1), it takes minutes."
         : " A new server takes a while to catch up; proofs start once it has.";
       this.say("info", `Syncing: at LONGYU block ${count(head.number)}, ${span(behind)} behind.${advice}`, null);
       return "syncing";

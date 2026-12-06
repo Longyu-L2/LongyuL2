@@ -212,6 +212,27 @@ test("challenger: a source answering two different roots is not trusted, and the
   assert.deepEqual(s.deleted, [0n]);
 });
 
+test("challenger: a root too old for any node to check is an alert, not a deletion", async () => {
+  // The chain's node no longer keeps the block's proofs (asked, it fails), and this node never reached it.
+  const gone = () => { throw new Error("missing trie node"); };
+  const s = setup({ outputs: [output(0, 3000n)], safe: 100n, rpcHead: 1_000_000n, rpcRoot: gone });
+  const c = await checkOutputs({ ...s.deps, keepOlderThanBlocks: 80_000n });
+  assert.equal(c.status, "critical");
+  assert.match(c.detail, /too old for any node to check .*Not deleted/);
+  assert.deepEqual(s.deleted, []);
+  // A wrong root after it is still found and deleted in the same run.
+  const two = setup({ outputs: [output(0, 3000n), output(1, 2900n, root(9))], safe: 100n, rpcHead: 1_000_000n, rpcRoot: (b) => (b === 3600n ? gone() : root(7200)) });
+  await checkOutputs({ ...two.deps, keepOlderThanBlocks: 80_000n });
+  assert.deepEqual(two.deleted, [1n]);
+  // A recent block the RPC fails on is deleted as before, and so is a wrong root however old.
+  const near = setup({ outputs: [output(0, 3000n)], safe: 100n, rpcHead: 50_000n, rpcRoot: gone });
+  await checkOutputs({ ...near.deps, keepOlderThanBlocks: 80_000n });
+  assert.deepEqual(near.deleted, [0n]);
+  const wrong = setup({ outputs: [output(0, 3000n)], safe: 100n, rpcHead: 1_000_000n, rpcRoot: () => root(5) });
+  await checkOutputs({ ...wrong.deps, keepOlderThanBlocks: 80_000n });
+  assert.deepEqual(wrong.deleted, [0n]);
+});
+
 test("challenger: every waiting root is judged, not only the first", async () => {
   // The node errs on the first root (not late) but the second is wrong: the second is still deleted.
   const s = setup({ outputs: [output(0, 900n), output(1, 600n, root(9))], nodeRoot: (b) => { if (b === 3600n) throw new Error("timeout"); return root(Number(b)); } });

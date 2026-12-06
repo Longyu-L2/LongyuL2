@@ -54,6 +54,12 @@ export interface ChallengerDeps {
    */
   deleteRpcMatched?: boolean;
   /**
+   * A root no source can check is not deleted when its block is this far behind the LONGYU RPC's head:
+   * the chain's node no longer keeps the proofs for it, so no source ever will check it and the proposer
+   * could not post it again. That is a critical alert for a person. Unset: such a root is deleted too.
+   */
+  keepOlderThanBlocks?: bigint;
+  /**
    * A root waits this long for this node before that is a warning. A root posted moments ago is
    * normally ahead of the node until the node reads the batch for it, which takes seconds.
    */
@@ -124,6 +130,7 @@ export async function checkOutputs(d: ChallengerDeps): Promise<Check> {
   let rpcOnly = 0;
   let waiting = 0;
   let twice = false;
+  const tooOld: { index: bigint; block: bigint; due: bigint }[] = [];
   for (const { index, o } of open) {
     const key = `${index}:${o.outputRoot.toLowerCase()}`;
     if (d.checked.has(key)) {
@@ -179,6 +186,11 @@ export async function checkOutputs(d: ChallengerDeps): Promise<Check> {
         const due = new Date(Number(o.timestamp + period) * 1000).toISOString();
         return { name, status: "critical", detail: `State root ${index} (L2 block ${block}) matches the LONGYU RPC, but this node (at block ${own}) cannot check it before it finalizes at ${due}. Not deleted: fix this node, or check the root another way and delete it by hand if it is wrong.` };
       }
+      if (!matchedRpc && d.keepOlderThanBlocks !== undefined && rpc >= 0n && block + d.keepOlderThanBlocks < rpc) {
+        // The later roots are still judged: this one only adds to the report.
+        tooOld.push({ index, block, due: o.timestamp + period });
+        continue;
+      }
       verdict = matchedRpc
         ? `was confirmed only by the LONGYU RPC, not by this node (at block ${own}), before it finalizes`
         : `could not be checked before it finalizes (this node is at block ${own})`;
@@ -197,6 +209,11 @@ export async function checkOutputs(d: ChallengerDeps): Promise<Check> {
     d.log("state_roots_deleted", { from: String(index), tx });
     for (const k of [...d.checked]) if (BigInt(k.split(":")[0]!) >= index) d.checked.delete(k);
     return { name, status: "critical", detail: `State root ${index} (L2 block ${block}) ${verdict}. Deleted it and every later one in ${tx}.` };
+  }
+  if (tooOld.length > 0) {
+    const { index, block, due } = tooOld[0]!;
+    const more = tooOld.length > 1 ? ` and ${tooOld.length - 1} after it` : "";
+    return { name, status: "critical", detail: `State root ${index} (L2 block ${block})${more} is for a block too old for any node to check (the LONGYU RPC is at block ${rpc}), and it finalizes at ${new Date(Number(due) * 1000).toISOString()}. Not deleted: check the root another way and delete it by hand if it is wrong.` };
   }
   if (open.length === 0) return { name, status: "ok", detail: "No root waiting to finalize." };
   const ownBehind = open.some((x) => x.o.l2BlockNumber > own);

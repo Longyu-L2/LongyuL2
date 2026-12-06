@@ -34,6 +34,10 @@ export const CHALLENGE_SECONDS = 60n;
 export const AGENT_CLOCK_SKEW = 60n;
 /** "Online": an accepted proof in this long. */
 export const ONLINE_SECONDS = 900n;
+/** LONGYU blocks in an hour, one every 250 ms: the admin overview's measure of how far behind a server is. */
+const BLOCKS_PER_HOUR = 14_400;
+/** A server whose newest BSC block is this far behind the proving servers' is not reading BSC. */
+const BSC_BEHIND_BLOCKS = 10_000;
 /** Servers one wallet may have waiting or approved at once. */
 export const NODES_PER_OWNER = 10;
 /** Requests one server may make, after its signature is checked: per kind, in a window. */
@@ -1065,6 +1069,23 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
        FROM nodes WHERE status = 'active'`,
       [now - ONLINE_SECONDS],
     )).rows[0]!;
+    // Why the approved servers that do not prove do not: their agent's version, how far their node is
+    // behind the proving ones, and how long ago the silent ones were last heard. Counts only.
+    const idle = (await deps.db.query<{ version: string | null; sync: unknown; last_seen: bigint | null; last_proof_at: bigint | null }>(
+      "SELECT version, sync, last_seen, last_proof_at FROM nodes WHERE status = 'active' ORDER BY last_seen DESC NULLS LAST LIMIT 5000",
+    )).rows.map((n) => {
+      const v = (typeof n.sync === "string" ? JSON.parse(n.sync) : n.sync) as { l1Head?: unknown; unsafeL2?: unknown } | null;
+      const seen = n.last_seen === null ? null : toBig(n.last_seen);
+      return {
+        version: n.version ?? "unknown", seen, proving: n.last_proof_at !== null && toBig(n.last_proof_at) > now - ONLINE_SECONDS,
+        l1: typeof v?.l1Head === "number" ? v.l1Head : null, l2: typeof v?.unsafeL2 === "number" ? v.unsafeL2 : null,
+      };
+    });
+    const tally = (keys: string[]) => keys.reduce<Record<string, number>>((m, k) => ({ ...m, [k]: (m[k] ?? 0) + 1 }), {});
+    const provers = idle.filter((n) => n.proving);
+    const [l1Top, l2Top] = [Math.max(0, ...provers.map((n) => n.l1 ?? 0)), Math.max(0, ...provers.map((n) => n.l2 ?? 0))];
+    const connected = idle.filter((n) => !n.proving && n.seen !== null && n.seen > now - ONLINE_SECONDS);
+    const quiet = idle.filter((n) => !n.proving && !(n.seen !== null && n.seen > now - ONLINE_SECONDS));
     const snap = deps.config.NODES_ENABLED ? await saleNow(deps) : null;
     const batches = (await deps.db.query<{
       id: string; status: "pending" | "approved"; requested_by: string; approved_by: string | null; created_at: bigint; free_count: number; discount_count: number;
@@ -1078,6 +1099,20 @@ export function registerNodes(app: FastifyInstance, deps: Deps): void {
         own: count(r.own), operator: count(r.operator), proving: count(r.proving), helloOnly: count(r.hello_only), silent: count(r.silent),
       },
       servers: { proving: count(s.proving), helloOnly: count(s.hello_only), silent: count(s.silent) },
+      notProving: {
+        provingVersions: tally(provers.map((n) => n.version)),
+        helloOnly: {
+          versions: tally(connected.map((n) => n.version)),
+          // Behind the proving servers' newest block: LONGYU makes 14,400 blocks an hour.
+          behind: tally(connected.map((n) => (n.l2 === null ? "notReported" : l2Top - n.l2 < BLOCKS_PER_HOUR ? "underAnHour" : l2Top - n.l2 < 24 * BLOCKS_PER_HOUR ? "underADay" : "overADay"))),
+          // Their node's newest BSC block is well behind the proving servers': it is not reading BSC.
+          bscBehind: connected.filter((n) => n.l1 !== null && l1Top - n.l1 > BSC_BEHIND_BLOCKS).length,
+        },
+        silent: {
+          versions: tally(quiet.map((n) => n.version)),
+          lastSeen: tally(quiet.map((n) => (n.seen === null ? "never" : now - n.seen < 86_400n ? "underADay" : now - n.seen < 7n * 86_400n ? "underAWeek" : "overAWeek"))),
+        },
+      },
       allocations: batches.map((b) => ({
         id: b.id, status: b.status, requestedBy: b.requested_by, approvedBy: b.approved_by, createdAt: Number(b.created_at), free: b.free_count, discount: b.discount_count,
       })),

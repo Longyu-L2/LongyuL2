@@ -243,9 +243,17 @@ extracts it, and picks up from there. The URL is ignored on every start after th
 
 ### A server that has fallen behind
 
-Catching up from BNB Smart Chain is only a little faster than BSC itself, so a server that is hours
-or days behind (the agent's log says so every few minutes) can take days to catch up on its own.
-Start its chain again from the latest snapshot instead:
+Catching up from BNB Smart Chain takes time, so a server that is many hours or days behind (the
+agent's log says so every few minutes) is better off starting its chain again from the latest
+snapshot. LONGYU makes a new one every day.
+
+The server does this by itself. At each of its 6-hourly updates it compares its own chain with the
+latest snapshot, and when the snapshot is at least six hours ahead it starts again from it: once a
+day at most, and never when the snapshot would not help. `update.log` in this folder says what it
+decided each time. To keep the server from ever replacing its chain on its own, set
+`AUTO_RESYNC=off` in `chain/node/.env` and run `docker compose up -d`.
+
+To do it now instead of waiting for the next update:
 
 ```sh
 cd LongyuL2/chain/node

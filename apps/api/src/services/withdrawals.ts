@@ -27,6 +27,10 @@ export const L2_STANDARD_BRIDGE: Address = "0x4200000000000000000000000000000000
 /** The bridge's name for the native coin (BNB on LONGYU). */
 export const LEGACY_ERC20_ETH: Address = "0xDeadDeAddeAddEAddeadDEaDDEAdDeaDDeAD0000";
 const ZERO: Address = "0x0000000000000000000000000000000000000000";
+/** What a BSC node says when it refuses a transaction it has read. */
+const REFUSED = /nonce too low|already known|underpriced|insufficient funds|execution reverted/i;
+/** How long the last nonce sent counts over the endpoint's own count. */
+const NONCE_MEMORY_MS = 90_000;
 
 const bridgeEvents = parseAbi([
   "event WithdrawalInitiated(address indexed l1Token, address indexed l2Token, address indexed from, address to, uint256 amount, bytes extraData)",
@@ -101,10 +105,31 @@ export function createWithdrawalChain(o: {
     sourceId: l1Chain.id,
   });
   const transport = (url: string) => http(url, { timeout: 15_000, retryCount: 2 });
-  const l1Transport = () => (o.l1FallbackUrl ? fallback([transport(o.l1RpcUrl), transport(o.l1FallbackUrl)]) : transport(o.l1RpcUrl));
+  // A node that answered and refused a transaction has given the answer: the second endpoint is for one
+  // that does not answer, and asking it too would only replace the reason with its own.
+  const l1Transport = () =>
+    o.l1FallbackUrl ? fallback([transport(o.l1RpcUrl), transport(o.l1FallbackUrl)], { shouldThrow: (e) => REFUSED.test(e.message) }) : transport(o.l1RpcUrl);
   const l1 = createPublicClient({ chain: l1Chain, transport: l1Transport() }).extend(publicActionsL1());
   const l2 = createPublicClient({ chain: longyu, transport: transport(o.l2RpcUrl) }).extend(publicActionsL2());
   const wallet = createWalletClient({ account: o.account, chain: l1Chain, transport: l1Transport() }).extend(walletActionsL1());
+
+  // A public endpoint's count of the finisher's transactions can be behind, by one it took a moment ago
+  // or by more on a node that lags, and a step sent with that nonce is refused as too low. So every
+  // endpoint is asked and the highest count is used, and the last nonce sent is remembered for a short
+  // while. Not for longer: had that one been dropped, the count is right and a remembered nonce would
+  // leave a gap.
+  const counters = [o.l1RpcUrl, ...(o.l1FallbackUrl ? [o.l1FallbackUrl] : [])].map((url) => createPublicClient({ chain: l1Chain, transport: transport(url) }));
+  let lastSent: { nonce: number; at: number } | null = null;
+  const send = async (step: (nonce: number) => Promise<Hex>): Promise<Hex> => {
+    const counts = await Promise.allSettled(counters.map((c) => c.getTransactionCount({ address: o.account.address, blockTag: "pending" })));
+    const answered = counts.flatMap((c) => (c.status === "fulfilled" ? [c.value] : []));
+    if (answered.length === 0) throw (counts[0] as PromiseRejectedResult).reason;
+    const counted = Math.max(...answered);
+    const nonce = lastSent && Date.now() - lastSent.at < NONCE_MEMORY_MS && lastSent.nonce >= counted ? lastSent.nonce + 1 : counted;
+    const hash = await step(nonce);
+    lastSent = { nonce, at: Date.now() };
+    return hash;
+  };
 
   const withdrawalOf = async (hash: Hex) => {
     const receipt = await l2.getTransactionReceipt({ hash });
@@ -171,7 +196,7 @@ export function createWithdrawalChain(o: {
             failure = new Error(`the proof for output ${output.outputIndex} does not match its root`);
             continue;
           }
-          return await wallet.proveWithdrawal({ ...args, account: o.account, chain: l1Chain });
+          return await send((nonce) => wallet.proveWithdrawal({ ...args, account: o.account, chain: l1Chain, nonce }));
         } catch (e) {
           failure = e;
         }
@@ -181,7 +206,7 @@ export function createWithdrawalChain(o: {
 
     async finalize(txHash) {
       const { withdrawal } = await withdrawalOf(txHash);
-      return wallet.finalizeWithdrawal({ targetChain: longyu, withdrawal, account: o.account, chain: l1Chain });
+      return send((nonce) => wallet.finalizeWithdrawal({ targetChain: longyu, withdrawal, account: o.account, chain: l1Chain, nonce }));
     },
 
     async l1Receipt(hash) {

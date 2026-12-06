@@ -332,6 +332,7 @@ test("lists: one admin submits the free and discount lists, another approves; on
       licences: 0, free: { cap: 200, claimed: 0 }, nodes: { active: 0, pending: 0, online: 0 },
       runs: { total: 0, paid: 0, setUp: 0, notSetUp: 0, paidNotSetUp: 0, own: 0, operator: 0, proving: 0, helloOnly: 0, silent: 0 },
       servers: { proving: 0, helloOnly: 0, silent: 0 },
+      notProving: { provingVersions: {}, helloOnly: { versions: {}, behind: {}, bscBehind: 0 }, silent: { versions: {}, lastSeen: {} } },
       allocations: [{ id: made.json.id, status: "approved", requestedBy: "alice", approvedBy: "bob", createdAt: Number(env.clock.now()), free: 1, discount: 1 }],
       rewardsTotal: "0", rewardPool: POOL,
     });

@@ -126,6 +126,10 @@ services:
       L2_CHAIN_ID: "668800"
       # Blank: the key the agent made on first start, kept in its volume.
       NODE_KEY: ${NODE_KEY:-}
+      # update.sh asks the agent whether the server is far enough behind the latest snapshot to start
+      # again from it (src/resync.ts). off: the chain is never replaced without you.
+      AUTO_RESYNC: ${AUTO_RESYNC:-on}
+      SNAPSHOT_URL: ${SNAPSHOT_URL:-https://api.longyu.network/v1/node-snapshot}
     volumes:
       - agent-data:/data
     ports:

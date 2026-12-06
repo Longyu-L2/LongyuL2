@@ -17,6 +17,8 @@ const now = () => BigInt(Math.floor(Date.now() / 1000));
 
 const verifier = verifierView(config.VERIFIER_NODE_URL);
 const fallback = config.FALLBACK_RPC_URL ? rpcRebuildView(config.FALLBACK_RPC_URL) : undefined;
+/** The chain's node keeps proofs for 90,000 blocks; a root for a block older than this cannot be checked again. */
+const KEEP_OLDER_THAN_BLOCKS = 80_000n;
 const oracle = oracleView(config);
 const distributor = config.DISTRIBUTOR_ADDRESS ? distributorView(config, config.DISTRIBUTOR_ADDRESS) : null;
 const checked = fileCheckedSet(config.STATE_DIR);
@@ -135,7 +137,7 @@ async function tick(): Promise<void> {
   const checks = [
     await guarded("own node", nodeFresh),
     await guarded("state roots on BSC", () => checkOutputs({
-      oracle, verifier, fallback, now, checked: checked.set, lateSeconds: config.OUTPUT_LATE_SECONDS, warnAfterSeconds: config.OUTPUT_WARN_SECONDS, fallbackConfirms: config.FALLBACK_CONFIRMS, log,
+      oracle, verifier, fallback, now, checked: checked.set, lateSeconds: config.OUTPUT_LATE_SECONDS, keepOlderThanBlocks: KEEP_OLDER_THAN_BLOCKS, warnAfterSeconds: config.OUTPUT_WARN_SECONDS, fallbackConfirms: config.FALLBACK_CONFIRMS, log,
     })),
     await guarded("keys' gas", keysGas),
   ];

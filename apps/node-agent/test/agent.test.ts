@@ -200,7 +200,7 @@ test("the server's clock is off: a warning, and requests carry the API's time", 
 test("a server far behind is pointed to the snapshot", async (t) => {
   const { agent, log } = await setup(t, { rpc: { behindSeconds: 3 * 86_400 } });
   assert.equal(await agent.slot(), "syncing");
-  assert.match(log.lines.at(-1)!.text, /3 days behind\. That is far behind: start again from the latest snapshot with {2}sh chain\/node\/resync\.sh {2}\(Windows: resync\.ps1\)/);
+  assert.match(log.lines.at(-1)!.text, /3 days behind\. That is far behind: at its next update \(every 6 hours\) this server starts again from the latest snapshot by itself, if that snapshot is ahead of it\. To do it now: {2}sh chain\/node\/resync\.sh {2}\(Windows: resync\.ps1\)/);
 });
 
 test("a server still syncing asks for no challenge", async (t) => {

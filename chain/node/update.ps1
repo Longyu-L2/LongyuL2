@@ -1,7 +1,10 @@
 # Keeps this LONGYU Node server current and running (Windows): pulls the latest node software and
-# rebuilds what changed, and starts any container that has stopped. install.ps1 schedules it every
+# rebuilds what changed, starts any container that has stopped, and starts the chain again from the
+# latest LONGYU snapshot when the server has fallen hours behind it. install.ps1 schedules it every
 # 6 hours; run it by hand at any time from this folder:  powershell -ExecutionPolicy Bypass -File update.ps1
-# The settings in .env and the chain and node key in Docker's volumes are never touched.
+# The settings in .env and the node key in its Docker volume are never touched. The chain is replaced
+# only by that snapshot, and only when it is hours ahead of this server's own copy; AUTO_RESYNC=off
+# in .env keeps even that from happening.
 $ErrorActionPreference = "Continue"
 Push-Location $PSScriptRoot
 try {
@@ -17,5 +20,13 @@ try {
     } else {
         # Nothing new: still start anything that stopped (after a restart of Windows or Docker Desktop).
         docker compose up -d *>> $log
+    }
+    # Far behind, with a snapshot hours ahead: the agent says so (apps/node-agent/src/resync.ts), and the
+    # chain starts again from that snapshot. Any other answer, or none, leaves the chain as it is.
+    docker compose exec -T agent node --import tsx src/resync.ts *>> $log
+    if ($LASTEXITCODE -eq 0) {
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "resync.ps1") *>> $log
+        # Whatever stops the restart half way, the server is started again.
+        if ($LASTEXITCODE -ne 0) { docker compose up -d *>> $log }
     }
 } finally { Pop-Location }

@@ -1,6 +1,6 @@
 {
   "name": "@longyu/node-agent",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "LONGYU node agent: the node's key, its hello to the LONGYU API and a state proof from its own op-geth every five minutes",
@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "tsx src/main.ts",
-    "test": "node --import tsx --test test/config.test.ts test/key.test.ts test/api.test.ts test/agent.test.ts test/status.test.ts",
+    "test": "node --import tsx --test test/config.test.ts test/key.test.ts test/api.test.ts test/agent.test.ts test/status.test.ts test/resync.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -26,9 +26,10 @@ This document is the design: what each part does, the numbers, and how the parts
 |---|---|---|
 | Free, by invitation | 200 | free |
 | Season 1 | 1,000 | 15 USDT |
-| Season 2 | 1,500 | 19 USDT |
+| Season 2 | 900 | 19 USDT |
 | Season 3 | 1,500 | 25 USDT |
 | Season 4 | 2,000 | 35 USDT |
+| Not assigned to a season yet | 600 | |
 | **Total, fixed in the licence contract** | **6,200** | |
 
 - A wallet may hold several Nodes, up to `maxPerWallet` (10, settable by the owner). Each pass buys a

@@ -9,7 +9,16 @@ $ErrorActionPreference = "Continue"
 Push-Location $PSScriptRoot
 try {
     $log = Join-Path $PSScriptRoot "update.log"
-    $repo = (git rev-parse --show-toplevel).Trim()
+    # A schedule made by an older install.ps1 keeps Windows' defaults: no run on battery or after a
+    # missed time, and a hung run blocks the next ones for three days. Put right once.
+    try {
+        $task = Get-ScheduledTask -TaskName "LONGYU Node update" -ErrorAction Stop
+        if (-not $task.Settings.StartWhenAvailable) {
+            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4)
+            Set-ScheduledTask -TaskName "LONGYU Node update" -Settings $settings -ErrorAction Stop | Out-Null
+        }
+    } catch {}
+    $repo= (git rev-parse --show-toplevel).Trim()
     $before = (git -c safe.directory=$repo -C $repo rev-parse HEAD).Trim()
     git -c safe.directory=$repo -C $repo pull --ff-only -q
     $after = (git -c safe.directory=$repo -C $repo rev-parse HEAD).Trim()

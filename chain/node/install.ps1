@@ -145,7 +145,14 @@ Say ""
 $updater = Join-Path (Get-Location) "update.ps1"
 $action = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$updater`""
 schtasks /Create /F /SC HOURLY /MO 6 /TN "LONGYU Node update" /TR $action *> $null
-if ($LASTEXITCODE -eq 0) { Say "Automatic updates: on (every 6 hours; the log is update.log in this folder)." }
+$scheduled = $LASTEXITCODE
+# Windows' defaults skip a run on battery or after a missed time, and let a hung run block the next
+# ones for three days.
+try {
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4)
+    Set-ScheduledTask -TaskName "LONGYU Node update" -Settings $settings -ErrorAction Stop | Out-Null
+} catch {}
+if ($scheduled -eq 0) { Say "Automatic updates: on (every 6 hours; the log is update.log in this folder)." }
 else { Say "Warning: automatic updates could not be scheduled. Update by hand with: powershell -ExecutionPolicy Bypass -File `"$updater`"" }
 Say ""
 

@@ -10,7 +10,7 @@ Live since 21 November 2026. Chain 668800, settling on BSC (chain 56). This fold
 | Who deletes a wrong state root | the watchtower's key (since 21 November 2026) | the watchtower's key, from the first block |
 | System config owner, guardian (pause), fee recipient | the testnet admin key | the founders' Safe, from the first block |
 | Upgrade rights on BSC and on LONGYU | the testnet admin key | a timelock (2 days) that only the founders' Safe can use |
-| Reward token | tLONG, 10 billion held by the admin key | LONG, created on LONGYU only by mining (at most 10 billion), and locked until the TGE |
+| Reward token | tLONG, 10 billion held by the admin key | LONG, created on LONGYU only by mining and Node rewards (at most 750,000,000 in all), and locked until the TGE |
 
 ## Deployed
 
@@ -28,10 +28,10 @@ Launched on 21 November 2026 at 17:58:20 UTC, from BSC block 134931142. The gene
 | Timelock on LONGYU (2 days, only that Safe proposes and runs): the genesis ProxyAdmin's owner | LONGYU | `0x5767D430cbBc422c2B9E6a81390cF56C737B87Ab` |
 | PaymentRouter (partner orders, in BNB or USDT; every payment goes straight to the founders' Safe; admin: the BSC timelock) | BSC | `0x1beA1c0BE9ca54FC4942AC49D3bC634DaAED474C` |
 | PaymentRouter on LONGYU (BNB only, not used by LONGYU since 27 November 2026; every payment goes straight to the founders' Safe on LONGYU, which is its guardian; admin: the LONGYU timelock; deployed 26 November 2026 at block 1637940 by the LONGYU-only key, which kept no role; verified) | LONGYU | `0xdE695aeA2593DEb3047fAeAa4A115f2c407F6E66` |
-| LONG (`LongMiningToken`: supply starts at zero, created only by mining within a 3 billion pool, locked until the TGE, unlocks by itself on 19 November 2029 at the latest) | LONGYU | `0xc6D2B2483EC93C15109FCe43d21Ac05919031655` |
-| EmissionSchedule (day 0: 23 November 2026; a ceiling of 8,219,179 LONG a day, 3 billion in all) | LONGYU | `0xbe5322A2149770611B59C037A80cEFE9ea1017Fb` |
-| MintingVault (creates LONG as rewards become claimable) | LONGYU | `0x185eEc50d8D22090575D48bcF416237339c9eD06` |
-| MiningDistributor (daily roots, 12-hour challenge delay; guardians: the founders' Safe, the API's watch key and the watchtower) | LONGYU | `0x39F71d572a8aeE7D2DDF6F94c01f47908304f8d2` |
+| LONG (`LongMiningToken`: at most 750,000,000; created only by mining and Node rewards within a 450,000,000 pool, the other 300,000,000 only after the TGE through the timelock; locked until the TGE, unlocks by itself on 19 November 2029 at the latest; replaced the first LONG `0xc6D2B2483EC93C15109FCe43d21Ac05919031655` one for one) | LONGYU | `0x227d09Ed52A9aaB1c58CeA205E31DFc7d7cb7D13` |
+| EmissionSchedule (day 0: 23 November 2026; a ceiling of 4,500,000 LONG a day, 450,000,000 in all) | LONGYU | `0x9C8C7008a364B1AA0dDCE1b3208c6F187B269f07` |
+| MintingVault (creates LONG as rewards become claimable) | LONGYU | `0xDEB3DEAeC58168ac2e0e74005e18C7D8ccA07559` |
+| MiningDistributor (daily roots, 12-hour challenge delay; guardians: the founders' Safe, the API's watch key and the watchtower; carries over every amount claimed from `0x7BA5d08Bb31271AF4bDfB5F5073384cEB6d9d3e0`) | LONGYU | `0xB3A7209510a71CB66FB84E698b8703E40cb2f55f` |
 | LONGYU Swap factory (`UniswapV2Factory`; the 0.05% protocol share is off, and only the founders' Safe on LONGYU can turn it on) | LONGYU | `0xbCb5dFD7F8FBcB63eF4438E62F3b8456F08Ee693` |
 | LONGYU Swap router (`UniswapV2Router02`, BNB through WBNB `0x4200…0006`; 0.3% per trade to liquidity providers) | LONGYU | `0x39232e1F40a70e1B9d6c78945a5Bc0aE769646B5` |
 | LONGYU Launch (`TokenLauncher`: anyone launches a fixed-supply token with no owner, free of charge; names that pass for LONG or LONGYU are refused; no owner, no settings) | LONGYU | `0x0F6f17ABD46463F2B431104e1895bBE6AA91d7BF` |
@@ -60,7 +60,7 @@ Every step has a check that runs against the chain afterwards (`--sig "verify()"
 6. **The founders' Safe on LONGYU** and `contracts/script/HandoverMainnetLongyu.s.sol`.
 7. **LONG and mining**: `contracts/script/DeployMainnetMining.s.sol`. LONG starts at zero supply; the minting vault creates it only as mining rewards become claimable, within the emission schedule and the mining pool. Miners hold what they claim, but nobody can move it until the TGE (or the latest unlock date fixed in the token), so no pool can exist before then. The timelock is admin of everything; the Safe and the two watch keys are guardians.
 8. **Apps and pages** switched to the mainnet addresses, with mined LONG shown as locked until the TGE; contracts verified on the explorer; the chain registry entry (`../registry/eip155-668800.json`).
-9. **At the TGE**: LONG unlocked by the timelock, the allocations created (`mintAllocation`, within what the mining pool leaves of the 10 billion), LONG's copy on BSC created through the bridge's token factory, the migration root and the first liquidity.
+9. **At the TGE**: LONG unlocked by the timelock, the allocations created (`mintAllocation`, within what the mining pool leaves of the 750,000,000), LONG's copy on BSC created through the bridge's token factory, the migration root and the first liquidity.
 
 ## Rehearsal
 

@@ -245,7 +245,7 @@ async function main() {
         NODE_FULL_UPTIME_BPS: "9000",
         NODE_MIN_UPTIME_BPS: "5000",
         NODE_DAILY_REWARD: (500n * E18).toString(),
-        NODE_REWARD_POOL: (1_000_000_000n * E18).toString(),
+        NODE_REWARD_POOL: (300_000_000n * E18).toString(),
         NODE_OPERATOR_FEE_BPS: "1000",
         L1_RPC_URL: anvilA.rpc,
         L1_WATCH: `batcher:${deployer.address}`,

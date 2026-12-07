@@ -27,7 +27,7 @@ contract DeployMainnetMiningTest is Test {
             watchtower: makeAddr("watchtower"),
             publisher: makeAddr("publisher"),
             start: 20_000 days,
-            pool: 3_500_000_000e18,
+            pool: 450_000_000e18,
             daily: 5_000_000e18,
             periodDays: 30,
             decayBps: 0,
@@ -44,7 +44,7 @@ contract DeployMainnetMiningTest is Test {
         DeployMainnetMining.Deployment memory d = script.deploy(address(script), p);
         script.check(d, p, address(script));
         assertEq(d.long.totalSupply(), 0);
-        assertEq(d.long.miningCap(), 3_500_000_000e18);
+        assertEq(d.long.miningCap(), 450_000_000e18);
         assertFalse(d.long.isUnlocked());
     }
 

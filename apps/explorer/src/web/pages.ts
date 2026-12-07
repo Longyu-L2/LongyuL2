@@ -32,6 +32,8 @@ export interface Site {
   labels: Map<string, string>;
   /** LONGYU's own tokens, lower-case (OFFICIAL_TOKENS). */
   official?: string[];
+  /** LONGYU's earlier tokens that an official one replaced one for one, lower-case (REPLACED_TOKENS). */
+  replaced?: string[];
   /**
    * LONGYU's own working tokens beside the official ones, lower-case: WBNB, and the pool tokens LONGYU
    * Swap's factory made (added as they are checked on-chain). They carry a plain verified tick.
@@ -183,10 +185,14 @@ export const SWAP_LP = { name: "LONGYU Swap LP", symbol: "LONGYU-LP" };
 const verifiedTick = html`<span class="verified" title="Verified: part of LONGYU" aria-label="Verified"></span>`;
 const isVerified = (site: Site, address: string) => site.verified?.has(address.toLowerCase()) ?? false;
 
-/** "official" for LONGYU's own tokens, "imitation" for another that passes for one of them, otherwise null. */
-export function standing(site: Site, t: { address: string; name: string | null; symbol: string | null }): "official" | "imitation" | null {
+/**
+ * "official" for LONGYU's own tokens, "replaced" for an earlier one of LONGYU's that an official token
+ * replaced, "imitation" for another that passes for one of them, otherwise null.
+ */
+export function standing(site: Site, t: { address: string; name: string | null; symbol: string | null }): "official" | "replaced" | "imitation" | null {
   if (!site.official?.length) return null;
   if (site.official.includes(t.address.toLowerCase())) return "official";
+  if (site.replaced?.includes(t.address.toLowerCase())) return "replaced";
   if (t.name === SWAP_LP.name && t.symbol === SWAP_LP.symbol) return null;
   return passesForLongyu(t) ? "imitation" : null;
 }
@@ -206,10 +212,15 @@ export function officialLabel(t: { kind: string; name: string | null } | null): 
 function tokenMark(site: Site, t: { address: string; name: string | null; symbol: string | null }): SafeHtml | string {
   const s = standing(site, t);
   if (s === "official") return html` <span class="verified official" title="LONGYU's official token">Official</span>`;
+  if (s === "replaced") return html` <span class="tag" title="LONGYU's earlier token; every balance moved one for one to the official one">Replaced</span>`;
   if (s === "imitation") return html` <span class="tag warn" title="Uses LONGYU's name; LONGYU did not create it">Not official</span>`;
   if (isVerified(site, t.address)) return html` ${verifiedTick}`;
   return "";
 }
+
+/** On an earlier LONGYU token: replaced, and where its balances went. */
+const replacedCard = (href: string, real: string): SafeHtml =>
+  html`<section class="card note"><strong>Replaced.</strong> This is LONGYU's earlier LONG. Every balance moved one for one to the official LONG, <a class="mono break" href="${href}">${real}</a>, and only that one counts.</section>`;
 
 // --------------------------------------------------------------- pieces
 
@@ -456,10 +467,12 @@ export function addressPage(
   // LONGYU's own token is marked here too, also before its first transfer makes it a listed token.
   const official = site.official?.includes(a.toLowerCase()) ?? false;
   const imitation = !official && d.token !== null && standing(site, d.token) === "imitation";
+  const replaced = !official && (site.replaced?.includes(a.toLowerCase()) ?? false);
   const real = site.official?.[0];
-  return html`<div class="title-row"><h1>${d.isContract ? "Contract" : "Address"}</h1>${label ? html`<span class="pill blue">${label}</span>` : ""}${official ? html`<span class="verified official">${officialLabel(d.token)}</span>` : isVerified(site, a) ? verifiedTick : ""}</div>
+  return html`<div class="title-row"><h1>${d.isContract ? "Contract" : "Address"}</h1>${label ? html`<span class="pill blue">${label}</span>` : ""}${official ? html`<span class="verified official">${officialLabel(d.token)}</span>` : replaced ? html`<span class="tag">Replaced</span>` : isVerified(site, a) ? verifiedTick : ""}</div>
   <p class="mono break lead">${a}${copy(a)}</p>
   ${official && a.toLowerCase() === real && site.officialNote ? html`<section class="card note">${site.officialNote}</section>` : ""}
+  ${replaced && real ? replacedCard(addressPath(real), real) : ""}
   ${imitation && real ? html`<section class="card warning" role="alert"><strong>Not LONGYU's token.</strong> This token uses LONGYU's name, but LONGYU did not create it. The only official LONG is <a class="mono break" href="${addressPath(real)}">${real}</a>.${site.officialNote ? html` ${site.officialNote}` : ""}</section>` : ""}
   <section class="stats compact">
     <div><span>Balance</span><strong>${d.balance === null ? "–" : formatUnits(d.balance, 18)} <small>${site.native}</small></strong></div>
@@ -496,9 +509,10 @@ export function tokenPage(
   const tabs = [["transfers", "Transfers"], ["holders", "Holders"]] as const;
   const s = standing(site, t);
   const real = site.official?.[0];
-  return html`<div class="title-row">${tokenLogo(site, t.address, true)}<h1>${t.name ?? "Unnamed token"}</h1><span class="pill blue">${t.symbol ?? "?"}</span>${s === "official" ? html`<span class="verified official">${officialLabel(t)}</span>` : isVerified(site, t.address) ? verifiedTick : ""}</div>
+  return html`<div class="title-row">${tokenLogo(site, t.address, true)}<h1>${t.name ?? "Unnamed token"}</h1><span class="pill blue">${t.symbol ?? "?"}</span>${s === "official" ? html`<span class="verified official">${officialLabel(t)}</span>` : s === "replaced" ? html`<span class="tag">Replaced</span>` : isVerified(site, t.address) ? verifiedTick : ""}</div>
   <p class="mono break lead">${t.address}${copy(t.address)}</p>
   ${s === "official" && t.address.toLowerCase() === real && site.officialNote ? html`<section class="card note">${site.officialNote}</section>` : ""}
+  ${s === "replaced" && real ? replacedCard(tokenPath(real), real) : ""}
   ${s === "imitation" && real ? html`<section class="card warning" role="alert"><strong>Not LONGYU's token.</strong> This token uses LONGYU's name, but LONGYU did not create it. The only official LONG is <a class="mono break" href="${tokenPath(real)}">${real}</a>.${site.officialNote ? html` ${site.officialNote}` : ""}</section>` : ""}
   ${d.launched && s !== "imitation" ? html`<section class="card note">Made with LONGYU Launch: a fixed supply minted once to its creator. It has no owner, and nobody can mint more or change it.</section>` : ""}
   <section class="stats compact">

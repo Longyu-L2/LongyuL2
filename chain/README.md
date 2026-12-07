@@ -80,6 +80,6 @@ A genesis is a chain: `genesis.json` and `rollup.json` never change after launch
 
 BNB is LONGYU's gas token, as on BSC. Wallets, bridges and exchanges already understand it, and nobody needs LONG to pay a fee. BNB arrives on LONGYU through the bridge.
 
-On mainnet, LONG is created on LONGYU itself (18 decimals, no transfer fees). Its supply started at zero and grows only as mining rewards are released, up to 3 billion from mining. The rest of the 10 billion cap can be minted only after the token generation event (TGE), through a 2-day timelock. LONG cannot be transferred before the TGE. The contracts and their addresses are in [mainnet/README.md](mainnet/README.md).
+On mainnet, LONG is created on LONGYU itself (18 decimals, no transfer fees). Its supply started at zero and grows only as mining and Node rewards are released, up to 450,000,000 (150,000,000 from mining, 300,000,000 for Node runners). The rest of the 750,000,000 maximum can be minted only after the token generation event (TGE), through a 2-day timelock. LONG cannot be transferred before the TGE. The contracts and their addresses are in [mainnet/README.md](mainnet/README.md).
 
 On the testnet, tLONG is a BEP-20 on BSC testnet with a fixed supply. Its copy on LONGYU is a standard bridged token created by the factory built into the chain: the bridge mints it only against tokens locked on BSC testnet and burns it on the way back, so the two supplies always match.

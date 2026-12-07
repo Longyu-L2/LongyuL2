@@ -182,10 +182,10 @@ test("a withdrawal whose answer was lost after its fee was paid reuses that fee,
   const store = memoryStore();
   const amount = 5n * 10n ** 15n;
   const real = net.fetcher as unknown as (url: string, init: { body: string }) => Promise<unknown>;
-  // The fee goes through; the withdrawal's answer is lost on the way.
+  // The fee goes through; the withdrawal's answer is lost on the way, both times it is asked.
   let sends = 0;
   net.fetcher = (async (url: string, init: { body: string }) => {
-    if ((JSON.parse(init.body) as { method: string }).method === "eth_sendRawTransaction" && ++sends === 2) throw new TypeError("Network request failed");
+    if ((JSON.parse(init.body) as { method: string }).method === "eth_sendRawTransaction" && ++sends >= 2) throw new TypeError("Network request failed");
     return real(url, init);
   }) as unknown as typeof fetch;
   await assert.rejects(transfers(net, CHAINS, store).withdrawToL1(owner, amount), refused("rpc_failed"));
@@ -200,4 +200,50 @@ test("a withdrawal whose answer was lost after its fee was paid reuses that fee,
 test("a fee no node of either chain asks is refused", async () => {
   await assert.rejects(transfers(fakeNet({ bsc: { gasPrice: 50_000_000_000n } })).quoteSend(owner, "bsc", TO, 1n), refused("fee_too_high"));
   await assert.rejects(transfers(fakeNet({ longyu: { l1Fee: 10n ** 16n } })).quoteSend(owner, "longyu", TO, 1n), refused("fee_too_high"));
+});
+
+test("a node that is busy or limits its callers is not the chain refusing: the build's other nodes are asked", async () => {
+  const { busyNode, chainClient, Refused } = await import("./wallet-tx.ts");
+  assert.equal(busyNode(-32005, "limit exceeded"), true);
+  assert.equal(busyNode(-32000, "Too many requests, try again later"), true);
+  assert.equal(busyNode(-32603, "Internal error"), true);
+  assert.equal(busyNode(3, "execution reverted"), false);
+  assert.equal(busyNode(-32000, "execution reverted: rate limit"), false, "a revert is the chain's answer, whatever its words");
+  assert.equal(busyNode(-32000, "nonce too low"), false);
+  assert.equal(busyNode(-32000, "insufficient funds for gas * price + value"), false);
+
+  const chain = { key: "bsc" as const, chainId: 56, rpcUrl: "https://one.example", fallbackRpcUrls: ["https://two.example", "https://three.example"], explorer: "", l1Fee: false };
+  const asked: string[] = [];
+  const answers: Record<string, () => unknown> = {};
+  const fetcher = (async (url: string) => {
+    asked.push(url);
+    return answers[url]!();
+  }) as unknown as typeof fetch;
+  const json = (body: unknown, status = 200) => ({ status, json: async () => body });
+  const c = chainClient(chain, fetcher);
+
+  // The first limits its callers, the second is down: the third answers.
+  answers["https://one.example"] = () => json({ error: { code: -32005, message: "rate limit exceeded" } });
+  answers["https://two.example"] = () => { throw new TypeError("Network request failed"); };
+  answers["https://three.example"] = () => json({ result: "0x2faf080" });
+  assert.equal(await c.call("eth_gasPrice", []), "0x2faf080");
+  assert.deepEqual(asked, ["https://one.example", "https://two.example", "https://three.example"]);
+
+  // A status that says busy counts the same, whatever its body.
+  asked.length = 0;
+  answers["https://one.example"] = () => json({ result: "0x1" }, 429);
+  answers["https://two.example"] = () => json({ result: "0x2" });
+  assert.equal(await c.call("eth_gasPrice", []), "0x2");
+
+  // The chain's own refusal is final: no other node is asked.
+  asked.length = 0;
+  answers["https://one.example"] = () => json({ error: { code: 3, message: "execution reverted", data: "0x12345678" } });
+  await assert.rejects(c.call("eth_estimateGas", [{}]), (e) => e instanceof Refused && e.data === "0x12345678");
+  assert.deepEqual(asked, ["https://one.example"]);
+
+  // No node answers: the network did not respond, after each was asked twice. Nothing is called refused.
+  asked.length = 0;
+  for (const u of Object.keys(answers)) answers[u] = () => json({ error: { code: -32005, message: "limit exceeded" } });
+  await assert.rejects(c.call("eth_gasPrice", []), refused("rpc_failed"));
+  assert.equal(asked.length, 6);
 });

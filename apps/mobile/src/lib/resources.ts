@@ -3,9 +3,9 @@
  * that shows it, kept while the app is open and refreshed when a screen comes to the front.
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { api } from "./core";
+import { api, recall, remember } from "./core";
 import { createCache, type Entry } from "./cache";
 import { claimPollDelay, liveBalances, newer, openClaim, unlockOf, type Balances, type Claim, type Live, type Reading, type Unlock } from "./rewards";
 import { clockOffset, steadyOffset } from "./server-clock";
@@ -46,8 +46,19 @@ function follow(open: boolean): void {
   following = { since, timer };
 }
 
+/**
+ * Answers a browser keeps between visits, so a page opens with the figures it last had while the
+ * API is asked again: what everyone sees, and the account's Nodes. Balances and the session are
+ * not kept: they are shown only as the API gives them.
+ */
+const KEPT_PUBLIC = ["/v1/stats", "/v1/leaderboard", "/v1/nodes/stats", "/v1/nodes/operators"];
+const KEPT_ACCOUNT = ["/v1/nodes"];
+const keeps = Platform.OS === "web";
+const keptName = (path: string) => `answer${path}`;
+
 const cache = createCache((path) => api<unknown>("GET", path), {
   onData(path, data) {
+    if (keeps && (KEPT_PUBLIC.includes(path) || KEPT_ACCOUNT.includes(path))) void remember(keptName(path), JSON.stringify(data));
     if (path === "/v1/rewards") follow(openClaim((data as { claims?: Claim[] }).claims) !== null);
     const balances = path === "/v1/rewards" ? (data as Balances) : path === "/v1/mining/status" ? (data as { balances?: Balances | null }).balances : null;
     if (!balances) return;
@@ -59,6 +70,22 @@ const cache = createCache((path) => api<unknown>("GET", path), {
 /** Starts loading what the first screens show, before any of them is on the page. */
 export function prefetch(paths: readonly string[]): void {
   for (const path of paths) void cache.load(path);
+}
+
+/**
+ * Brings back the answers kept from the last visit: the account's only when a session is open.
+ * A kept answer that no longer reads is left out.
+ */
+export async function restore(account: boolean): Promise<void> {
+  if (!keeps) return;
+  await Promise.all([...KEPT_PUBLIC, ...(account ? KEPT_ACCOUNT : [])].map(async (path) => {
+    try {
+      const data: unknown = JSON.parse((await recall(keptName(path))) ?? "null");
+      if (typeof data === "object" && data !== null) cache.seed(path, data);
+    } catch {
+      // Not readable: the API's answer fills it.
+    }
+  }));
 }
 
 /** Asks for `path` again, whatever is held. */
@@ -73,6 +100,7 @@ export function followClaim(): Promise<void> {
 /** Forgets every answer: the account signed out. */
 export function clearResources(): void {
   follow(false);
+  if (keeps) for (const path of KEPT_ACCOUNT) void remember(keptName(path), null);
   cache.clear();
   setReading(null);
 }

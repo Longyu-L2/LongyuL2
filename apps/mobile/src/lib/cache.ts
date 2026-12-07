@@ -25,6 +25,11 @@ export interface Cache {
    * any request already on its way, so what it brings back is newer than the call.
    */
   load(key: string, force?: boolean): Promise<void>;
+  /**
+   * Puts an answer kept from an earlier launch under `key`, unless one is held or on its way. It
+   * counts as stale, so the first load still asks, and `onData` is not called with it.
+   */
+  seed(key: string, data: unknown): void;
   /** Forgets everything, and drops the answers still on their way: the account has changed. */
   clear(): void;
 }
@@ -77,6 +82,10 @@ export function createCache(fetcher: (key: string) => Promise<unknown>, options:
   return {
     get,
     load,
+    seed(key, data) {
+      if (entries.get(key)?.data !== undefined || flights.has(key)) return;
+      put(key, { data, error: null, loading: false, at: 0 });
+    },
     subscribe(key, listener) {
       const set = listeners.get(key) ?? new Set();
       listeners.set(key, set);

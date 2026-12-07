@@ -359,7 +359,7 @@ const nodesStats = () => ({
   vault: { address: "0x7a01000000000000000000000000000000000a17", bnb: wei(4.82), usdt: wei(9_744.1) },
   ops: { address: "0x0950000000000000000000000000000000000009" },
   rewardsTotal: wei(1_284_400),
-  rewardPool: wei(1_000_000_000),
+  rewardPool: wei(300_000_000),
 });
 
 function nodesFixture(s: Scenario) {

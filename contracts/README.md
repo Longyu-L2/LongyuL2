@@ -53,7 +53,6 @@ Claims need no role: anyone may submit one, and it pays only the account named i
 |---|---|
 | `DeployMining.s.sol` | Schedule, vault, distributor and faucet on the L2 |
 | `DeployTestToken.s.sol`, `CreateL2Token.s.sol`, `BridgeToL2.s.sol` | The testnet token on BSC and its bridged form on the L2 |
-| `AllocateLong.s.sol` | Mint the fixed $LONG supply on BSC and split it across the allocation and vesting wallets |
 | `DeployMigration.s.sol` | The migration distributor |
 | `DeployPaymentRouter.s.sol` | The payment router on BSC |
 | `CreateSafe.s.sol`, `Safes.sol` | Multisig setup |

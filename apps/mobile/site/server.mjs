@@ -50,7 +50,8 @@ const APK_TYPE = "application/vnd.android.package-archive";
 export function chainCheckOrigins(env = process.env) {
   const file = env.LONGYU_CHAIN_CHECK || new URL(`../chain-check.${env.APP_VARIANT === "production" ? "production" : "testnet"}.json`, import.meta.url);
   const defaults = JSON.parse(readFileSync(file, "utf8"));
-  return [env.EXPO_PUBLIC_L2_RPC_URL || defaults.l2RpcUrl, env.EXPO_PUBLIC_L1_RPC_URL || defaults.l1RpcUrl].map((raw) => {
+  // With the other BSC nodes the wallet asks when the first does not answer (l1RpcFallbacks).
+  return [env.EXPO_PUBLIC_L2_RPC_URL || defaults.l2RpcUrl, env.EXPO_PUBLIC_L1_RPC_URL || defaults.l1RpcUrl, ...(defaults.l1RpcFallbacks ?? [])].map((raw) => {
     const url = new URL(raw);
     if (url.protocol !== "https:") throw new Error("the chain check's RPC addresses must be https");
     return url.origin;
@@ -99,9 +100,11 @@ const escapeAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;
 
 /**
  * The release guard (app-guard.js, first in the head) and every screen's file as a prefetch: the browser
- * fetches them while idle, so opening a tab needs no download. `screens` are the built JS file names.
+ * fetches them while idle, so opening a tab needs no download. `screens` are the built file names.
+ * The typefaces are asked for with the page, not after its script has run, and the connection to the
+ * API is opened then too: the first screen waits for both.
  */
-export function injectRelease(html, screens) {
+export function injectRelease(html, screens, apiUrl = null) {
   const text = html.toString("utf8");
   const at = text.indexOf("<head>");
   if (at < 0) return html;
@@ -111,8 +114,19 @@ export function injectRelease(html, screens) {
     .sort()
     .map((name) => `<link rel="prefetch" as="script" href="/${escapeAttr(name)}">`)
     .join("");
+  const fonts = screens
+    .filter((name) => /^assets\/[\w./-]+\.woff2$/.test(name))
+    .sort()
+    .map((name) => `<link rel="preload" as="font" type="font/woff2" href="/${escapeAttr(name)}" crossorigin>`)
+    .join("");
+  let api = "";
+  try {
+    if (apiUrl) api = `<link rel="preconnect" href="${escapeAttr(new URL(apiUrl).origin)}" crossorigin>`;
+  } catch {
+    // No API address that reads: no early connection.
+  }
   const cut = at + "<head>".length;
-  return Buffer.from(`${text.slice(0, cut)}<script src="/app-guard.js"></script>${links}${text.slice(cut)}`);
+  return Buffer.from(`${text.slice(0, cut)}<script src="/app-guard.js"></script>${api}${fonts}${links}${text.slice(cut)}`);
 }
 
 export function injectChat(html, apiUrl) {
@@ -168,7 +182,7 @@ export function loadSite(files, downloads = new Map(), siteUrl = null, apiUrl = 
   for (const [name, built] of files) {
     const page = name === "index.html" ? lightOnly(built) : built;
     const body = name === "index.html"
-      ? injectChat(shareTags(files.has("app-guard.js") ? injectRelease(page, [...files.keys()]) : page, siteUrl), apiUrl)
+      ? injectChat(shareTags(files.has("app-guard.js") ? injectRelease(page, [...files.keys()], apiUrl) : page, siteUrl), apiUrl)
       : built;
     const ext = name.split(".").pop();
     if (!Object.hasOwn(TYPES, ext)) throw new Error(`the build holds a file of an unknown type: ${name}`);

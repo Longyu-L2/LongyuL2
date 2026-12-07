@@ -56,7 +56,7 @@ export type Topic = StaticTopic | LiveTopic;
 
 /** Official contracts on LONGYU mainnet, and the bridge's on BSC. */
 export const CONTRACTS = {
-  long: "0xc6D2B2483EC93C15109FCe43d21Ac05919031655",
+  long: "0x227d09Ed52A9aaB1c58CeA205E31DFc7d7cb7D13",
   genesis: "0xeAfd490DA1a0e7970f9869D3ae3df4CA63CA1e9F",
   wbnb: "0x4200000000000000000000000000000000000006",
   swapFactory: "0xbCb5dFD7F8FBcB63eF4438E62F3b8456F08Ee693",
@@ -223,7 +223,7 @@ At the end of the 90 days, Node rewards the pool didn't pay out are shared among
 While the mining season runs, your mining also counts double on the days your Node is online.
 
 Get one in LONGYU MINE, on the Nodes tab: on the web at https://mine.longyu.network/node or in the Android app https://mine.longyu.network/download/android
-You pay from your app wallet on BNB Smart Chain, in USDT or BNB. Season 1 is 15% off until 7 Dec, 03:00 UTC: 12.75 USDT per Node instead of 15 USDT. Later seasons cost more. Buy as many as you like, up to 50 in one purchase.
+You pay from your app wallet on BNB Smart Chain, in USDT or BNB. Season 2 is 15% off until 14 Dec, 03:00 UTC: 16.15 USDT per Node instead of 19 USDT. Later seasons cost more. Buy as many as you like, up to 50 in one purchase.
 
 Then it needs a server: run your own (/runnode), or pick a community operator on the Nodes tab who runs it for 10% of the Node rewards. Your double mining stays yours in full.
 
@@ -253,7 +253,7 @@ Team: 5%, 37,500,000 LONG, locked 12 months, then released over 24 months
 
 The mining season runs from 4 Dec 2026 to 4 Mar 2027. LONG that is never mined or earned is never created, and every week LONGYU buys back and burns LONG from its revenue (gas, withdrawal and DEX fees), each burn a public transaction.
 
-TGE is planned between late December 2026 and March 2027, announced at least 7 days in advance. Until then LONG is locked. A new LONG contract goes live in the coming days: mined LONG moves over 1:1 automatically, with nothing for you to do.
+TGE is planned between late December 2026 and March 2027, announced at least 7 days in advance. Until then LONG is locked. On 7 December 2026 LONG moved to its new contract, with 750,000,000 as its maximum: 0x227d09Ed52A9aaB1c58CeA205E31DFc7d7cb7D13. Every balance moved over 1:1, with nothing for you to do.
 
 More: https://longyu.network/tokenomics`,
 };
@@ -416,7 +416,7 @@ https://mine.longyu.network/download/android
 https://mine.longyu.network/node
 安卓应用：
 https://mine.longyu.network/download/android
-用应用里的钱包在 BNB 智能链上支付，USDT 或 BNB 都可以。第 1 季限时优惠 15%，截至 12 月 7 日 03:00 UTC：每个节点 12.75 USDT（原价 15 USDT），之后每一季的价格更高。数量不限，每次最多买 50 个。
+用应用里的钱包在 BNB 智能链上支付，USDT 或 BNB 都可以。第 2 季限时优惠 15%，截至 12 月 14 日 03:00 UTC：每个节点 16.15 USDT（原价 19 USDT），之后每一季的价格更高。数量不限，每次最多买 50 个。
 
 买好之后需要一台服务器来运行：可以自己运行（/runnode），也可以在「节点」页面选择社区运营商代为运行，运营商收取节点奖励的 10%。双倍挖矿完全归你。
 
@@ -448,7 +448,7 @@ https://github.com/Longyu-L2/LongyuL2/tree/main/chain/node
 
 本挖矿季从 2026 年 12 月 4 日持续到 2027 年 3 月 4 日。从未被挖出或赚到的 LONG 永远不会被创造出来。LONGYU 每周用自己的收入（gas 费、提现手续费和 DEX 手续费）回购并销毁 LONG，每一次销毁都是公开的链上交易。
 
-TGE 计划在 2026 年 12 月下旬到 2027 年 3 月之间，至少提前 7 天公布。在那之前 LONG 是锁定的。新的 LONG 合约将在近几天上线：已挖出的 LONG 会按 1:1 自动迁移过去，你不需要做任何操作。
+TGE 计划在 2026 年 12 月下旬到 2027 年 3 月之间，至少提前 7 天公布。在那之前 LONG 是锁定的。2026 年 12 月 7 日 LONG 已迁移到新合约，总量固定为 750,000,000：0x227d09Ed52A9aaB1c58CeA205E31DFc7d7cb7D13。所有余额已按 1:1 自动迁移，你不需要做任何操作。
 
 详细说明：
 https://longyu.network/tokenomics`,

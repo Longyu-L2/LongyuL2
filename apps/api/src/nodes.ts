@@ -11,7 +11,7 @@
  *  - the boost to the holder's session that day: NODE_BOOST_BPS at NODE_FULL_UPTIME_BPS or more, in
  *    proportion down to NODE_MIN_UPTIME_BPS, nothing below (the reward rules' boost cap still applies);
  *  - the Node reward: NODE_DAILY_REWARD by the same share, whether or not the holder mined, until
- *    NODE_REWARD_POOL is used up. It is accounted only (paid at the TGE), never put in a mining root.
+ *    NODE_REWARD_POOL is used up. With NODE_REWARDS_CLAIMABLE it joins the mining root and is claimed with mining.
  *    An operator keeps NODE_OPERATOR_FEE_BPS of the part earned in the slots its server ran.
  * For the day still running the same rule is applied to the slots so far: what the day gives if the
  * server keeps going as it has. Settlement counts the whole day.

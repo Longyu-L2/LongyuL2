@@ -90,6 +90,7 @@ export function siteOf(config: Config, build = ""): Site {
     verification: config.VERIFICATION,
     officialNote: config.OFFICIAL_NOTE.trim() || null,
     official: config.OFFICIAL_TOKENS.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+    replaced: config.REPLACED_TOKENS.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
     // WBNB from the start; LONGYU Swap's pools as they are checked (markPools).
     verified: new Set([WBNB.toLowerCase()]),
     labels,
@@ -380,7 +381,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const a = normAddress((req.params as { address: string }).address);
     if (!a) return reply.code(404).send("Not found");
     reply.header("cache-control", "public, max-age=300").header("content-security-policy", "default-src 'none'");
-    if (site.official?.includes(a)) return reply.redirect(`/static/mark.svg?v=${site.build}`);
+    // LONGYU's earlier, replaced token keeps LONGYU's mark: it is LONGYU's, not a look-alike.
+    if (site.official?.includes(a) || site.replaced?.includes(a)) return reply.redirect(`/static/mark.svg?v=${site.build}`);
     if (a === WBNB) return reply.redirect(`/static/bnb.png?v=${site.build}`);
     const logo = (await readLogo(a)) ?? monogramSvg((await Q.token(db, a))?.symbol ?? null);
     return reply.type(logo.type).send(logo.body);

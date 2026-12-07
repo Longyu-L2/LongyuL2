@@ -221,8 +221,19 @@ export async function settleNextDay(deps: Deps): Promise<bigint | null> {
   }
   // A bonus for the Nodes left unsold when the Node term ends, once there is one, would join the extras here.
 
+  // Mining never pays more than MINING_POOL: an even share of what is left for each mining day left.
+  const mined = toBig((await deps.db.query<{ total: string }>(
+    "SELECT COALESCE(sum((stats->>'dayReward')::numeric), 0)::text AS total FROM settlements WHERE day < $1",
+    [day],
+  )).rows[0]!.total);
+  const poolLeft = deps.config.MINING_POOL > mined ? deps.config.MINING_POOL - mined : 0n;
+  const seasonEnd = deps.config.MINING_SEASON_END;
+  const lastMiningDay = seasonEnd === undefined ? null : (seasonEnd - 1n - deps.schedule.startTime) / 86_400n;
+  const miningBudget = lastMiningDay !== null && lastMiningDay > day ? poolLeft / (lastMiningDay - day + 1n) : poolLeft;
+
   const out = settleDay(ledger, {
     day,
+    miningBudget,
     schedule: deps.schedule,
     params: deps.rewards,
     chain: {

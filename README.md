@@ -30,16 +30,16 @@ LONGYU mainnet has been live since 21 November 2026. The public testnet keeps ru
 | LONGYU MINE | https://mine.longyu.network |
 | Developers | https://longyu.network/developers |
 
-LONG is created only by mining and is locked until the TGE: nobody can move it, pool it or trade it before then.
+LONG has a fixed maximum of 750,000,000. Before the TGE it is created only by mining and Node rewards (at most 450,000,000); the rest can be created only after the TGE, through the founders' Safe and a 2-day timelock. LONG is locked until the TGE: nobody can move it, pool it or trade it before then.
 
 Contracts on LONGYU mainnet:
 
 | Contract | Address |
 |---|---|
-| LONG (`LongMiningToken`) | `0xc6D2B2483EC93C15109FCe43d21Ac05919031655` |
-| MintingVault | `0x185eEc50d8D22090575D48bcF416237339c9eD06` |
-| MiningDistributor | `0x39F71d572a8aeE7D2DDF6F94c01f47908304f8d2` |
-| EmissionSchedule | `0xbe5322A2149770611B59C037A80cEFE9ea1017Fb` |
+| LONG (`LongMiningToken`) | `0x227d09Ed52A9aaB1c58CeA205E31DFc7d7cb7D13` |
+| MintingVault | `0xDEB3DEAeC58168ac2e0e74005e18C7D8ccA07559` |
+| MiningDistributor | `0xB3A7209510a71CB66FB84E698b8703E40cb2f55f` |
+| EmissionSchedule | `0x9C8C7008a364B1AA0dDCE1b3208c6F187B269f07` |
 | Swap factory | `0xbCb5dFD7F8FBcB63eF4438E62F3b8456F08Ee693` |
 | Swap router | `0x39232e1F40a70e1B9d6c78945a5Bc0aE769646B5` |
 | TokenLauncher | `0x0F6f17ABD46463F2B431104e1895bBE6AA91d7BF` |

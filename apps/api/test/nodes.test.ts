@@ -12,7 +12,7 @@ import { USDT, agent, giveNode, member, minedOn, nodesEnv, ownerOf, userIdOf } f
 
 const admin = (name: "alice" | "bob") => ({ "x-admin-key": ADMIN_KEYS[name] });
 const PASS_SIGNER = privateKeyToAccount(NODE_PASS_KEY).address;
-const POOL = (1_000_000_000n * 10n ** 18n).toString();
+const POOL = (300_000_000n * 10n ** 18n).toString();
 
 type PassBody = { wallet: string; kind: 0 | 1; discountBps: number; quantity: number; nonce: string; deadline: number };
 type Pass = { pass: PassBody; signature: Hex; sale: string; chainId: number; seasonId: number | null; price: { usdt: string; bnbWei: string } | null };
@@ -75,7 +75,7 @@ test("nodes: settings are checked when Nodes are on", async () => {
     [c.NODE_BOOST_BPS, c.NODE_FULL_UPTIME_BPS, c.NODE_MIN_UPTIME_BPS, c.NODE_SLOT_SECONDS, c.NODE_MAX_LAG_BLOCKS, c.NODE_FREE_COUNT, c.NODE_DISCOUNT_COUNT, c.NODE_DISCOUNT_BPS],
     [10_000, 10_000, 0, 300, 2_400, 200, 1_000, 3_000],
   );
-  assert.deepEqual([c.NODE_DAILY_REWARD, c.NODE_REWARD_POOL, c.NODE_OPERATOR_MAX, c.NODE_OPERATOR_FEE_BPS], [500n * 10n ** 18n, 10n ** 27n, 100, 1_000]);
+  assert.deepEqual([c.NODE_DAILY_REWARD, c.NODE_REWARD_POOL, c.NODE_OPERATOR_MAX, c.NODE_OPERATOR_FEE_BPS], [500n * 10n ** 18n, 300_000_000n * 10n ** 18n, 100, 1_000]);
   assert.throws(() => loadConfig({ ...base, NODE_SLOT_SECONDS: "7" }));
   assert.throws(() => loadConfig({ ...base, NODE_FULL_UPTIME_BPS: "9000", NODE_MIN_UPTIME_BPS: "9500" }), /NODE_MIN_UPTIME_BPS/);
   assert.throws(() => loadConfig({ ...base, NODE_DISCOUNT_BPS: "3001" }));

@@ -9,6 +9,8 @@ import type { Hex } from "viem";
 interface ChainCheckDefaults {
   l2RpcUrl: string;
   l1RpcUrl: string;
+  /** Other public BSC nodes the wallet asks when the first does not answer. */
+  l1RpcFallbacks?: string[];
   outputOracle: string;
 }
 
@@ -23,6 +25,7 @@ const defaults: ChainCheckDefaults =
 export const chainCheck = {
   l2RpcUrl: process.env.EXPO_PUBLIC_L2_RPC_URL || defaults.l2RpcUrl,
   l1RpcUrl: process.env.EXPO_PUBLIC_L1_RPC_URL || defaults.l1RpcUrl,
+  l1RpcFallbacks: defaults.l1RpcFallbacks ?? [],
   outputOracle: (process.env.EXPO_PUBLIC_L1_OUTPUT_ORACLE || defaults.outputOracle) as Hex,
 };
 
@@ -32,6 +35,8 @@ export interface WalletChain {
   key: ChainKey;
   chainId: number;
   rpcUrl: string;
+  /** Other nodes of the same chain, asked when the first does not answer. */
+  fallbackRpcUrls?: string[];
   explorer: string;
   /** LONGYU: transactions also pay an L1 data fee. */
   l1Fee: boolean;
@@ -59,7 +64,7 @@ export interface WalletChains {
 export const walletChains: WalletChains =
   process.env.EXPO_PUBLIC_APP_VARIANT === "production"
     ? {
-        bsc: { key: "bsc", chainId: 56, rpcUrl: chainCheck.l1RpcUrl, explorer: "https://bscscan.com", l1Fee: false },
+        bsc: { key: "bsc", chainId: 56, rpcUrl: chainCheck.l1RpcUrl, fallbackRpcUrls: chainCheck.l1RpcFallbacks, explorer: "https://bscscan.com", l1Fee: false },
         longyu: { key: "longyu", chainId: 668800, rpcUrl: chainCheck.l2RpcUrl, explorer: "https://explorer.longyu.network", l1Fee: true },
         bridge: "0xA44A484bfDBfB97951A172fC798389Dd37599a5a",
         bridgePage: "https://bridge.longyu.network",

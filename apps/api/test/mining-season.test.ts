@@ -124,3 +124,19 @@ test("mining season: unset, mining has no end", async () => {
     await env.close();
   }
 });
+
+test("mining pool: all days together never pay more than MINING_POOL, an even share a day", async () => {
+  const env = await makeEnv({ env: { MINING_SEASON_END: END.toString(), MINING_POOL: (30n * E18).toString() } });
+  try {
+    const a = await readyUser(env, "a");
+    // 24 LONG a day at the usual rate; the pool leaves 10 for each of the three mining days.
+    await minedOn(env, await userIdOf(env, a), [0n, 1n, 2n]);
+    env.clock.at(3n, 16n * 60n);
+    assert.deepEqual(await settleAll(env), [0n, 1n, 2n]);
+    const paid = (await env.deps.db.query<{ stats: { dayReward: string; scaled: boolean } }>("SELECT stats FROM settlements ORDER BY day")).rows;
+    assert.deepEqual(paid.map((r) => [r.stats.dayReward, r.stats.scaled]), [0, 1, 2].map(() => [(10n * E18).toString(), true]));
+    assert.equal(await cumulative(env, a), (30n * E18).toString());
+  } finally {
+    await env.close();
+  }
+});

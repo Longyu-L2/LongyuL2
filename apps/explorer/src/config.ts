@@ -61,6 +61,11 @@ export const ConfigSchema = z.object({
    */
   /** A line about LONG, shown on LONG's pages and in every imitation warning ("... not tradable yet"). */
   OFFICIAL_NOTE: z.string().max(200).default(""),
+  /** LONGYU's earlier tokens that an official one replaced one for one, comma-separated: marked "Replaced", never "Not official". */
+  REPLACED_TOKENS: z
+    .string()
+    .default("")
+    .refine((v) => v.split(",").map((s) => s.trim()).filter(Boolean).every((a) => /^0x[0-9a-fA-F]{40}$/.test(a)), "comma-separated addresses"),
   OFFICIAL_TOKENS: z
     .string()
     .default("")

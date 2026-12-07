@@ -4,7 +4,7 @@ import { getLocales } from "expo-localization";
 import { accountTurn, untilLoaded } from "./answers";
 import { api, loadTokens, recall, remember, setSignedOutHandler } from "./core";
 import { pickLanguage, translator, type StringKey } from "./i18n";
-import { clearResources, prefetch } from "./resources";
+import { clearResources, prefetch, restore } from "./resources";
 
 export interface Me {
   id: string;
@@ -53,7 +53,7 @@ interface AppState {
 const Ctx = createContext<AppState | null>(null);
 
 /** What the first screens show: asked for as soon as the session is known, not when each screen opens. */
-const FIRST = ["/v1/mining/status", "/v1/rewards", "/v1/stats", "/v1/leaderboard"];
+const FIRST = ["/v1/mining/status", "/v1/rewards", "/v1/stats", "/v1/leaderboard", "/v1/nodes/stats", "/v1/nodes", "/v1/nodes/operators"];
 
 /** A value kept from the last launch, or null when it is missing or no longer reads as one. */
 function kept<T extends object>(text: string | null, has: keyof T & string): T | null {
@@ -123,6 +123,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         if (chain) setNetwork((now) => now ?? chain);
         if (open) {
           setSignedIn(true);
+          await restore(true);
           prefetch(FIRST);
           // The account as it was at the last launch shows at once; the API's answer replaces it.
           const last = kept<Me>(lastMe, "handle");
@@ -132,6 +133,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           } else {
             await refreshMe();
           }
+        } else {
+          await restore(false);
         }
       } catch {
         // A session that cannot be read starts signed out.

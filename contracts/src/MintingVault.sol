@@ -11,13 +11,16 @@ import {IMiningVault} from "./interfaces/IMiningVault.sol";
 
 interface IMintedLong {
     function mintMined(address to, uint256 amount) external;
+    /// Created by the token itself for balances of the LONG it replaces: already in miners' wallets.
+    function migrated() external view returns (uint256);
 }
 
 /// @title MintingVault
 /// @notice The mining vault of LONGYU mainnet: it holds no pool. As rewards become claimable it creates
 ///         them (LongMiningToken.mintMined) and sends them to the distributor, never more than the
 ///         distributor's claimable total and never more than the emission schedule's budget to date.
-///         So every LONG in existence before the TGE was mined.
+///         So every LONG in existence before the TGE was mined. What the token created for balances of
+///         the LONG it replaces was paid to miners before, so it counts as sent.
 /// @dev Anyone may call `release`. A distributor that has been replaced gives back what it still holds
 ///      (`takeBack`); that is sent on again before anything new is created. The admin (a timelock) can
 ///      point the vault at a new distributor.
@@ -60,7 +63,8 @@ contract MintingVault is IMiningVault, AccessControl, ReentrancyGuard {
         uint256 allowed = IMiningDistributor(d).activeTotalEntitled();
         uint256 scheduled = schedule.cumulativeBudget(schedule.currentDay());
         if (allowed > scheduled) allowed = scheduled;
-        return allowed > released ? allowed - released : 0;
+        uint256 sent = released + IMintedLong(asset).migrated();
+        return allowed > sent ? allowed - sent : 0;
     }
 
     /// @notice Sends the releasable amount to the distributor: first what it holds (given back by a

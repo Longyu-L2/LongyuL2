@@ -19,7 +19,7 @@ import {MiningDistributor} from "../src/MiningDistributor.sol";
 ///      WATCH, WATCHTOWER   the API's watch key and the watchtower's guardian key: guardians too
 ///      PUBLISHER           the key that posts the daily roots
 ///      START_TIME          UTC midnight of mining day 0: today's, or one within the next 30 days
-///      POOL                everything mining can ever create (the rest of the 10 billion is for the TGE)
+///      POOL                everything mining and Node rewards can ever create (the rest of the 750,000,000 is for the TGE)
 ///      DAILY_BUDGET, PERIOD_DAYS, DECAY_BPS   the emission schedule
 ///      UNLOCK_DEADLINE     the latest moment LONG unlocks by itself (at most three years ahead)
 ///      MAX_PER_DAY         per-account bound, default 90 LONG
@@ -104,7 +104,7 @@ contract DeployMainnetMining is Script {
         }
 
         d.schedule = new EmissionSchedule(p.start, p.daily, p.periodDays, p.decayBps, p.pool);
-        d.long = new LongMiningToken(deployer, d.schedule, p.unlockDeadline);
+        d.long = new LongMiningToken(deployer, d.schedule, p.unlockDeadline, address(0), address(0));
         d.vault = new MintingVault(address(d.long), d.schedule, deployer);
         d.distributor = new MiningDistributor(
             address(d.long), d.schedule, p.maxPerDay, 12 hours, p.maxIncrease, deployer, p.publisher, p.safe, address(0)

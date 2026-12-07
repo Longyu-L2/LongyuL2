@@ -1,5 +1,6 @@
 {
   "l2RpcUrl": "https://rpc.longyu.network",
   "l1RpcUrl": "https://bsc-rpc.publicnode.com",
+  "l1RpcFallbacks": ["https://bsc-dataseed.bnbchain.org", "https://bsc.drpc.org"],
   "outputOracle": "0x77fF9CDD8B92869D428956695dE0e2d94a75aDC8"
 }

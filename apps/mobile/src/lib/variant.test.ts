@@ -61,12 +61,14 @@ test("the chain check reads the variant's network", () => {
     assert.deepEqual(loadAs<Chains>("./chains.ts", v).chainCheck, {
       l2RpcUrl: "https://rpc-testnet.longyu.network",
       l1RpcUrl: "https://bsc-testnet-rpc.publicnode.com",
+      l1RpcFallbacks: [],
       outputOracle: "0x2dC53f20F511Bf079167Ef013d6107787E620fE3",
     });
   }
   assert.deepEqual(loadAs<Chains>("./chains.ts", "production").chainCheck, {
     l2RpcUrl: "https://rpc.longyu.network",
     l1RpcUrl: "https://bsc-rpc.publicnode.com",
+    l1RpcFallbacks: ["https://bsc-dataseed.bnbchain.org", "https://bsc.drpc.org"],
     outputOracle: "0x77fF9CDD8B92869D428956695dE0e2d94a75aDC8",
   });
 });
@@ -81,7 +83,7 @@ test("the wallet's chains are the variant's, and only the mainnet app has the br
   }
   const { walletChains } = loadAs<Chains>("./chains.ts", "production");
   assert.deepEqual(walletChains, {
-    bsc: { key: "bsc", chainId: 56, rpcUrl: "https://bsc-rpc.publicnode.com", explorer: "https://bscscan.com", l1Fee: false },
+    bsc: { key: "bsc", chainId: 56, rpcUrl: "https://bsc-rpc.publicnode.com", fallbackRpcUrls: ["https://bsc-dataseed.bnbchain.org", "https://bsc.drpc.org"], explorer: "https://bscscan.com", l1Fee: false },
     longyu: { key: "longyu", chainId: 668800, rpcUrl: "https://rpc.longyu.network", explorer: "https://explorer.longyu.network", l1Fee: true },
     bridge: "0xA44A484bfDBfB97951A172fC798389Dd37599a5a",
     bridgePage: "https://bridge.longyu.network",

@@ -580,7 +580,7 @@ test("live: /supply and /stats read the chain, keep the numbers for a while, and
   const h = harness();
   await h.dm(ALICE, "/supply");
   assert.match(sent(h)[0]!.text, /^LONG mined so far: 1,234,567\.89 LONG\.\n\nLONG's total supply is fixed at 750,000,000/);
-  assert.deepEqual(h.rpc.calls, [{ method: "eth_call", params: [{ to: "0xc6D2B2483EC93C15109FCe43d21Ac05919031655", data: "0x18160ddd" }, "latest"] }]);
+  assert.deepEqual(h.rpc.calls, [{ method: "eth_call", params: [{ to: "0x227d09Ed52A9aaB1c58CeA205E31DFc7d7cb7D13", data: "0x18160ddd" }, "latest"] }]);
 
   await h.clock.advance(2000);
   await h.dm(ALICE, "/stats");

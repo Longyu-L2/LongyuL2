@@ -167,7 +167,7 @@ function refresh(used: Tokens): Promise<boolean> {
 }
 
 function acrossTabs<T>(fn: () => Promise<T>): Promise<T> {
-  const locks = navigator.locks as LockManager | undefined;
+  const locks = (browser ? navigator.locks : undefined) as LockManager | undefined;
   return locks ? (locks.request("longyu.refresh", fn) as Promise<T>) : fn();
 }
 

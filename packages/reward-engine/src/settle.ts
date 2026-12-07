@@ -88,6 +88,11 @@ export interface SettleInput {
   rebind?: readonly { from: Address; to: Address }[];
   /** Rewards from outside the mining engine (Node owner rewards, operator fees) added after mining. */
   extras?: readonly { account: Address; amount: bigint }[];
+  /**
+   * The most mining may pay on `day`, when that is less than the schedule's budget for the day (the
+   * schedule also covers the extras). Mining above it is scaled down, as it is above the budget.
+   */
+  miningBudget?: bigint;
   pendingExpiryDays?: bigint;
 }
 
@@ -263,7 +268,9 @@ export function settleDay(prev: LedgerState, input: SettleInput): SettleOutput {
     if (m.tier >= params.entitledFromTier && !a.frozen) a.verified = true;
     return a.frozen ? { ...m, tier: 0 as const } : m;
   });
-  const result = computeDay(params, dailyBudget(schedule, day), miners);
+  const scheduled = dailyBudget(schedule, day);
+  const miningBudget = input.miningBudget !== undefined && input.miningBudget < scheduled ? input.miningBudget : scheduled;
+  const result = computeDay(params, miningBudget, miners);
   let toEntitlement = 0n;
   let toPending = 0n;
   const earned: { account: Address; amount: bigint }[] = [];

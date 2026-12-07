@@ -97,28 +97,62 @@ export interface Fee {
 
 export type Standing = "success" | "failed" | "pending" | "unknown" | "replaced";
 
+/**
+ * Whether a node's error says the node itself could not serve the call (its limits, its load, its
+ * own faults), as public nodes word it, and not that the chain refuses the call.
+ */
+export function busyNode(code: unknown, message: string): boolean {
+  // A revert is the chain's own answer, whatever its words.
+  if (code === 3 || /revert/i.test(message)) return false;
+  if (code === -32005 || code === -32029 || code === -32097 || code === 429) return true;
+  return /rate.?limit|too many|limit exceeded|exceeded.*(limit|quota)|quota|capacity|overload|timed? ?out|unavailable|try again|internal error|header not found|missing trie node|forbidden|not allowed|unauthori[sz]ed|method not (found|supported|available)/i.test(message);
+}
+
 /** One chain's node, read and written through JSON-RPC. */
 export function chainClient(chain: WalletChain, fetcher: Fetch) {
-  async function call<T>(method: string, params: unknown[]): Promise<T> {
+  const urls = [chain.rpcUrl, ...(chain.fallbackRpcUrls ?? [])];
+  /** One address asked once. Null: it did not answer the question (unreachable, busy, limiting), and another may. */
+  async function ask<T>(url: string, method: string, params: unknown[]): Promise<{ result: T } | { refused: Refused } | null> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15_000);
-    let body: { result?: T; error?: { message?: unknown; data?: unknown } } | null;
+    let body: { result?: T; error?: { code?: unknown; message?: unknown; data?: unknown } } | null;
     try {
-      const res = await fetcher(chain.rpcUrl, {
+      const res = await fetcher(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
         signal: controller.signal,
       });
+      if (res.status === 429 || res.status >= 500) return null;
       body = (await res.json()) as typeof body;
     } catch {
-      throw new PayError("rpc_failed");
+      return null;
     } finally {
       clearTimeout(timer);
     }
-    if (body?.error) throw new Refused(String(body.error.message ?? ""), body.error.data);
-    if (!body || body.result === undefined) throw new PayError("rpc_failed");
-    return body.result;
+    if (body?.error) {
+      const message = String(body.error.message ?? "");
+      return busyNode(body.error.code, message) ? null : { refused: new Refused(message, body.error.data) };
+    }
+    if (!body || body.result === undefined) return null;
+    return { result: body.result };
+  }
+
+  /**
+   * Asks the chain's node, and the build's other nodes of the same chain when it does not answer: a
+   * public node that is busy or limits its callers says so with an error, which is not the chain
+   * refusing the call. Every address is asked twice before the network counts as not responding.
+   */
+  async function call<T>(method: string, params: unknown[]): Promise<T> {
+    for (let round = 0; round < 2; round++) {
+      for (const url of urls) {
+        const answer = await ask<T>(url, method, params);
+        if (!answer) continue;
+        if ("refused" in answer) throw answer.refused;
+        return answer.result;
+      }
+    }
+    throw new PayError("rpc_failed");
   }
 
   let checked = false;

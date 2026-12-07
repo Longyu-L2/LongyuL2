@@ -50,20 +50,21 @@ This document is the design: what each part does, the numbers, and how the parts
 On top of double mining, every Node earns its own LONG for the work its server does, whether or not
 the owner opens the app that day.
 
-- 500 LONG a day per Node, proportional to the day's uptime (same rule as the boost). Counted per
-  mining day by the API and shown in the app.
-- Paid from a Node reward pool of 1,000,000,000 LONG (10% of the supply), created once at the TGE from
-  the part of the 10 billion that mining does not use, and claimed then with a proof, like mining.
-  All LONG is locked until the TGE anyway, so this changes nothing for a holder's timing.
+- Up to 500 LONG a day per Node, proportional to the day's uptime (same rule as the boost), for 90
+  days from the Node's first day running (`NODE_TERM_DAYS`; Nodes that existed before 4 December 2026
+  start on that day, `NODE_TERM_FROM`): at most 45,000 LONG per Node. Counted per mining day by the
+  API and shown in the app.
+- Paid from the Node reward pool of 300,000,000 LONG, 40% of LONG's fixed supply of 750,000,000. The
+  rewards are in the mining root and are claimed with mining (`NODE_REWARDS_CLAIMABLE`); all LONG is
+  locked until the TGE anyway.
 - When the pool is used up, Node rewards stop; double mining continues.
-- These rewards do not go through the mining distributor, so the distributor's fixed per-miner daily
-  limit (90 LONG) does not cap them.
-- Settings: `NODE_DAILY_REWARD` (500 LONG) and `NODE_REWARD_POOL` (1,000,000,000 LONG).
-- Each Node earns its own reward, so an owner with three Nodes online earns three times 500. Double
-  mining is per account and does not stack: any number of online Nodes gives one double.
+- Settings: `NODE_DAILY_REWARD` (500 LONG) and `NODE_REWARD_POOL` (300,000,000 LONG).
+- Each Node earns its own reward, so an owner with three Nodes online earns up to three times 500.
+  Double mining is per account and does not stack: any number of online Nodes gives one double.
 
-At full size, 6,200 Nodes online every day earn about 1.13 billion LONG a year: the pool lasts about
-eleven months at full size, longer while fewer Nodes run.
+At full size, 6,200 Nodes online every day of their 90 days earn 279,000,000 LONG, inside the pool.
+What unsold Nodes would have earned is shared at the end of the 90 days among the Nodes that ran, by
+days online and up to as much again per Node; the rest is never created.
 
 ## Contracts (BNB Smart Chain)
 

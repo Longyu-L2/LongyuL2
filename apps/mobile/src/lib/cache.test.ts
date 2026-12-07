@@ -128,3 +128,29 @@ test("clearing forgets everything, and an answer still on its way is dropped", a
   await next;
   assert.equal(cache.get("/a").data, "theirs");
 });
+
+test("an answer kept from an earlier launch shows at once and is still asked for", async () => {
+  const { calls, fetcher } = remote();
+  const told: unknown[] = [];
+  const cache = createCache(fetcher, { fresh: 5000, now: () => 9000, onData: (_key, data) => told.push(data) });
+  cache.seed("/a", { n: 1 });
+  assert.deepEqual(cache.get("/a"), { data: { n: 1 }, error: null, loading: false, at: 0 });
+  assert.deepEqual(told, [], "a kept answer is not news");
+
+  const load = cache.load("/a");
+  assert.equal(calls.length, 1, "kept answers count as stale");
+  assert.deepEqual(cache.get("/a").data, { n: 1 }, "and stay on the page meanwhile");
+  calls[0]!.resolve({ n: 2 });
+  await load;
+  assert.deepEqual(cache.get("/a").data, { n: 2 });
+
+  // It never takes the place of an answer that is held, or of one on its way.
+  cache.seed("/a", { n: 0 });
+  assert.deepEqual(cache.get("/a").data, { n: 2 });
+  const flying = cache.load("/b");
+  cache.seed("/b", { n: 0 });
+  assert.equal(cache.get("/b").data, undefined);
+  calls[1]!.resolve({ n: 3 });
+  await flying;
+  assert.deepEqual(cache.get("/b").data, { n: 3 });
+});

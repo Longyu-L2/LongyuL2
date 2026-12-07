@@ -40,7 +40,7 @@ contract ReplaceDistributorMainnetLocalTest is Test {
                 watchtower: makeAddr("watchtower"),
                 publisher: publisher,
                 start: 20_000 days,
-                pool: 3_000_000_000e18,
+                pool: 450_000_000e18,
                 daily: 8_219_179e18,
                 periodDays: 365,
                 decayBps: 0,

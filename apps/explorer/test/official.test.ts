@@ -148,3 +148,15 @@ test("LONGYU's own working tokens carry a plain tick: WBNB, and pools the swap's
   assert.match(page, /class="verified" title="Verified: part of LONGYU"/);
   assert.doesNotMatch(page, /Official LONGYU/);
 });
+
+test("an earlier LONGYU token replaced one for one is marked replaced, never as an imitation", () => {
+  const NEW = "0x227d09Ed52A9aaB1c58CeA205E31DFc7d7cb7D13";
+  const s = siteOf(ConfigSchema.parse({ RPC_URL: "http://node.invalid", CHAIN_ID: "668800", OFFICIAL_TOKENS: NEW, REPLACED_TOKENS: LONG }));
+  assert.equal(standing(s, row(LONG, "LONGYU", "LONG")), "replaced");
+  assert.equal(standing(s, row(NEW, "LONGYU", "LONG")), "official");
+  assert.equal(standing(s, row(FAKE, "LONGYU", "LONG")), "imitation");
+  const html = String(tokenPage(s, row(LONG, "LONGYU", "LONG"), { supply: 0n, tab: "transfers", page: 1, transfers: [], holders: [] }));
+  assert.match(html, /Replaced\.<\/strong> This is LONGYU's earlier LONG/);
+  assert.match(html, new RegExp(NEW.toLowerCase()));
+  assert.doesNotMatch(html, /did not create it/);
+});

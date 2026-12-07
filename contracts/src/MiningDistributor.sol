@@ -26,7 +26,8 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 ///        shorten it. A root that matures with a total below what has been claimed is dropped, and
 ///        the root before it stays claimable.
 ///      - A distributor that replaces another starts from the claimed amounts of the one before:
-///        it copies them on chain while that one is paused, and posts no root until they add up.
+///        it copies them on chain while that one is paused, and posts no root until they add up. It
+///        pays the same asset, or the asset that replaces it one for one.
 ///      - Per-user sanity bound: no leaf above `maxRewardPerDay` x (day + 1).
 ///      - A leaf may shrink (forfeiture), but claims only ever pay `cumulative - claimed`, so
 ///        nothing already paid is clawed back and nothing is paid twice.
@@ -38,6 +39,11 @@ interface IPredecessorDistributor {
     function paused() external view returns (bool);
     function claimed(address account) external view returns (uint256);
     function totalClaimed() external view returns (uint256);
+}
+
+/// A reward token that replaces another one for one names the one it replaces.
+interface IReplacingAsset {
+    function replaces() external view returns (address);
 }
 
 contract MiningDistributor is IMiningDistributor, AccessControl, Pausable, ReentrancyGuard {
@@ -149,8 +155,9 @@ contract MiningDistributor is IMiningDistributor, AccessControl, Pausable, Reent
             revert InvalidDelay();
         }
         if (maxDailyIncrease_ == 0 || maxDailyIncrease_ > type(uint128).max) revert InvalidIncrease();
-        if (predecessor_ != address(0) && IPredecessorDistributor(predecessor_).asset() != asset_) {
-            revert PredecessorAssetMismatch();
+        if (predecessor_ != address(0)) {
+            address before = IPredecessorDistributor(predecessor_).asset();
+            if (before != asset_ && !_replaces(asset_, before)) revert PredecessorAssetMismatch();
         }
         predecessor = IPredecessorDistributor(predecessor_);
         carryOverComplete = predecessor_ == address(0);
@@ -379,6 +386,15 @@ contract MiningDistributor is IMiningDistributor, AccessControl, Pausable, Reent
     }
 
     // --------------------------------------------------------------- internal
+
+    function _replaces(address asset_, address before) private view returns (bool) {
+        if (asset_.code.length == 0 || before == address(0)) return false;
+        try IReplacingAsset(asset_).replaces() returns (address replaced) {
+            return replaced == before;
+        } catch {
+            return false;
+        }
+    }
 
     function _isMatured() internal view returns (bool) {
         return !paused() && _pending.root != bytes32(0) && block.timestamp >= pendingClaimableAt();

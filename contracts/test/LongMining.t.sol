@@ -8,11 +8,11 @@ import {MiningDistributor} from "../src/MiningDistributor.sol";
 import {LongMiningToken} from "../src/LongMiningToken.sol";
 import {Merkle} from "./utils/Merkle.sol";
 
-/// LONG on mainnet: created only by mining, locked until the TGE, at most 10 billion.
+/// LONG on mainnet: created only by mining, locked until the TGE, at most 750,000,000.
 contract LongMiningTest is Test {
     uint256 constant START = 20_000 days;
     uint256 constant DAILY = 12_000_000e18;
-    uint256 constant POOL = 3_500_000_000e18;
+    uint256 constant POOL = 450_000_000e18;
     uint256 constant MAX_PER_DAY = 90e18;
     uint256 constant DELAY = 12 hours;
 
@@ -32,7 +32,7 @@ contract LongMiningTest is Test {
         vm.warp(START + 2 days + 1 hours);
         deadline = uint64(block.timestamp + 365 days);
         schedule = new EmissionSchedule(START, DAILY, 30, 0, POOL);
-        long = new LongMiningToken(admin, schedule, deadline);
+        long = new LongMiningToken(admin, schedule, deadline, address(0), address(0));
         vault = new MintingVault(address(long), schedule, admin);
         dist = _distributor();
         vm.startPrank(admin);
@@ -135,13 +135,13 @@ contract LongMiningTest is Test {
         long.mintMined(alice, POOL + 1);
     }
 
-    function test_AllocationsComeOnlyAfterTheTgeAndWithinTheTenBillion() public {
+    function test_AllocationsComeOnlyAfterTheTgeAndWithinTheMaximum() public {
         vm.prank(admin);
         vm.expectRevert(LongMiningToken.Locked.selector);
         long.mintAllocation(admin, 1);
         vm.startPrank(admin);
         long.unlock();
-        uint256 rest = 10_000_000_000e18 - POOL;
+        uint256 rest = 750_000_000e18 - POOL;
         vm.expectRevert(abi.encodeWithSelector(LongMiningToken.AboveAllocationCap.selector, rest + 1, rest));
         long.mintAllocation(admin, rest + 1);
         long.mintAllocation(admin, rest);
@@ -149,11 +149,11 @@ contract LongMiningTest is Test {
         vm.prank(alice);
         vm.expectRevert();
         long.mintAllocation(alice, 0);
-        // Mining can still fill its pool once the schedule reaches it; together never more than 10 billion.
+        // Mining can still fill its pool once the schedule reaches it; together never more than 750,000,000.
         vm.warp(START + 300 days);
         vm.prank(address(vault));
         long.mintMined(alice, POOL);
-        assertEq(long.totalSupply(), 10_000_000_000e18);
+        assertEq(long.totalSupply(), 750_000_000e18);
     }
 
     function test_TheVaultNeverCreatesMoreThanTheSchedule() public {
@@ -201,16 +201,16 @@ contract LongMiningTest is Test {
 
     function test_ConstructorRefusesBadSettings() public {
         vm.expectRevert(LongMiningToken.ZeroAddress.selector);
-        new LongMiningToken(address(0), schedule, deadline);
-        EmissionSchedule huge = new EmissionSchedule(START, DAILY, 30, 0, 10_000_000_000e18 + 1);
-        vm.expectRevert(abi.encodeWithSelector(LongMiningToken.CapOutOfRange.selector, 10_000_000_000e18 + 1));
-        new LongMiningToken(admin, huge, deadline);
+        new LongMiningToken(address(0), schedule, deadline, address(0), address(0));
+        EmissionSchedule huge = new EmissionSchedule(START, DAILY, 30, 0, 750_000_000e18 + 1);
+        vm.expectRevert(abi.encodeWithSelector(LongMiningToken.CapOutOfRange.selector, 750_000_000e18 + 1));
+        new LongMiningToken(admin, huge, deadline, address(0), address(0));
         uint64 late = uint64(block.timestamp + 3 * 365 days + 1);
         vm.expectRevert(abi.encodeWithSelector(LongMiningToken.DeadlineOutOfRange.selector, late));
-        new LongMiningToken(admin, schedule, late);
+        new LongMiningToken(admin, schedule, late, address(0), address(0));
         uint64 past = uint64(block.timestamp);
         vm.expectRevert(abi.encodeWithSelector(LongMiningToken.DeadlineOutOfRange.selector, past));
-        new LongMiningToken(admin, schedule, past);
+        new LongMiningToken(admin, schedule, past, address(0), address(0));
     }
 
     function test_ARetiredDistributorPaysNothingMore() public {

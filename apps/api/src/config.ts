@@ -86,10 +86,16 @@ export const ConfigSchema = z.object({
   /**
    * Node rewards (docs/NODES.md, "Node rewards"): the most LONG one Node earns in a day (at full
    * uptime; less below it, by the same rule as the boost), counted at settlement until NODE_REWARD_POOL
-   * is used up. Accounted only (paid at the TGE): they are not in the mining roots. In wei of LONG.
+   * is used up. With NODE_REWARDS_CLAIMABLE they join the mining roots and are claimed with mining. In wei of LONG.
    */
   NODE_DAILY_REWARD: z.coerce.bigint().refine((v) => v >= 0n && v <= 10n ** 24n, "between 0 and 1,000,000 LONG").default(500n * 10n ** 18n),
-  NODE_REWARD_POOL: z.coerce.bigint().refine((v) => v >= 0n && v <= 10n ** 28n, "between 0 and 10,000,000,000 LONG").default(1_000_000_000n * 10n ** 18n),
+  NODE_REWARD_POOL: z.coerce.bigint().refine((v) => v >= 0n && v <= 750_000_000n * 10n ** 18n, "between 0 and 750,000,000 LONG").default(300_000_000n * 10n ** 18n),
+  /**
+   * The most LONG mining ever pays, all days together (Node rewards have NODE_REWARD_POOL). Each day's
+   * settlement pays at most an even share of what is left over the mining days left, so mining that
+   * grows faster earns less per miner rather than more in total. In wei of LONG.
+   */
+  MINING_POOL: z.coerce.bigint().refine((v) => v >= 0n && v <= 750_000_000n * 10n ** 18n, "between 0 and 750,000,000 LONG").default(150_000_000n * 10n ** 18n),
   /**
    * Community operators: an approved server with hosting on runs at most NODE_OPERATOR_MAX Nodes, and
    * keeps NODE_OPERATOR_FEE_BPS of the Node reward of each one it runs for someone else.

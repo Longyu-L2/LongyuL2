@@ -296,10 +296,10 @@ test("the chain check's two RPC addresses: the defaults, a build's own, and neve
   assert.deepEqual(chainCheckOrigins({}), ["https://rpc-testnet.longyu.network", "https://bsc-testnet-rpc.publicnode.com"]);
   assert.deepEqual(chainCheckOrigins({ APP_VARIANT: "testnet" }), ["https://rpc-testnet.longyu.network", "https://bsc-testnet-rpc.publicnode.com"]);
   assert.deepEqual(chainCheckOrigins({ APP_VARIANT: "development" }), ["https://rpc-testnet.longyu.network", "https://bsc-testnet-rpc.publicnode.com"]);
-  assert.deepEqual(chainCheckOrigins({ APP_VARIANT: "production" }), ["https://rpc.longyu.network", "https://bsc-rpc.publicnode.com"]);
+  assert.deepEqual(chainCheckOrigins({ APP_VARIANT: "production" }), ["https://rpc.longyu.network", "https://bsc-rpc.publicnode.com", "https://bsc-dataseed.bnbchain.org", "https://bsc.drpc.org"]);
   // The image's own file wins over APP_VARIANT.
   const mainnetFile = fileURLToPath(new URL("../chain-check.production.json", import.meta.url));
-  assert.deepEqual(chainCheckOrigins({ APP_VARIANT: "testnet", LONGYU_CHAIN_CHECK: mainnetFile }), ["https://rpc.longyu.network", "https://bsc-rpc.publicnode.com"]);
+  assert.deepEqual(chainCheckOrigins({ APP_VARIANT: "testnet", LONGYU_CHAIN_CHECK: mainnetFile }), ["https://rpc.longyu.network", "https://bsc-rpc.publicnode.com", "https://bsc-dataseed.bnbchain.org", "https://bsc.drpc.org"]);
   assert.deepEqual(chainCheckOrigins({ EXPO_PUBLIC_L2_RPC_URL: "https://rpc.example.org/x", EXPO_PUBLIC_L1_RPC_URL: "https://bsc.example.org" }), ["https://rpc.example.org", "https://bsc.example.org"]);
   assert.throws(() => chainCheckOrigins({ EXPO_PUBLIC_L1_RPC_URL: "http://bsc.example.org" }), /https/);
 });
@@ -346,6 +346,12 @@ test("the page carries the release guard first, and prefetches every screen it d
   assert.ok(head.includes('<link rel="prefetch" as="script" href="/_expo/static/js/web/wallet-3.js">'));
   // What the page already loads is not fetched twice.
   assert.ok(!head.includes("entry-1.js"));
+  // The typefaces come with the page and the API's connection is opened early, when the site has them.
+  assert.ok(!head.includes("preload") && !head.includes("preconnect"));
+  const withFont = new Map(files).set("assets/assets/fonts/web/Inter-Regular.f70.woff2", Buffer.from("f"));
+  const early = loadSite(withFont, new Map(), null, "https://api.example.org/base").files.get("/index.html")!.raw.toString("utf8");
+  assert.ok(early.includes('<link rel="preload" as="font" type="font/woff2" href="/assets/assets/fonts/web/Inter-Regular.f70.woff2" crossorigin>'));
+  assert.ok(early.includes('<link rel="preconnect" href="https://api.example.org" crossorigin>'));
   // Without the guard file nothing is added (a build for a test, or a site without it).
   const plain = loadSite(new Map([["index.html", page]])).files.get("/index.html")!.raw.toString("utf8");
   assert.ok(!plain.includes("app-guard") && !plain.includes("prefetch"));

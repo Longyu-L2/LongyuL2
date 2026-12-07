@@ -88,7 +88,8 @@ const FOLLOWS = 45;
 /** A buy older than this is not followed any more. */
 const FOLLOW_FOR_MS = 15 * 60_000;
 
-const dateOf = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+// Sale dates in UTC, as the announcements give them.
+const dateOf = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const feePct = discountText(OPERATOR_FEE_BPS);
 const open = (url: string | null) => url && void Linking.openURL(url);
 

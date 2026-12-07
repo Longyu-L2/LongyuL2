@@ -88,7 +88,7 @@ test("mainnet: the Safe page knows no faucet call", () => {
 });
 
 test("mainnet: the swap page lists LONG as not tradable yet, refuses look-alikes and trades other tokens against BNB", () => {
-  const LONG = "0xc6D2B2483EC93C15109FCe43d21Ac05919031655";
+  const LONG = "0x227d09Ed52A9aaB1c58CeA205E31DFc7d7cb7D13";
   assert.equal(PROFILE.tradeToken, false);
   assert.equal(MINING_PHASE, "Official LONG is in its mining phase and not tradable yet.");
   assert.deepEqual(standing({ address: LONG.toLowerCase(), name: "LONGYU", symbol: "LONG" }, LONG, false), { kind: "mining", trade: false, note: MINING_PHASE });

@@ -220,7 +220,7 @@ test("developers: the page's own words", () => {
 });
 
 test("landing: the official token's address is listed and named in the footer, only when it is set", () => {
-  const LONG = "0xc6D2B2483EC93C15109FCe43d21Ac05919031655";
+  const LONG = "0x227d09Ed52A9aaB1c58CeA205E31DFc7d7cb7D13";
   assert.ok(!(landingPage(source, live) as string).includes("Official"));
   const testnet: string = landingPage(source, { ...live, L2_TOKEN: LONG });
   assert.ok(testnet.includes(`<dt>Official tLONG</dt><dd><span>${LONG}</span><button type="button" data-copy="${LONG}"`));

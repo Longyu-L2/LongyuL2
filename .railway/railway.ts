@@ -386,6 +386,7 @@ export default defineRailway(() => {
       NODE_DISCOUNT_BPS: preserve(),
       NODE_DAILY_REWARD: preserve(),
       NODE_REWARD_POOL: preserve(),
+      MINING_POOL: preserve(),
       NODE_OPERATOR_MAX: preserve(),
       // Closed days at the full uptime a server needs to be listed, on top of proving in the last hour (default 0).
       NODE_LIST_AFTER_DAYS: preserve(),
@@ -460,6 +461,7 @@ export default defineRailway(() => {
       // The official token and the note shown with it and on imitations; tokens made with LONGYU Launch
       // and their logos from the API. Set on mainnet; unset here.
       OFFICIAL_TOKENS: preserve(),
+      REPLACED_TOKENS: preserve(),
       OFFICIAL_NOTE: preserve(),
       TOKEN_LAUNCHER: preserve(),
       // LONGYU Swap's factory: pools it made carry the verified tick beside WBNB.

@@ -53,7 +53,7 @@ const TOKEN = "0xF4769160D6dc78F66f61F0eA1638E65d43610163";
 const RPC = "https://rpc.longyu.example";
 // LONGYU Launch and the Swap contracts on mainnet (chain/mainnet/README.md).
 const LAUNCHER = "0x0F6f17ABD46463F2B431104e1895bBE6AA91d7BF";
-const MAINNET = { router: "0x39232e1F40a70e1B9d6c78945a5Bc0aE769646B5", factory: "0xbCb5dFD7F8FBcB63eF4438E62F3b8456F08Ee693", long: "0xc6D2B2483EC93C15109FCe43d21Ac05919031655" } as const;
+const MAINNET = { router: "0x39232e1F40a70e1B9d6c78945a5Bc0aE769646B5", factory: "0xbCb5dFD7F8FBcB63eF4438E62F3b8456F08Ee693", long: "0x227d09Ed52A9aaB1c58CeA205E31DFc7d7cb7D13" } as const;
 const raw = { router: ROUTER, factory: FACTORY, token: TOKEN, rpcUrl: RPC, explorerUrl: "https://scan.longyu.example/" };
 const E18 = 10n ** 18n;
 

@@ -186,7 +186,7 @@ test("build: a mainnet build holds no testnet value, and its swap and launch pag
     L1_PORTAL: "0x09BD641f8A55cDC49851f828cb392134c9aE35eb",
     L1_STANDARD_BRIDGE: "0xA44A484bfDBfB97951A172fC798389Dd37599a5a",
     L1_OUTPUT_ORACLE: "0x77fF9CDD8B92869D428956695dE0e2d94a75aDC8",
-    L2_TOKEN: "0xc6D2B2483EC93C15109FCe43d21Ac05919031655",
+    L2_TOKEN: "0x227d09Ed52A9aaB1c58CeA205E31DFc7d7cb7D13",
     SWAP_ROUTER: "0x39232e1F40a70e1B9d6c78945a5Bc0aE769646B5",
     SWAP_FACTORY: "0xbCb5dFD7F8FBcB63eF4438E62F3b8456F08Ee693",
     TOKEN_LAUNCHER: "0x0F6f17ABD46463F2B431104e1895bBE6AA91d7BF",
@@ -237,7 +237,7 @@ test("build: a mainnet build holds no testnet value, and its swap and launch pag
     assert.match(page("developers.html"), /<section class="guide" id="node">/);
     assert.match(page("developers.html"), /<a class="button" href="https:\/\/mine\.longyu\.network\/node">Get a Node<\/a>/);
     assert.match(page("developers.html"), /href="https:\/\/github\.com\/Longyu-L2\/LongyuL2\/blob\/main\/chain\/node\/README\.md"/);
-    assert.match(page("developers.html"), /Each Node earns up to 500 LONG a day while its server stays online, and your mining counts double/);
+    assert.match(page("developers.html"), /Each Node earns up to 500 LONG a day for 90 days while its server stays online, and your mining counts double/);
     for (const [name, text] of files) assert.doesNotMatch(text, /node\.html|app\.longyu\.network\/node|loyal/i, name);
     assert.match(page("genesis.js"), /\/v1\/genesis\/pass/);
     assert.equal(page("genesis.svg"), readFileSync(join(here, "src", "genesis.svg"), "utf8"));
